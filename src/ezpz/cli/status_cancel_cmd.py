@@ -539,8 +539,16 @@ def _status_fanout(
     if _explicit_owner is None and not all_users:
         from ezpz.remote import resolve_remote_owner
 
-        for h in hosts:
-            _per_host_owner[h] = resolve_remote_owner(h)
+        # `ssh -G` is local config parsing, but do it concurrently so 8 slow
+        # hosts can't serialize into ~8x the per-host timeout.
+        with concurrent.futures.ThreadPoolExecutor(
+            max_workers=min(8, len(hosts)) or 1
+        ) as owner_pool:
+            for h, user in zip(
+                hosts,
+                owner_pool.map(resolve_remote_owner, hosts),
+            ):
+                _per_host_owner[h] = user
 
     def _fetch_one(h: str):
         eff_owner = (
@@ -665,19 +673,30 @@ def _status_fanout(
         except Exception as e:
             return (h, [], str(e)[:80])
 
-    # Fan out concurrently (short timeout per host; unreachable hosts are skipped, not fatal)
+    # Fan out concurrently. Unreachable hosts are skipped, not fatal.
+    # A slow host must not kill the whole fanout (aurora can exceed 35s for
+    # qselect + qstat -F json), so a wall-clock deadline is enforced with
+    # as_completed first, and anything left over is reported as a warning.
     all_jobs: list = []
     warnings: list[str] = []
+    deadline = 90.0
     with concurrent.futures.ThreadPoolExecutor(
         max_workers=min(8, len(hosts))
     ) as pool:
         futs = {pool.submit(_fetch_one, h): h for h in hosts}
-        for fut in concurrent.futures.as_completed(futs, timeout=35):
-            h, jobs, err = fut.result()
-            if err:
-                warnings.append(f"{h}: {err}")
-            elif jobs:
-                all_jobs.extend(jobs)
+        pending = set(futs)
+        try:
+            for fut in concurrent.futures.as_completed(futs, timeout=deadline):
+                pending.discard(fut)
+                h, jobs, err = fut.result()
+                if err:
+                    warnings.append(f"{h}: {err}")
+                elif jobs:
+                    all_jobs.extend(jobs)
+        except concurrent.futures.TimeoutError:
+            for fut in pending:
+                warnings.append(f"{futs[fut]}: timed out after {int(deadline)}s")
+                fut.cancel()
 
     if not all_jobs:
         if warnings:
