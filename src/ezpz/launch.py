@@ -246,11 +246,14 @@ def get_scheduler(_scheduler: Optional[str] = None) -> str:
 
 
 def run_bash_command(command: str) -> subprocess.CompletedProcess[str]:
-    """Execute a bash command and capture its output."""
+    """Execute a bash command and capture its output.
+
+    ``command`` is a shell command line and is passed to ``bash -c``.
+    Callers must not interpolate untrusted input into it.
+    """
 
     return subprocess.run(
-        command,
-        shell=True,
+        ["bash", "-c", command],
         check=False,
         text=True,
         errors="replace",  # ezpz#163: tolerate non-utf8 child bytes
