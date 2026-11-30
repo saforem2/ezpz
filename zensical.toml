@@ -83,6 +83,7 @@ nav = [
     { "🧰 CLI" = [
         "cli/index.md",
         { "🚀 <code>ezpz launch</code>" = "cli/launch/index.md" },
+        { "🟤 <code>ezpz launch --copper</code>" = "cli/launch/copper.md" },
         { "💯 <code>ezpz test</code>" = "cli/test.md" },
         { "📊 <code>ezpz benchmark</code>" = "cli/benchmark.md" },
         { "📮 <code>ezpz submit</code>" = "cli/submit.md" },
@@ -133,6 +134,7 @@ nav = [
             "python/Code-Reference/index.md",
             { "<code>ezpz</code>" = "python/Code-Reference/index.md" },
             { "<code>ezpz.configs</code>" = "python/Code-Reference/configs.md" },
+            { "<code>ezpz.copper</code>" = "python/Code-Reference/copper.md" },
             { "<code>ezpz.dist</code>" = "python/Code-Reference/dist.md" },
             { "<code>ezpz.doctor</code>" = "python/Code-Reference/doctor.md" },
             { "<code>ezpz.flops</code>" = "python/Code-Reference/flops.md" },

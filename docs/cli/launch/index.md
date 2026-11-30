@@ -96,6 +96,15 @@ allocated to your job.
         --max-failover-retries MAX_FAILOVER_RETRIES
                                 Optional upper bound on --auto-retry attempts.
                                 Default: unbounded (see termination matrix).
+        --copper              Route Python imports through ALCF Copper.
+        --copper-mount PATH   FUSE mount point (default: /tmp/$USER/copper-$PBS_JOBID).
+        --copper-log-dir PATH Copper logs (default: ${PBS_O_WORKDIR:-cwd}/copper-$PBS_JOBID).
+        --copper-path PATH    Repeatable; defaults to this interpreter's site-packages.
+        --copper-module NAME  Module to load (default: copper).
+        --copper-address-book {facility,discover}
+                                'facility' (staged facility book, default) or
+                                'discover' (build at launch; for systems absent
+                                from the facility book, e.g. Sunspot).
         ```
 
 ## Idle-output watchdog (`--timeout`)
@@ -658,6 +667,10 @@ ezpz launch --auto-retry --np 12 -ppn 12 --timeout 60 -- bash -c "
 # `cat logs/failover-*/active.hostfile` shows the replacement.
 # Clean up: rm "${SENTINEL}"
 ```
+
+## Copper (ALCF)
+
+See [`ezpz launch --copper`](copper.md) for routing Python imports through [ALCF Copper](https://docs.alcf.anl.gov/aurora/data-management/copper/copper/), the read-only caching filesystem, inside a PBS allocation. `--copper` and `--auto-retry` compose: Copper starts once per `ezpz launch` and stays up across retries.
 
 ## Python interpreter resolution
 

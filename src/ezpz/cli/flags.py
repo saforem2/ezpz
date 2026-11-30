@@ -486,6 +486,73 @@ def build_launch_parser(
         ),
     )
     parser.add_argument(
+        "--copper",
+        action="store_true",
+        dest="copper",
+        help=(
+            "Route selected paths through an ALCF Copper (read-only "
+            "caching FUSE) mount for this launch. PBS allocations only. "
+            "Starts Copper before the launch and stops it afterwards; "
+            "see docs/cli/launch/copper.md."
+        ),
+    )
+    parser.add_argument(
+        "--copper-mount",
+        type=str,
+        default=None,
+        dest="copper_mount",
+        metavar="PATH",
+        help=(
+            "FUSE mount point for Copper. Defaults to "
+            "/tmp/$USER/copper-$PBS_JOBID. Must be absolute."
+        ),
+    )
+    parser.add_argument(
+        "--copper-log-dir",
+        type=str,
+        default=None,
+        dest="copper_log_dir",
+        metavar="PATH",
+        help=(
+            "Directory for Copper logs (-d). Defaults to "
+            "${PBS_O_WORKDIR:-cwd}/copper-$PBS_JOBID."
+        ),
+    )
+    parser.add_argument(
+        "--copper-path",
+        action="append",
+        default=None,
+        dest="copper_paths",
+        metavar="PATH",
+        help=(
+            "Absolute directory to route through Copper (repeatable). "
+            "Defaults to this interpreter's site-packages "
+            "(sysconfig purelib). Ranks see the mounted view via "
+            "PYTHONPATH; the parent environment is left unchanged."
+        ),
+    )
+    parser.add_argument(
+        "--copper-module",
+        type=str,
+        default="copper",
+        dest="copper_module",
+        metavar="NAME",
+        help="Environment module to load for Copper (default: %(default)s).",
+    )
+    parser.add_argument(
+        "--copper-address-book",
+        type=str,
+        default="facility",
+        dest="copper_address_book",
+        choices=("facility", "discover"),
+        help=(
+            "Copper address book source. 'facility' uses the staged facility "
+            "book (Aurora). Use 'discover' on systems whose nodes are not in "
+            "the facility book (e.g. Sunspot): the launcher runs "
+            "list_cxi_hsn_thallium on the allocation to build one at launch."
+        ),
+    )
+    parser.add_argument(
         "--auto-retry",
         action="store_true",
         dest="auto_retry",

@@ -85,6 +85,12 @@ ezpz submit job.sh --nodes 4 --time 02:00:00
 | `--env-setup-script PATH` | Target-side shell script to source before selecting `--env` |
 | `--dry-run` | Print the script without submitting |
 | `--launch` / `--no-launch` | Wrap the command with `ezpz launch` (default: on) |
+| `--copper` | Route the launched process tree through [ALCF Copper](launch/copper.md) (Aurora and Sunspot only). Injects `--copper` into the wrapped `ezpz launch` (generated commands only) |
+| `--copper-path` | Repeatable absolute path to route through Copper (passed through to `ezpz launch`) |
+| `--copper-mount` | FUSE mount point (default `/tmp/$USER/copper-$PBS_JOBID`) |
+| `--copper-log-dir` | Copper log directory passed as `-d` (default `${PBS_O_WORKDIR:-cwd}/copper-$PBS_JOBID`) |
+| `--copper-module` | Module to `module load` before launching (default: `copper`) |
+| `--copper-address-book` | `facility` (default) or `discover`; use `discover` on systems whose nodes are absent from the staged facility address book (e.g. Sunspot) |
 | `--gpus-per-node` | SLURM `--gpus-per-node` (ignored for PBS) |
 | `--ntasks-per-node` | SLURM `--ntasks-per-node` (ignored for PBS) |
 | `-C`, `--constraint` | SLURM `--constraint`, e.g. `gpu` (ignored for PBS) |
@@ -148,6 +154,36 @@ ezpz submit -N 2 -q debug -t 01:00:00 \
 ezpz submit --launch -N 1 -q debug \
     -- python3 -m ezpz.examples.test
 ```
+
+### Submit with Copper for import-heavy jobs on Sunspot
+
+`--copper*` only applies to *generated* commands. Add the flags yourself when
+submitting a hand-written script.
+
+```bash
+# Sunspot's nodes are not in Copper's staged facility address book:
+ezpz submit -N 1 -t 00:30:00 -q workq -A datascience --filesystems tegu:home \
+    --copper --copper-address-book discover \
+    --copper-path /path/to/site-packages \
+    -- python3 -m ezpz.examples.test
+```
+
+```bash
+# Aurora: default facility address book matches its nodes
+ezpz submit -N 2 -q debug -A myproject \
+    --copper -- python3 -m ezpz.examples.test
+```
+
+Aurora and Sunspot are the only systems with a `copper` module; the flag is
+rejected elsewhere at launch time, not at submit time.
+
+Copper is available on Aurora and Sunspot only. Polaris and Sirius do not ship
+a `copper` module, so `--copper` there cannot pass the launcher checks.
+
+Note for `--remote`: the generated remote script bootstraps the latest ezpz
+release from GitHub (or an existing install). `--copper*` flags are only
+valid there once the remote environment provides a release that supports
+them; use `--dry-run` to inspect the generated script first.
 
 ## Managed defaults
 
