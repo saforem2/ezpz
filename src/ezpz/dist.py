@@ -314,12 +314,15 @@ def get_git_branch_name() -> str | None:
 
 
 def run_bash_command(cmd: str) -> Any:
-    """Run a bash command and return stdout."""
+    """Run a bash command and return stdout.
+
+    ``cmd`` is a shell command line passed to ``bash -c``. Callers must
+    not interpolate untrusted input into it.
+    """
     import subprocess
 
     proc = subprocess.run(
-        cmd,
-        shell=True,
+        ["bash", "-c", cmd],
         check=False,
         text=True,
         capture_output=True,

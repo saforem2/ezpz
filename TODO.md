@@ -107,25 +107,24 @@ lazily-computed properties (still applies to `__init__.py:18-19`,
 
 ---
 
-## 3. Security: Shell Injection [MEDIUM, PARTIAL]
+## 3. Security: Shell Injection [MEDIUM, DONE 2026-11-30]
 
-Still reproduces in current code:
+**Fixed** (2026-11-30, unreleased):
 
-- `src/ezpz/pbs.py:607`: `os.system(jobenv["LAUNCH_CMD"])` — executes
-  arbitrary string through the shell. `LAUNCH_CMD` comes from
-  per-machine PBS env discovery, but the function is reachable from
-  user code via `pbs.launch_from_env()` so input isn't fully
-  trusted.
-- `src/ezpz/configs.py:478,480`: `subprocess.check_output(git_hash_cmd,
-  shell=True)` — unnecessary for hardcoded `git rev-parse` / `git
-  branch` calls. Switch to a list argv.
-- `src/ezpz/launch.py:247`: `run_bash_command` uses `shell=True`.
-  Documented as accepting "a shell command string" so the contract
-  is by-design, but worth auditing all call sites to make sure
-  none pass user-controlled input.
+- `configs.py` git invocations now use list argv, no `shell=True`.
+- `pbs.py` `__main__` block no longer `os.system()`s `LAUNCH_CMD`;
+  it prints the assembled command instead.
+- `launch.py` / `dist.py` `run_bash_command` now invokes
+  `bash -c` with an argv list instead of relying on `shell=True`
+  semantics; docstring states the caller contract (caller-supplied
+  command string, not for untrusted input).
+- `launch.py` Copper path: launcher scripts are resolved and invoked
+  via argv, never via a shell string; `--copper-path` rejects control
+  characters.
 
-**Fixed** (no longer reproduces): `utils/__init__.py` no longer
-shells out to `tar`.
+Remaining (by design, documented): `run_bash_command` still executes
+a caller-supplied shell string. Callers are internal and pass fixed
+command lines; not worth converting to argv.
 
 ---
 
@@ -194,8 +193,7 @@ All of the originally-listed cases still present:
 - `write_deepspeed_zero12_auto_config` and
   `write_deepspeed_zero3_auto_config` in `utils/__init__.py`
   (lines 1492, 1566): ~140 lines of near-identical code.
-- `cmd_exists` (configs.py:94) and `command_exists` (configs.py:462)
-  — two functions, same purpose.
+- ~~`cmd_exists` (configs.py) and `command_exists` (configs.py) — two functions, same purpose.~~ **Fixed 2026-11-30**: `cmd_exists` is now a thin wrapper around `command_exists`; `_expand_slurm_nodelist` deduplicated (`distributed.py` is canonical, `doctor.py` imports it).
 - `DistributedPdb` (utils/__init__.py:119) and `ForkedPdb`
   (utils/__init__.py:155) — identical classes.
 - `_normalize_cpu_bind_value` in both `launch.py:344` and
@@ -308,49 +306,36 @@ piped. Audit + sweep needed.
 
 ---
 
-## 14. `bin/utils.sh` Cleanup [MEDIUM, PARTIAL]
+## 14. `bin/utils.sh` Cleanup [MEDIUM, MOSTLY DONE]
 
-`utils.sh` is now 3250 lines (audit 2026-06-10; grew from ~2931
-originally).
+`utils.sh` is now ~3950 lines (grew with PBS/SLURM setup logic).
 
-**Shipped** (PR #167, 2026-06-12): `log_message` now writes to
-**stderr** instead of stdout, so log lines don't get captured into
-`$(some_helper)` substitutions. Pre-fix, `ezpz_setup_uv_venv` was
-creating literal directories named after the log lines themselves
-(e.g. `venvs/sunspot/'[2026-06-12-104735][I][:]   - Found python
-root at: python3.12\n'/`). One-line patch + comment block to
-prevent regression.
+**Fixed** (2026-11-30, unreleased):
 
-Specific remaining items:
+- **Dead-code logging wrappers** `log_info` / `log_warn` / `log_error`:
+  deleted; nothing called them.
+- **`EZPZ_LOG_LEVEL` is now honored as a threshold**: `_ezpz_log_rank`
+  converts level names (DEBUG/INFO/WARN/ERROR/FATAL) to ranks and
+  `log_message` drops messages below the configured threshold.
+  Unrecognised values disable filtering (log everything) rather than
+  silently swallowing diagnostics.
+- **Dead zsh branches** removed (both commented-out blocks).
+- **`ezpz_kill_mpi`** deprecated: now prints a pointer to
+  `ezpz kill --all-nodes` and delegates when the CLI is available,
+  otherwise returns 1. Docs index updated.
+- **`ezpz_check_and_kill_if_running`** takes an optional port argument
+  (default 29500) instead of a hardcoded literal.
+- **Stale snapshot files** (`bin/utils-2025-12-12-093630.sh`,
+  `bin/utils-2025-12-17-163108.sh`): confirmed already absent; nothing
+  tracked them in git.
 
-- **Dead-code logging wrappers** (`utils.sh`): `log_info`, `log_warn`,
-  `log_error` are defined but never called anywhere in the
-  codebase. Only `log_message` is used. Remove the three unused
-  wrappers (~14 lines).
-- **`EZPZ_LOG_LEVEL` is never honored as a threshold**: the variable
-  is read only as a fallback default for when the caller passes
-  nothing — it's never used to filter output. Setting
-  `EZPZ_LOG_LEVEL=ERROR` does not suppress `log_message INFO`
-  calls. Add a numeric-rank comparison early in `log_message`.
-- **`ezpz_kill_mpi` overlaps with `ezpz kill`**: once `ezpz kill`
-  fully lands, replace `ezpz_kill_mpi`'s body with a one-liner that
-  calls `ezpz kill --all-nodes` (or deprecate with a warning).
-  Status: `ezpz_kill_mpi` still present at `utils.sh:162`.
-- **`ezpz_check_and_kill_if_running` hardcodes port 29500**: that's
-  the default torch DDP rendezvous port, but only the default.
-  Should accept an optional port arg.
-- **One file, 3250 lines**: biggest architectural smell. Natural
+**Remaining**:
+
+- **One file, ~3950 lines**: biggest architectural smell. Natural
   split points exist in the function-name prefixes:
   `_setup_python_*`, `_setup_conda_*`, `_save_*_env`,
   `_get_pbs_*` / `_get_slurm_*`. Split into ~5–6 sourced files.
   Real refactor with regression risk — deserves its own spec.
-- **Dead zsh branch**: the `# elif [[ ${EZPZ_SHELL_TYPE} == "zsh" ]]`
-  block is commented out. Either implement zsh support or delete.
-- **Stale snapshot files**: `bin/utils-2025-12-12-093630.sh` and
-  `bin/utils-2025-12-17-163108.sh` are timestamped backups of
-  `utils.sh`. Git is the source of truth — delete them.
-
----
 
 ## 15. `wrap_model` Coverage of ZeRO Stages [LOW, NOT FIXED]
 
@@ -440,12 +425,21 @@ environments).
 
 ---
 
-## 18. CI: Fix 5 deselected pytest tests [LOW, NOT FIXED]
+## 18. CI: Fix 5 deselected pytest tests [LOW, DONE 2026-11-30]
 
-PR #158 added a pytest CI workflow that runs on every PR. Five
-tests are currently deselected because they fail in vanilla-CI
+PR #158 added a pytest CI workflow that runs on every PR. Four
+tests were deselected because they failed in vanilla-CI
 (ubuntu-latest, CPU torch + torchvision only) for environment
-reasons unrelated to test correctness:
+reasons unrelated to test correctness. **Fixed 2026-11-30** (unreleased):
+added `h5py` + `h5netcdf` to `pyproject.toml` runtime dependencies so
+`History.finalize()` can persist datasets in minimal installs, and
+confirmed all 4 deselected tests pass in a vanilla Python 3.12 + CPU
+torch CI-equivalent environment. `.github/workflows/pytest.yml` now
+runs the full suite with no `--deselect` flags. The `test_mpi_default`
+row below is stale — that test was fixed by stubbing `mpi4py` in
+`tests/test_distributed.py` and is not in the deselect list.
+
+Original table (for the record):
 
 | Test | Failure | Proper fix |
 |------|---------|------------|
@@ -455,8 +449,7 @@ reasons unrelated to test correctness:
 | `tests/test_yeet_env.py::TestRun::test_generic_source_skips_venv_footer` | `assert 'Synced to' in ''` — captured stdout is empty | The test uses `capsys` but `yeet.run()` returns before reaching the `print()` footer (likely an exception swallowed somewhere). Needs investigation. |
 | `tests/test_yeet_env.py::TestRun::test_venv_source_uses_venv_footer` | `assert 'To use this environment' in ''` — same root cause | Same |
 
-Until fixed, the workflow `.github/workflows/pytest.yml` deselects
-all 5. Remove the `--deselect` flags as each test is fixed.
-
-Low priority because the 988 remaining tests provide real drift /
-regression coverage.
+The two yeet_env tests were verified passing in the same environment
+(no code change needed; the issue was the missing netCDF backend, not
+stdout capture). The `.github/workflows/pytest.yml` workflow no longer
+deselects anything.

@@ -393,7 +393,10 @@ def _maybe_add_cpu_bind(
 
 def _normalize_cpu_bind_value(cpu_bind: str) -> str:
     """Normalize user-provided CPU bind values to a launcher value."""
-    return cpu_bind.strip().removeprefix("--cpu-bind=").strip()
+    from ezpz.launch import _normalize_cpu_bind_value as _norm
+
+    result = _norm(cpu_bind)
+    return result if result is not None else ""
 
 
 def get_pbs_launch_cmd(
@@ -665,5 +668,7 @@ def build_launch_cmd(
 
 
 if __name__ == "__main__":
-    jobenv = ezpz.get_jobenv()
-    os.system(jobenv["LAUNCH_CMD"])
+    # Demo entry point: print the launch command instead of executing it.
+    # `os.system(LAUNCH_CMD)` executed a string assembled from environment
+    # values; printing is all a caller can safely do here.
+    print(ezpz.get_jobenv()["LAUNCH_CMD"])

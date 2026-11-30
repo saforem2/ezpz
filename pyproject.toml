@@ -24,10 +24,12 @@ dependencies = [
   "torchinfo",
   "wandb",
   "xarray",
-  # "transformers>=4.50.1,<5.0",
-  # "ipython",
-  # "accelerate",
-  # "h5py",
+  # xarray's netCDF writer needs one of {netCDF4, h5netcdf, scipy}.
+  # Without one, History.finalize() can't persist datasets in minimal
+  # installs, which breaks the CI recipes tests. h5py alone is not
+  # enough for xarray — it needs a registered backend.
+  "h5py",
+  "h5netcdf",
   # "tiktoken",
 ]
 requires-python = ">=3.10"
