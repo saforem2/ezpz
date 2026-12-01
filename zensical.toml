@@ -102,8 +102,8 @@ nav = [
         { "📤 <code>ezpz export-amsc</code>" = "cli/export-amsc.md" },
         { "⌨️ <code>ezpz completion</code>" = "cli/completion.md" },
         { "🧪 Experimental" = [
-            { "✍️ <code>ezpz generate</code>" = "cli/generate.md" },
-            { "🖥️ <code>ezpz generate_tui</code>" = "cli/generate-tui.md" },
+            { "✍️ <code>ezpz-generate</code>" = "cli/generate.md" },
+            { "🖥️ <code>ezpz-generate-tui</code>" = "cli/generate-tui.md" },
         ] },
         { "📘 References" = [
             { "🗓️ PBS" = "notes/pbs.md" },
@@ -135,7 +135,8 @@ nav = [
             { "<code>ezpz</code>" = "python/Code-Reference/index.md" },
             { "<code>ezpz.configs</code>" = "python/Code-Reference/configs.md" },
             { "<code>ezpz.copper</code>" = "python/Code-Reference/copper.md" },
-            { "<code>ezpz.dist</code>" = "python/Code-Reference/dist.md" },
+            { "<code>ezpz.distributed</code>" = "python/Code-Reference/distributed.md" },
+            { "<code>ezpz.dist</code> [deprecated]" = "python/Code-Reference/dist.md" },
             { "<code>ezpz.doctor</code>" = "python/Code-Reference/doctor.md" },
             { "<code>ezpz.flops</code>" = "python/Code-Reference/flops.md" },
             { "<code>ezpz.history</code>" = "python/Code-Reference/history.md" },
@@ -182,6 +183,7 @@ nav = [
                 { "<code>ezpz.examples.hf_trainer</code>" = "python/Code-Reference/examples/hf_trainer.md" },
                 { "<code>ezpz.examples.inference</code>" = "python/Code-Reference/examples/inference.md" },
                 { "<code>ezpz.examples.minimal</code>" = "python/Code-Reference/examples/minimal.md" },
+                { "<code>ezpz.examples.test</code>" = "python/Code-Reference/examples/test.md" },
                 { "<code>ezpz.examples.vit</code>" = "python/Code-Reference/examples/vit.md" },
             ] },
 
@@ -191,6 +193,7 @@ nav = [
                 { "<code>ezpz.log.console</code>" = "python/Code-Reference/log/console.md" },
                 { "<code>ezpz.log.__main__</code>" = "python/Code-Reference/log/__main__.md" },
                 { "<code>ezpz.log.dataframe</code>" = "python/Code-Reference/log/dataframe.md" },
+                { "<code>ezpz.log.formatters</code>" = "python/Code-Reference/log/formatters.md" },
                 { "<code>ezpz.log.handler</code>" = "python/Code-Reference/log/handler.md" },
                 { "<code>ezpz.log.style</code>" = "python/Code-Reference/log/style.md" },
                 { "<code>ezpz.log.test</code>" = "python/Code-Reference/log/test.md" },
