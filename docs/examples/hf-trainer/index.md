@@ -30,6 +30,32 @@ ezpz launch python3 -m ezpz.examples.hf_trainer \
     --fsdp=shard_grad_op
 ```
 
+## Common modifications
+
+- **Switch the model** — `--model_name_or_path` (and `--tokenizer_name` if
+  the tokenizer lives elsewhere). `--config_name` / `--config_overrides`
+  build a model from a config instead of pretrained weights.
+- **Switch the dataset** — `--dataset_name` + `--dataset_config_name` for a
+  Hub dataset, or `--train_file` / `--validation_file` for local text files.
+  `--streaming` avoids downloading the full dataset; cap work with
+  `--max_train_samples` / `--max_eval_samples`.
+- **Change the token chunking** — `--block_size` sets the packed sequence
+  length (default: the tokenizer's `model_max_length`).
+- **Pick an FSDP mode** — any
+  [`TrainingArguments`](https://huggingface.co/docs/transformers/main_classes/trainer#transformers.TrainingArguments)
+  flag works, e.g. `--fsdp=shard_grad_op` or `--fsdp="full_shard auto_wrap"`,
+  plus `--fsdp_config`. For models that tie their embeddings, the script
+  pins `--fsdp_config '{"fsdp_version": 1}'` unless you pass one (#237).
+- **Tune the schedule / memory** — `--per_device_train_batch_size`,
+  `--gradient_accumulation_steps`, `--learning_rate`, `--max_steps`,
+  `--gradient_checkpointing=true`, `--bf16=true`.
+- **Profile** — `--pytorch_profiler` (aliases `--profile`, `-p`) or
+  `--pyinstrument_profiler`; add `--rank_zero_only` to profile only rank 0.
+- **Name the W&B project** — `--wandb_project_name my-experiment` together
+  with `--report-to=wandb`.
+- **Use a config file** — pass a single `*.json` path instead of flags; its
+  keys are the same argument names.
+
 ## Help
 
 <details closed><summary><code>--help</code></summary>
