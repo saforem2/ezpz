@@ -251,6 +251,33 @@ def submit_via_ssh(
     return RemoteResult(None, "ssh", proc.returncode, proc.stderr.strip())
 
 
+def _iri_wire_command(command: str) -> str:
+    """Wrap *command* so it survives the IRI API unchanged.
+
+    The IRI API pastes ``arguments`` into a GraphQL query and collapses
+    newlines to ``; ``. A raw multi-line job script therefore either fails
+    with ``GRAPHQL_PARSE_FAILED`` (any quote in it) or turns into a single
+    ``#!/bin/bash --login; #PBS ...`` comment line that runs nothing and
+    exits 0 -- verified on Polaris (job 7904590). Ship it base64-encoded
+    (only ``[A-Za-z0-9+/=]``), decode to a job-unique file, run it as a
+    login shell, and keep its exit status.
+
+    Args:
+        command: Shell script or command line to run on the job node.
+
+    Returns:
+        A one-line shell command with no quotes, backslashes or newlines.
+    """
+    import base64
+
+    b64 = base64.b64encode(command.encode()).decode()
+    f = "$HOME/.ezpz-iri-$PBS_JOBID.sh"
+    return (
+        f"echo {b64} | base64 -d > {f} && /bin/bash --login {f}; "
+        f"rc=$?; rm -f {f}; exit $rc"
+    )
+
+
 def submit_via_iri(
     host: str,
     *,
@@ -302,7 +329,7 @@ def submit_via_iri(
     # are mandatory top-level fields.
     payload: dict[str, object] = {
         "executable": "/bin/bash",
-        "arguments": ["-lc", command],
+        "arguments": ["-lc", _iri_wire_command(command)],
         "name": "ezpz",
         "resources": {"node_count": nodes},
         "attributes": {

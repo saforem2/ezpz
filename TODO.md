@@ -460,3 +460,19 @@ all 5. Remove the `--deselect` flags as each test is fixed.
 
 Low priority because the 988 remaining tests provide real drift /
 regression coverage.
+
+---
+
+## 19. IRI submissions: stdout lost, job name ignored [MEDIUM, NOT FIXED]
+
+`submit_via_iri` (`src/ezpz/remote.py`) has two gaps found while
+fixing the script-encoding bug (fix/iri-submit-encoding):
+
+- Without `--workdir`, `stdout_path`/`stderr_path` default to
+  `/tmp/ezpz-iri.{out,err}`. IRI submits from its API server, so PBS
+  writes them to `facility-api-vmw-01.cels.anl.gov:/tmp/...`, which no
+  user can read. Every default `ezpz submit --remote aurora|polaris`
+  (auto = IRI first) produces no readable job output. Default to a
+  path under the target user's `$HOME` instead (resolve once over SSH,
+  or have IRI-only callers require `--workdir`).
+- `"name": "ezpz"` is hardcoded, so `--job-name` is dropped on IRI.
