@@ -2283,6 +2283,27 @@ ezpz_parse_hostfile() {
 	echo "${num_hosts}" "${num_gpus_per_host}" "${num_gpus}"
 }
 
+# Succeed when PALS `mpiexec` should get `--no-transfer`.
+#
+# PALS copies the executable to each node by default. For `python3` the copy
+# (/var/run/palsd/<id>/files/0/python3) has no pyvenv.cfg beside it, so every
+# rank runs the BASE interpreter instead of the job's venv (Polaris job
+# 7905981). Mirrors `ezpz.pbs._pals_no_transfer`: EZPZ_MPI_TRANSFER=1/true/yes
+# keeps PALS' transfer, 0/false/no forces --no-transfer, otherwise detect PALS
+# by the resolved mpiexec path.
+ezpz_pals_no_transfer() {
+	local v m
+	v="$(printf '%s' "${EZPZ_MPI_TRANSFER:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+	case "${v}" in
+	1 | true | yes) return 1 ;;
+	0 | false | no) return 0 ;;
+	esac
+	m="$(command -v mpiexec 2>/dev/null)" || return 1
+	[[ -n "${m}" ]] || return 1
+	m="$(readlink -f "${m}" 2>/dev/null || printf '%s' "${m}")"
+	[[ "${m}" == */pals/* ]]
+}
+
 ezpz_get_dist_launch_cmd() {
 	if [[ "$#" != 1 ]]; then
 		echo "Expected exactly one argument: hostfile"
@@ -2309,6 +2330,9 @@ ezpz_get_dist_launch_cmd() {
 			dist_launch_cmd="mpirun -n ${num_gpus} -N ${num_gpus_per_host} --hostfile ${hostfile} -x PATH -x LD_LIBRARY_PATH"
 		else
 			dist_launch_cmd="mpiexec --verbose --envall -n ${num_gpus} -ppn ${num_gpus_per_host} --hostfile ${hostfile}"
+			if ezpz_pals_no_transfer; then
+				dist_launch_cmd="${dist_launch_cmd} --no-transfer"
+			fi
 		fi
 		if [[ "${mn}" == "aurora" || "${mn}" == "sunspot" ]]; then
 			CPU_BIND="verbose,list:2-4:10-12:18-20:26-28:34-36:42-44:54-56:62-64:70-72:78-80:86-88:94-96"
