@@ -35,7 +35,15 @@ ezpz submit aurora --dry-run -N 2 -q debug -A ACCOUNT \
 For a pre-built tarball (from `ezpz tar-env`), pass the tarball itself:
 `--env /shared/PROJECT/USER/venvs/train.tar.gz` — the job script extracts it to
 `.ezpz-env-<jobid>` inside the job workdir (`$PBS_JOBID` / `$SLURM_JOB_ID`) and
-activates from there. The workdir is on shared storage, so ranks on every node
+activates from there. A stock venv archive (`python -m venv`, `uv venv`,
+`ezpz tar-env` output) still records the path it was built at, so before
+activation the job relocates it to the extracted path with the archive's own
+Python: the `VIRTUAL_ENV` line in `bin/activate*`, the venv-path fields of
+`pyvenv.cfg` (`home`, the base interpreter, is left alone), and the
+interpreter line of `bin/` console scripts. A conda-pack archive gets its
+`bin/conda-unpack` run instead. The base interpreter named by `home` must
+exist at the same path on the target, and other absolute paths inside the env
+(editable-install `.pth` files, extension rpaths) are not rewritten. The workdir is on shared storage, so ranks on every node
 see the same environment (node-local `/tmp` would exist only on the head node;
 use [`ezpz yeet`](./yeet.md) to fan a copy out to each node's `/tmp`). The
 extracted copy is left in place after the job. Stage the tarball on shared

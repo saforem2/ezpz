@@ -45,6 +45,17 @@ A venv's activation must resolve to that same prefix; moved/copied venvs with
 stale activation paths fail explicitly rather than silently selecting another
 environment. Recreate or repair such an environment before using it.
 
+A tarball (`--env train.tar.gz`, `*.tgz` or `*.tar`, e.g. from `ezpz tar-env`)
+is the exception: the job extracts it to `.ezpz-env-<jobid>` in the workdir and
+relocates it there before activating. For a stock venv archive this rewrites
+`bin/activate*`, the venv-path fields of `pyvenv.cfg` (not `home`) and the
+`#!` lines of `bin/` scripts that named the old prefix; for a conda-pack
+archive it runs `bin/conda-unpack` (conda activation still needs `conda` in
+the batch shell). Limits: the base interpreter named by `pyvenv.cfg`'s `home`
+must exist at the same path on the target, other absolute paths inside the env
+are not rewritten, and an archive whose Python cannot run is left unrelocated,
+so the stale-activation check above still stops the job.
+
 Either explicit option replaces the managed environment bootstrap: ezpz does
 not inject a curl download or install packages into your chosen environment.
 Install ezpz there beforehand when using the default `ezpz launch` wrapper.
