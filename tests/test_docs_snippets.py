@@ -33,7 +33,9 @@ _INCLUDE_RE = re.compile(r'^\s*(?<!;)-{1,}8<-{1,}\s+"([^"]+)"\s*$')
 _SECTION_RE = re.compile(
     r"-{1,}8<-{1,}[ \t]+\[[ \t]*(start|end)[ \t]*:[ \t]*([a-z][-_0-9a-z]*)[ \t]*\]"
 )
-_RANGE_RE = re.compile(r"^(?P<path>.+?)((?::-?\d*){1,2}(?:,(?::?-?\d*){1,2})*)$")
+_RANGE_RE = re.compile(
+    r"^(?P<path>.+?)((?::-?\d*){1,2}(?:,(?::?-?\d*){1,2})*)$"
+)
 _NAME_RE = re.compile(r"^(?P<path>.+):(?P<name>[a-z][-_0-9a-z]*)$")
 
 
@@ -45,7 +47,9 @@ def _includes() -> list[tuple[str, int, str]]:
         ):
             m = _INCLUDE_RE.match(line)
             if m:
-                found.append((md.relative_to(REPO).as_posix(), lineno, m.group(1)))
+                found.append(
+                    (md.relative_to(REPO).as_posix(), lineno, m.group(1))
+                )
     return found
 
 

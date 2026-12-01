@@ -63,7 +63,9 @@ def _is_log_echo(line: str) -> bool:
     something to copy, and are often clipped mid-flag.
     """
     stripped = line.lstrip(" \t>$")
-    return stripped.startswith("[") or stripped.split(" ", 1)[0] in _LAUNCHER_ECHO
+    return (
+        stripped.startswith("[") or stripped.split(" ", 1)[0] in _LAUNCHER_ECHO
+    )
 
 
 def _flags_in(tail: str) -> list[str]:
@@ -101,7 +103,9 @@ def _option_strings(module: str) -> frozenset[str] | str:
     """Return the module's accepted option strings, or a skip reason."""
     try:
         mod = importlib.import_module(f"ezpz.examples.{module}")
-    except ImportError as exc:  # optional heavy deps (accelerate, textual, ...)
+    except (
+        ImportError
+    ) as exc:  # optional heavy deps (accelerate, textual, ...)
         return f"cannot import ezpz.examples.{module}: {exc}"
     fn = getattr(mod, "parse_args", None)
     if fn is None:
