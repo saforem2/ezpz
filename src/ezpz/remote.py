@@ -149,12 +149,15 @@ class RemoteResult:
         returncode: Exit status of the submitting command.
         stderr: Captured error output, for surfacing the scheduler's own
             message rather than a paraphrase.
+        stdout_path: Where the job's stdout will land on the target, when
+            the backend chose it (IRI); ``None`` otherwise.
     """
 
     job_id: str | None
     backend: str
     returncode: int
     stderr: str = ""
+    stdout_path: str | None = None
 
 
 def scheduler_for(host: str) -> str:
@@ -286,6 +289,41 @@ def _iri_wire_command(command: str) -> str:
     )
 
 
+def _iri_default_output(host: str) -> tuple[str, str]:
+    """Readable default stdout/stderr paths for an IRI job without a workdir.
+
+    IRI submits from its API host, so PBS delivers output to *that* host's
+    path -- the old ``/tmp/ezpz-iri.out`` ended up on
+    ``facility-api-vmw-01:/tmp``, unreadable by anyone. A path under the
+    shared ``/home`` is copied locally on the target instead (verified on
+    Polaris, job 7905234). ALCF homes are ``/home/<user>``; the user comes
+    from ``ssh -G`` like ``ezpz status``. The job id is unknown at submit
+    time, so the name carries a timestamp and random suffix.
+
+    Args:
+        host: Target machine.
+
+    Returns:
+        ``(stdout_path, stderr_path)``.
+    """
+    import secrets
+    import time
+
+    user = resolve_remote_owner(host)
+    if not user:
+        logger.warning(
+            "Could not determine your user on %s; IRI job output will go to "
+            "/tmp on the IRI API host and be unreadable. Pass --workdir.",
+            host,
+        )
+        return "/tmp/ezpz-iri.out", "/tmp/ezpz-iri.err"
+    stem = (
+        f"/home/{user}/ezpz-iri-{time.strftime('%Y%m%d-%H%M%S')}-"
+        f"{secrets.token_hex(3)}"
+    )
+    return f"{stem}.out", f"{stem}.err"
+
+
 def submit_via_iri(
     host: str,
     *,
@@ -296,6 +334,7 @@ def submit_via_iri(
     account: str,
     workdir: str | None = None,
     filesystems: str | None = None,
+    job_name: str | None = None,
 ) -> RemoteResult:
     """Submit through the ALCF IRI API.
 
@@ -310,11 +349,16 @@ def submit_via_iri(
             ``HH:MM:SS``).
         queue: Scheduler queue name.
         account: Project to charge.
-        workdir: Remote working directory.
+        workdir: Remote working directory. Stdout/stderr go to
+            ``WORKDIR/ezpz-iri.{out,err}``; without it, to a unique
+            ``/home/<user>/ezpz-iri-<stamp>.{out,err}`` (see
+            :func:`_iri_default_output`).
         filesystems: PBS filesystem identifiers; Aurora needs ``flare``.
+        job_name: PBS job name (default ``"ezpz"``).
 
     Returns:
-        A :class:`RemoteResult` with ``backend="iri"``.
+        A :class:`RemoteResult` with ``backend="iri"`` and the chosen
+        ``stdout_path``.
 
     Raises:
         RemoteSubmitError: If *host* has no IRI resource id, or no token
@@ -335,10 +379,15 @@ def submit_via_iri(
     # lives at attributes.custom_attributes.filesystems, NOT at top-level
     # custom_attributes and NOT at attributes.filesystems. stdout/stderr
     # are mandatory top-level fields.
+    if workdir:
+        out_path = f"{workdir}/ezpz-iri.out"
+        err_path = f"{workdir}/ezpz-iri.err"
+    else:
+        out_path, err_path = _iri_default_output(host)
     payload: dict[str, object] = {
         "executable": "/bin/bash",
         "arguments": ["-c", _iri_wire_command(command)],
-        "name": "ezpz",
+        "name": job_name or "ezpz",
         "resources": {"node_count": nodes},
         "attributes": {
             "duration": duration_seconds,
@@ -348,12 +397,8 @@ def submit_via_iri(
                 "filesystems": filesystems or "home",
             },
         },
-        "stdout_path": f"{workdir}/ezpz-iri.out"
-        if workdir
-        else "/tmp/ezpz-iri.out",
-        "stderr_path": f"{workdir}/ezpz-iri.err"
-        if workdir
-        else "/tmp/ezpz-iri.err",
+        "stdout_path": out_path,
+        "stderr_path": err_path,
     }
 
     import json
@@ -381,7 +426,7 @@ def submit_via_iri(
         return RemoteResult(None, "iri", 1, str(exc.reason))
 
     job_id = str(body.get("id") or body.get("job_id") or "").strip()
-    return RemoteResult(job_id or None, "iri", 0, "")
+    return RemoteResult(job_id or None, "iri", 0, "", stdout_path=out_path)
 
 
 def _resolve_resource_id(host: str, token: str) -> str:
