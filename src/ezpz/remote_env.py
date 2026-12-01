@@ -97,18 +97,32 @@ def build_env_setup(
         return None
     parts = []
     if env_path is not None:
-        # Tarball shorthand: --env /path/to/env.tar.gz extracts to /tmp and
-        # activates from there (complements `ezpz tar-env` + `ezpz yeet`).
+        # Tarball shorthand: --env /path/to/env.tar.gz extracts and
+        # activates it (complements `ezpz tar-env` + `ezpz yeet`). Extract
+        # next to the job's workdir, not /tmp: the batch script runs on the
+        # head node only, so a node-local /tmp copy would be missing on
+        # every other node's ranks. `tar -xf` auto-detects compression, so
+        # plain .tar works too (GNU tar refuses `-z` on uncompressed input).
         if env_path.endswith((".tar.gz", ".tgz", ".tar")):
             tar_src = shlex.quote(env_path)
             parts.append(f"""\
 _EZPZ_TAR={tar_src}
 if [[ "$_EZPZ_TAR" != /* ]]; then _EZPZ_TAR="$PWD/$_EZPZ_TAR"; fi
-_EZPZ_ENV="/tmp/${{PBS_JOBID:-${{SLURM_JOB_ID:-$$}}}}-env"
-mkdir -p "$_EZPZ_ENV" && tar -xzf "$_EZPZ_TAR" -C "$_EZPZ_ENV" --strip-components=0 2>/dev/null || tar -xzf "$_EZPZ_TAR" -C "$_EZPZ_ENV"
-# Many tarballs contain a single top-level dir (e.g. .venv/) — descend into it.
-if [[ $(ls -1 "$_EZPZ_ENV" | wc -l) -eq 1 ]] && [[ -d "$_EZPZ_ENV/$(ls -1 "$_EZPZ_ENV")" ]]; then
-    _EZPZ_ENV="$_EZPZ_ENV/$(ls -1 "$_EZPZ_ENV")"
+_EZPZ_ENV="$PWD/.ezpz-env-${{PBS_JOBID:-${{SLURM_JOB_ID:-$$}}}}"
+mkdir -p "$_EZPZ_ENV"
+tar -xf "$_EZPZ_TAR" -C "$_EZPZ_ENV"
+# Many tarballs contain a single top-level dir (e.g. .venv/) — descend into
+# it, unless the root is already a prefix (has bin/). Count dot-entries too
+# (`ls -1` would hide .venv).
+_EZPZ_N=0
+_EZPZ_ONE=""
+for _EZPZ_F in "$_EZPZ_ENV"/* "$_EZPZ_ENV"/.[!.]* "$_EZPZ_ENV"/..?*; do
+    [[ -e "$_EZPZ_F" ]] || continue
+    _EZPZ_N=$((_EZPZ_N + 1))
+    _EZPZ_ONE="$_EZPZ_F"
+done
+if [[ ! -d "$_EZPZ_ENV/bin" && $_EZPZ_N -eq 1 && -d "$_EZPZ_ONE" ]]; then
+    _EZPZ_ENV="$_EZPZ_ONE"
 fi
 """)
         else:

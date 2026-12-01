@@ -7,8 +7,8 @@ the command line.
 
 Choose the environment explicitly before submitting. `--env PATH` selects an
 existing venv, conda prefix, Python installation, **or a `tar-env` tarball**
-(`*.tar.gz`/`*.tgz`/`*.tar` — extracts to `/tmp/$PBS_JOBID-env` and activates
-from there; see [`ezpz yeet`](./yeet.md) and [`ezpz tar-env`](./tar-env.md)).
+(`*.tar.gz`/`*.tgz`/`*.tar` — extracts to `.ezpz-env-$PBS_JOBID` in the job
+workdir and activates from there; see [`ezpz yeet`](./yeet.md) and [`ezpz tar-env`](./tar-env.md)).
 `--env` is smart: a `venv/` path activates that venv, a `bin/python3` path
 selects that executable, and a `setup.sh` path is auto-routed as a shell
 script (`--env ./setup.sh` ⇢ `--env-setup-script ./setup.sh`). `--env-setup-script PATH`
@@ -16,6 +16,9 @@ sources your site-specific shell script **before** selecting that environment.
 `--module-load / --ml / --module MOD` is sugar for `module load MOD` lines in
 the job shell (repeatable: `--ml cray-mpich --ml PrgEnv-gnu`), composable with
 `--env` but not with `--env-setup-script` — one source of truth for module init.
+With `--ml` alone (no `--env`), the job checks that `ezpz` is on `PATH` after the
+module loads and stops with a clear error if not, rather than failing later with
+`ezpz: command not found`; add `--env` for a venv that has ezpz, or `--no-launch`.
 Either form replaces managed environment setup; ezpz does not download scripts or
 install packages into your explicit environment.
 
@@ -31,8 +34,12 @@ ezpz submit aurora --dry-run -N 2 -q debug -A ACCOUNT \
 
 For a pre-built tarball (from `ezpz tar-env`), pass the tarball itself:
 `--env /shared/PROJECT/USER/venvs/train.tar.gz` — the job script extracts it to
-a job-unique `/tmp` dir (`$PBS_JOBID` / `$SLURM_JOB_ID`) and activates from there.
-Stage the tarball on shared storage; ezpz does not upload it.
+`.ezpz-env-<jobid>` inside the job workdir (`$PBS_JOBID` / `$SLURM_JOB_ID`) and
+activates from there. The workdir is on shared storage, so ranks on every node
+see the same environment (node-local `/tmp` would exist only on the head node;
+use [`ezpz yeet`](./yeet.md) to fan a copy out to each node's `/tmp`). The
+extracted copy is left in place after the job. Stage the tarball on shared
+storage; ezpz does not upload it.
 
 An environment directory does not automatically load site modules. Put those
 prerequisites in the setup script. Script-only mode owns the complete setup;

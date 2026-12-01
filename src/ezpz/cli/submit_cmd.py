@@ -137,6 +137,7 @@ import click
 )
 def submit_cmd(
     args: tuple[str, ...],
+    *,
     nodes: int,
     walltime: str,
     queue: str,
@@ -146,7 +147,8 @@ def submit_cmd(
     scheduler: str | None,
     env_path: str | None,
     env_setup_script: str | None,
-    module_load: tuple[str, ...],
+    # Defaulted (keyword-only) so .callback() callers predating --ml work.
+    module_load: tuple[str, ...] = (),
     dry_run: bool,
     launch: bool,
     gpus_per_node: int | None,
@@ -168,16 +170,16 @@ def submit_cmd(
 
     # --env sugar: a .sh is a script, not an env. Auto-route it to
     # --env-setup-script so `ezpz submit --env ./setup.sh` DTRT.
-    # Use the raw value for suffix detection (stripping would change a
-    # valid relative path like ' setup.sh' → './setup.sh').
+    # The path is routed verbatim (no strip): ' setup.sh' stays ' setup.sh'.
     if env_path is not None and env_path.strip():
-        if env_path.strip().endswith(".sh") or env_path.strip().endswith(".bash"):
-            candidate_env = env_path.strip()
+        if env_path.strip().endswith((".sh", ".bash")):
+            candidate_env = env_path
             if env_setup_script is not None:
                 raise click.UsageError(
-                    "--env looks like a shell script (*.sh/*.bash) — "
-                    "use --env and --env-setup-script together correctly, "
-                    "or pass the script only via --env-setup-script."
+                    f"--env {env_path!r} is a shell script, so it would be "
+                    "used as --env-setup-script, but --env-setup-script is "
+                    "also given. Pass one setup script, plus --env for a "
+                    "Python environment if you need one."
                 )
             if module_load:
                 raise click.UsageError(
@@ -291,10 +293,7 @@ def submit_cmd(
     # file path, and should compose with --env (load modules, then select env).
     synthesized_env = None
     if module_load:
-        if env_setup_script is not None:
-            raise click.UsageError(
-                "Use either --env-setup-script or --module-load/--ml/--module, not both."
-            )
+        # (--env-setup-script + --ml was rejected above.)
         from ezpz.remote_env import _strict_setup
 
         _mod_lines = [
@@ -313,11 +312,11 @@ def submit_cmd(
 
     from ezpz.remote_env import build_env_setup
 
+    require_ezpz = launch or bool(command and Path(command[0]).name == "ezpz")
     resolved_env = build_env_setup(
         env_path,
         env_setup_script,
-        require_ezpz=launch
-        or bool(command and Path(command[0]).name == "ezpz"),
+        require_ezpz=require_ezpz,
     )
     # Prepend synthesized module-load shell when requested; it should run
     # before env selection (login shell: modules → then env) and compose
@@ -329,6 +328,17 @@ def submit_cmd(
             if resolved_env
             else synthesized_env
         )
+        # --ml without --env replaces the managed setup that installs ezpz,
+        # so a module that does not ship ezpz would die later with
+        # 'ezpz: command not found'. Check once, after all setup has run.
+        if env_path is None and require_ezpz:
+            resolved_env += (
+                "\nif ! command -v ezpz >/dev/null 2>&1; then\n"
+                '    echo "[ezpz] ezpz is not on PATH after --module-load; '
+                'add --env /path/to/venv-with-ezpz or use --no-launch" >&2\n'
+                "    exit 1\n"
+                "fi"
+            )
 
     if remote:
         _submit_remote(
