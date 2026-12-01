@@ -7,8 +7,9 @@ ezpz doctor --json   # machine-friendly output for CI
 
 Health-check your environment and ensure that everything is ready to go!
 
-Checks MPI, scheduler detection, Torch import + accelerators, and `wandb`
-readiness, returning non-zero on errors.
+Checks MPI, scheduler detection, Torch import + accelerators, `wandb`
+readiness, and whether the ALCF Copper launcher scripts / `copper` module are
+visible (PBS allocations only), returning non-zero on errors.
 
 ## What gets checked?
 
@@ -19,6 +20,11 @@ Explicitly, this checks:
 - Weights \& Biases (`wandb`) installation and authentication
 - MPI installation and `mpi4py` bindings
 - Job scheduler (PBS / Slurm) and determines specifics of _active_ job.
+- Copper availability: `launch_copper*.sh`/`stop_copper*.sh` on `PATH`, or the
+  `copper` module loadable. Reports `warning` when absent (Copper is optional).
+  Copper currently exists only on Aurora and Sunspot; Polaris and Sirius do not
+  ship a `copper` module, so the check will report `warning` there even when
+  the rest of the environment is healthy.
 
   This includes the number of available nodes, how many accelerators per node,
   and the total number of accelerators.
@@ -29,6 +35,7 @@ Explicitly, this checks:
 | **Scheduler** | Identifies PBS/SLURM based on environment variables.                                     | Points to the scheduler plug-in mechanism if the host is unknown. |
 | `wandb`       | Detects the `wandb` Python package plus credentials or offline mode.                     | Recommends `WANDB_MODE=offline` when credentials are absent.      |
 | `torch`       | Validates the PyTorch install and accelerator visibility (`cuda`, `xpu`, `mps`, or CPU). | Advises setting `TORCH_DEVICE` for CPU-only runs.                 |
+| `copper`      | Reports whether the Copper launch/stop scripts (or `module load copper`) are available. | Run `module load copper` before `ezpz launch --copper ...`. On Polaris/Sirius, absent module is expected. |
 
 Each line is reported with a severity (`OK`, `WARNING`, `ERROR`) and, when
 relevant, an actionable remediation hint.

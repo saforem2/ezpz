@@ -19,11 +19,6 @@ EZPZ_SHELL_TYPE="$(basename "${SHELL}")"
 if [[ "${EZPZ_SHELL_TYPE}" == "bash" ]]; then
 	# Allow aliases to be expanded (needed for `launch` alias)
 	shopt -s expand_aliases
-# elif [[ "${EZPZ_SHELL_TYPE}" == "zsh" ]]; then
-# 	if command -v setopt &>/dev/null; then
-#         setopt LOCAL_OPTIONS # make sure options are local to this script
-#         setopt KSH_ARRAYS    # arrays are 0-indexed
-#     fi
 fi
 
 ###############################################
@@ -99,21 +94,6 @@ ezpz_ensure_micromamba_hook() {
 # environment variable isn't already set.
 EZPZ_LOG_LEVEL="${EZPZ_LOG_LEVEL:-INFO}"
 export EZPZ_LOG_LEVEL
-
-log_info() {
-	args=("$@")
-	printf "[%s][${GREEN}I${RESET}] - %s\n" "$(ezpz_get_tstamp)" "${args[*]}"
-}
-
-log_warn() {
-	args=("$@")
-	printf "[%s][${YELLOW}W${RESET}] - %s\n" "$(ezpz_get_tstamp)" "${args[*]}"
-}
-
-log_error() {
-	args=("$@")
-	printf "[%s][${RED}E${RESET}] - %s\n" "$(ezpz_get_tstamp)" "${args[*]}" >&2
-}
 
 ###########################################################################
 # Run Lmod's `module` with `nounset` temporarily disabled.
@@ -198,11 +178,34 @@ if _ezpz_have_fn _ezpz_real_module || [ -n "${LMOD_CMD:-}" ]; then
 	module() { _ezpz_module "$@"; }
 fi
 
+# Numeric verbosity rank for EZPZ_LOG_LEVEL filtering. Messages below the
+# configured threshold are dropped. Ranks: DEBUG=10 INFO=20 WARN=30 ERROR=40
+# FATAL=50. An unrecognised value disables filtering (logs everything).
+_ezpz_log_rank() {
+	case "$(printf '%s' "${1:-}" | tr '[:lower:]' '[:upper:]')" in
+	D | DEBUG) echo 10 ;;
+	I | INFO | '') echo 20 ;;
+	W | WARN | WARNING) echo 30 ;;
+	E | ERROR) echo 40 ;;
+	F | FATAL) echo 50 ;;
+	*) echo 0 ;;
+	esac
+}
+
 log_message() {
 	local level="$1"
 	shift || true
 	local string="$*"
 	local date log_level log_msg
+	local msg_rank threshold_rank
+	msg_rank="$(_ezpz_log_rank "${level}")"
+	threshold_rank="$(_ezpz_log_rank "${EZPZ_LOG_LEVEL}")"
+	# Unrecognised EZPZ_LOG_LEVEL (rank 0) disables filtering; err on the
+	# side of emitting rather than silently swallowing diagnostics.
+	if [ "${threshold_rank}" -gt 0 ] && [ "${msg_rank}" -lt "${threshold_rank}" ]; then
+		return 0
+	fi
+
 	date="$(ezpz_get_tstamp)"
 	log_level="${level:-$EZPZ_LOG_LEVEL}"
 
@@ -250,11 +253,16 @@ if [[ -v NOOP ]]; then
 	set -o noexec # Read commands but do not execute them.
 fi
 
+# Deprecated: kept for backward compatibility with shell setups that source
+# this file. `ezpz kill --all-nodes` is the maintained implementation.
 ezpz_kill_mpi() {
-	# Kill matching processes owned by $USER (pals|mpi|python), excluding grep itself
-	local pids
-	pids="$(ps -u "${USER}" -o pid=,comm=,args= | awk '/(pals|mpi|python)/ && !/awk/ {print $1}')"
-	[[ -n "${pids}" ]] && echo "${pids}" | xargs -r kill
+	printf '%s\n' "ezpz_kill_mpi is deprecated; use 'ezpz kill --all-nodes' instead." >&2
+	if command -v ezpz >/dev/null 2>&1; then
+		ezpz kill --all-nodes
+	else
+		echo "ezpz CLI not found on PATH; nothing to do" >&2
+		return 1
+	fi
 }
 
 # Use the first `n` lines from `PBS_NODEFILE` to create a new hostfile
@@ -619,7 +627,6 @@ ezpz_save_dotenv() {
 		fi
 		module list
 		dotenv_file="${outdir}/.env"
-		# log_info "Saving environment to ${dotenv_file}"
 		log_message INFO "Saving environment to ${dotenv_file}"
 		printenv | grep -v "LS_COLORS" >"${dotenv_file}"
 		export DOTENV_FILE="${dotenv_file}"
@@ -827,12 +834,15 @@ ezpz_get_machine_name() {
 }
 
 ezpz_check_and_kill_if_running() {
-	# kill $(ps aux | grep -E "$USER.+(mpi|main.py)" | grep -v grep | awk '{print $2}')
-	RUNNING_PIDS=$(lsof -i:29500 -Fp | head -n 1 | sed 's/^p//')
-	if [[ -n "${RUNNING_PIDS}" ]]; then
-		echo "Caught ${RUNNING_PIDS}" && kill "${RUNNING_PIDS}"
+	# Kill the process holding the rendezvous port, if any. Defaults to 29500
+	# (torch DDP default); pass an explicit port for custom rendezvous.
+	local port="${1:-29500}"
+	local running_pids
+	running_pids=$(lsof -i:"${port}" -Fp | head -n 1 | sed 's/^p//')
+	if [[ -n "${running_pids}" ]]; then
+		echo "Caught ${running_pids} on port ${port}" && kill "${running_pids}"
 	else
-		echo "Not currently running. Continuing!"
+		echo "Not currently running on port ${port}. Continuing!"
 	fi
 }
 
@@ -3931,12 +3941,6 @@ if [[ -n "${EZPZ_CHECK_WORKING_DIR:-}" ]]; then
 		log_message ERROR "Failed to set WORKING_DIR. Please check your environment."
 	fi
 fi
-
-# if [[ "${EZPZ_SHELL_TYPE}" == "zsh" ]]; then
-# 	if command -v setopt &>/dev/null; then
-#         unsetopt KSH_ARRAYS
-#     fi
-# fi
 
 # If DEBUG mode was enabled, turn off command tracing now that setup is done.
 # if [[ -n "${DEBUG:-}" ]]; then

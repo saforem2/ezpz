@@ -1223,11 +1223,14 @@ def _run_attempt_with_tee(
             else:
                 sleep_for = 1.0
             time.sleep(sleep_for)
-    except KeyboardInterrupt:
-        # Propagate Ctrl-C: try to take the child down cleanly first.
-        # The bare except is intentional — we want any sigint-like
-        # interrupt to surface as INTERRUPTED, not be misclassified.
-        logger.warning("[auto-retry] SIGINT received; terminating child")
+    except (KeyboardInterrupt, SystemExit) as exc:
+        # Propagate Ctrl-C / SIGTERM (raised as SystemExit by the Copper
+        # handler): take the child down cleanly first, so nothing the
+        # caller tears down next (Copper) disappears under live ranks.
+        logger.warning(
+            "[auto-retry] %s received; terminating child",
+            "SIGINT" if isinstance(exc, KeyboardInterrupt) else "SIGTERM",
+        )
         try:
             proc.terminate()
             proc.wait(timeout=5.0)

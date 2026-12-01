@@ -18,6 +18,7 @@ import re
 import ezpz
 import ezpz.utils
 from ezpz.cli.flags import build_doctor_parser
+from ezpz.distributed import _expand_slurm_nodelist
 
 Status = Literal["ok", "warning", "error"]
 
@@ -319,63 +320,6 @@ def _extract_int(value: str | None) -> Optional[int]:
         return None
 
 
-def _split_nodespecs(value: str) -> list[str]:
-    specs: list[str] = []
-    buf: list[str] = []
-    depth = 0
-    for ch in value:
-        if ch == "," and depth == 0:
-            spec = "".join(buf).strip()
-            if spec:
-                specs.append(spec)
-            buf = []
-            continue
-        if ch == "[":
-            depth += 1
-        elif ch == "]" and depth > 0:
-            depth -= 1
-        buf.append(ch)
-    final = "".join(buf).strip()
-    if final:
-        specs.append(final)
-    return specs
-
-
-def _expand_slurm_nodespec(value: str) -> list[str]:
-    if "[" not in value or "]" not in value:
-        return [value]
-    prefix = value.split("[", 1)[0]
-    tail = value.split("]", 1)[1]
-    inside = value.split("[", 1)[1].rsplit("]", 1)[0]
-    hosts: list[str] = []
-    for part in inside.split(","):
-        part = part.strip()
-        if not part:
-            continue
-        if "-" in part:
-            start, end = part.split("-", 1)
-            width = max(len(start), len(end))
-            try:
-                start_i = int(start)
-                end_i = int(end)
-            except ValueError:
-                continue
-            for idx in range(start_i, end_i + 1):
-                hosts.append(f"{prefix}{idx:0{width}d}{tail}")
-        else:
-            hosts.append(f"{prefix}{part}{tail}")
-    return hosts
-
-
-def _expand_slurm_nodelist(value: str | None) -> list[str]:
-    if not value:
-        return []
-    hosts: list[str] = []
-    for spec in _split_nodespecs(value):
-        hosts.extend(_expand_slurm_nodespec(spec))
-    return hosts
-
-
 def _get_nhosts(env: dict[str, str]) -> Optional[int]:
     nodefile = env.get("PBS_NODEFILE")
     if nodefile and os.path.exists(nodefile):
@@ -658,6 +602,47 @@ def _print_runtime_context() -> None:
     print("")
 
 
+def check_copper() -> CheckResult:
+    """Report whether ALCF Copper appears usable in this environment."""
+    import shutil
+
+    candidates = (
+        ("launch_copper.sh", "stop_copper.sh"),
+        ("launch_copper_aurora.sh", "stop_copper_aurora.sh"),
+        ("launch_copper_frontier.sh", "stop_copper_frontier.sh"),
+    )
+    launcher = stopper = None
+    for launch_name, stop_name in candidates:
+        launcher = launcher or shutil.which(launch_name)
+        stopper = stopper or shutil.which(stop_name)
+    # `module` is normally an Lmod/Environment-Modules shell *function*,
+    # which shutil.which() cannot see; those tools also export these vars.
+    module_cmd = (
+        shutil.which("module")
+        or os.environ.get("LMOD_CMD")
+        or os.environ.get("MODULESHOME")
+    )
+    if launcher and stopper:
+        return CheckResult(
+            name="copper",
+            status="ok",
+            message=f"Copper scripts found ({launcher}).",
+        )
+    if module_cmd:
+        return CheckResult(
+            name="copper",
+            status="warning",
+            message="Copper scripts not on PATH, but `module` is available.",
+            remedy="Run `module load copper` before `ezpz launch --copper ...`.",
+        )
+    return CheckResult(
+        name="copper",
+        status="warning",
+        message="Copper not detected (no launch/stop script on PATH, no `module` command).",
+        remedy="Copper is only available on ALCF systems (e.g. Aurora). Load it with `module load copper`.",
+    )
+
+
 def check_completions() -> CheckResult:
     """Nudge shell completion installation (warning if missing)."""
     import pathlib
@@ -690,6 +675,7 @@ def run_checks(
             check_hostfile,
             check_scheduler,
             check_completions,
+            check_copper,
         ]
         if checks is None
         else checks

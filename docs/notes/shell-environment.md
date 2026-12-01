@@ -77,7 +77,6 @@ source <(curl -fsSL https://ezpz.cool/utils.sh)
     ezpz_install_micromamba
     ezpz_install_uv
     ezpz_is_sourced
-    ezpz_kill_mpi
     ezpz_launch
     ezpz_load_new_pt_modules_aurora
     ezpz_load_python_modules_nersc

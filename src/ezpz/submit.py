@@ -98,6 +98,7 @@ def generate_pbs_script(
     env_setup: str | None = None,
     wrap_with_launch: bool = True,
     strict: bool = True,
+    launch_args: str | None = None,
 ) -> str:
     """Generate a PBS job script.
 
@@ -113,6 +114,9 @@ def generate_pbs_script(
         working_dir: Directory to ``cd`` into (defaults to cwd).
         env_setup: Shell commands for environment activation.
         wrap_with_launch: If ``True``, prefix *command* with ``ezpz launch``.
+        launch_args: Extra flags inserted between ``ezpz launch`` and the
+            command (e.g. ``"--copper --copper-path /lus/..."``). Only used
+            when ``wrap_with_launch`` is True.
         strict: When ``True`` (default) emit ``set -eo pipefail``. Pass
             ``False`` for multi-arm experiment scripts where one arm
             timing out must not abort the remaining arms. ``set -u`` is
@@ -160,7 +164,8 @@ def generate_pbs_script(
     if env_setup:
         lines += ["", "# ── Environment setup ──", env_setup]
 
-    run_cmd = f"ezpz launch {command}" if wrap_with_launch else command
+    launch_prefix = f"ezpz launch {launch_args.strip()}" if launch_args else "ezpz launch"
+    run_cmd = f"{launch_prefix} {command}" if wrap_with_launch else command
     if strict:
         lines += ["", "set +e", run_cmd, "RC=$?", "set -e", 'exit "$RC"', ""]
     else:
@@ -183,6 +188,7 @@ def generate_slurm_script(
     ntasks_per_node: int | None = None,
     constraint: str | None = None,
     strict: bool = True,
+    launch_args: str | None = None,
 ) -> str:
     """Generate a SLURM job script.
 
@@ -249,7 +255,8 @@ def generate_slurm_script(
     if env_setup:
         lines += ["", "# ── Environment setup ──", env_setup]
 
-    run_cmd = f"ezpz launch {command}" if wrap_with_launch else command
+    launch_prefix = f"ezpz launch {launch_args.strip()}" if launch_args else "ezpz launch"
+    run_cmd = f"{launch_prefix} {command}" if wrap_with_launch else command
     if strict:
         lines += ["", "set +e", run_cmd, "RC=$?", "set -e", 'exit "$RC"', ""]
     else:
@@ -271,9 +278,10 @@ def submit_job(script_path: str | Path, scheduler: str) -> str | None:
         The job ID string, or ``None`` if submission failed.
     """
     script_path = str(script_path)
-    if scheduler.upper() == "PBS":
+    scheduler = str(scheduler).upper()
+    if scheduler == "PBS":
         cmd = ["qsub", script_path]
-    elif scheduler.upper() == "SLURM":
+    elif scheduler == "SLURM":
         cmd = ["sbatch", script_path]
     else:
         logger.error("Unknown scheduler %r — cannot submit", scheduler)
@@ -320,6 +328,7 @@ def submit(
     ntasks_per_node: int | None = None,
     constraint: str | None = None,
     strict: bool = True,
+    launch_args: str | None = None,
 ) -> str | None:
     """Submit a job to the active scheduler.
 
@@ -342,6 +351,8 @@ def submit(
         gpus_per_node: SLURM ``--gpus-per-node`` (ignored for PBS).
         ntasks_per_node: SLURM ``--ntasks-per-node`` (ignored for PBS).
         constraint: SLURM ``--constraint`` (ignored for PBS).
+        launch_args: Extra flags to insert between ``ezpz launch`` and the
+            command (e.g. ``"--copper"``).
         strict: Emit ``set -eo pipefail``; ``False`` drops ``-e`` for
             multi-arm experiment scripts.
 
@@ -353,7 +364,21 @@ def submit(
     if scheduler is None:
         scheduler = get_scheduler()
 
-    if scheduler.upper() not in ("PBS", "SLURM"):
+    scheduler = str(scheduler).upper()
+
+    if launch_args and scheduler != "PBS":
+        # Copper is PBS-only today; refuse early with a clear message
+        # instead of emitting a script whose wrapped `ezpz launch` would
+        # fail opaquely on the compute node.
+        print(
+            f"--copper requires a PBS scheduler (got {scheduler!r}).\n"
+            "Copper is only supported on Aurora/Sunspot. "
+            "Pass --scheduler PBS if you are on one of those systems.",
+            file=sys.stderr,
+        )
+        return None
+
+    if scheduler not in ("PBS", "SLURM"):
         print(
             f"No supported scheduler detected (got {scheduler!r}).\n"
             "Pass --scheduler PBS or --scheduler SLURM explicitly.",
@@ -363,6 +388,14 @@ def submit(
 
     # ── Mode 2: submit existing script ───────────────────────────────────
     if script is not None:
+        if launch_args:
+            print(
+                "launch_args apply only to generated commands; an existing "
+                "script is submitted as-is. Put the flags on the "
+                "`ezpz launch` line inside the script.",
+                file=sys.stderr,
+            )
+            return None
         script_path = Path(script)
         if not script_path.is_file():
             print(f"Script not found: {script_path}", file=sys.stderr)
@@ -392,7 +425,7 @@ def submit(
         if job_name is None:
             job_name = Path(command[0]).stem
 
-    if scheduler.upper() == "PBS":
+    if scheduler == "PBS":
         script_text = generate_pbs_script(
             cmd_str,
             nodes=nodes,
@@ -405,6 +438,7 @@ def submit(
             wrap_with_launch=wrap_with_launch,
             env_setup=env_setup,
             strict=strict,
+            launch_args=launch_args,
         )
     else:
         script_text = generate_slurm_script(
@@ -421,6 +455,7 @@ def submit(
             ntasks_per_node=ntasks_per_node,
             constraint=constraint,
             strict=strict,
+            launch_args=launch_args,
         )
 
     # Print for transparency

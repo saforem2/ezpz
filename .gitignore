@@ -215,3 +215,5 @@ uv.lock
 /brag-output-*/
 /.ezpz-submit-*.sh
 /logs/
+/hostfile
+/outputs/

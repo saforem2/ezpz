@@ -520,6 +520,61 @@ def status_cmd(
         sys.exit(1)
 
 
+def _gather_with_deadline(fn, items, deadline: float):
+    """Run ``fn(item)`` for every item concurrently, waiting at most *deadline*.
+
+    Each call runs on its own daemon thread, so a straggler neither delays
+    the return nor blocks interpreter exit (a ``ThreadPoolExecutor`` joins
+    its workers at shutdown *and* at exit, which turned the old deadline
+    into "wait for the slowest host").
+
+    Args:
+        fn: Callable applied to each item.
+        items: Inputs; order is preserved in the returned results.
+        deadline: Wall-clock seconds to wait for all calls.
+
+    Returns:
+        ``(results, stragglers)``: results of the calls that finished (in
+        input order) and the items whose calls had not finished in time.
+        A call that raises is re-raised here, as ``Future.result()`` did.
+    """
+    import queue
+    import threading
+    import time
+
+    items = list(items)
+    done: queue.Queue = queue.Queue()
+
+    def _run(idx, item):
+        try:
+            done.put((idx, True, fn(item)))
+        except BaseException as exc:  # surfaced to the caller below
+            done.put((idx, False, exc))
+
+    for idx, item in enumerate(items):
+        threading.Thread(
+            target=_run, args=(idx, item), daemon=True,
+            name=f"ezpz-status-{idx}",
+        ).start()
+
+    finished: dict[int, object] = {}
+    end = time.monotonic() + deadline
+    while len(finished) < len(items):
+        remaining = end - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            idx, ok, value = done.get(timeout=remaining)
+        except queue.Empty:
+            break
+        if not ok:
+            raise value  # type: ignore[misc]
+        finished[idx] = value
+    results = [finished[i] for i in sorted(finished)]
+    stragglers = [items[i] for i in range(len(items)) if i not in finished]
+    return results, stragglers
+
+
 def _status_fanout(
     *, backend, historical, limit, queue, owner, states, all_users, as_json
 ):
@@ -539,8 +594,16 @@ def _status_fanout(
     if _explicit_owner is None and not all_users:
         from ezpz.remote import resolve_remote_owner
 
-        for h in hosts:
-            _per_host_owner[h] = resolve_remote_owner(h)
+        # `ssh -G` is local config parsing, but do it concurrently so 8 slow
+        # hosts can't serialize into ~8x the per-host timeout.
+        with concurrent.futures.ThreadPoolExecutor(
+            max_workers=min(8, len(hosts)) or 1
+        ) as owner_pool:
+            for h, user in zip(
+                hosts,
+                owner_pool.map(resolve_remote_owner, hosts),
+            ):
+                _per_host_owner[h] = user
 
     def _fetch_one(h: str):
         eff_owner = (
@@ -665,19 +728,26 @@ def _status_fanout(
         except Exception as e:
             return (h, [], str(e)[:80])
 
-    # Fan out concurrently (short timeout per host; unreachable hosts are skipped, not fatal)
+    # Fan out concurrently. Unreachable hosts are skipped, not fatal.
+    # A slow host must not kill the whole fanout (aurora can exceed 35s for
+    # qselect + qstat -F json), so a wall-clock deadline is enforced with
+    # as_completed first, and anything left over is reported as a warning.
     all_jobs: list = []
     warnings: list[str] = []
-    with concurrent.futures.ThreadPoolExecutor(
-        max_workers=min(8, len(hosts))
-    ) as pool:
-        futs = {pool.submit(_fetch_one, h): h for h in hosts}
-        for fut in concurrent.futures.as_completed(futs, timeout=35):
-            h, jobs, err = fut.result()
-            if err:
-                warnings.append(f"{h}: {err}")
-            elif jobs:
-                all_jobs.extend(jobs)
+    deadline = 90.0
+    results, stragglers = _gather_with_deadline(_fetch_one, hosts, deadline)
+    for h, jobs, err in results:
+        if err:
+            warnings.append(f"{h}: {err}")
+        elif jobs:
+            all_jobs.extend(jobs)
+    for h in stragglers:
+        warnings.append(f"{h}: timed out after {int(deadline)}s")
+    if as_json or not _is_tty():
+        # The table renderer prints warnings only on a terminal; JSON and
+        # piped consumers must still learn that a host is missing.
+        for w in warnings:
+            click.echo(f"warning: {w}", err=True)
 
     if not all_jobs:
         if warnings:

@@ -52,6 +52,13 @@ ezpz launch python3 -m ezpz.examples.test
   `--compile-mode {default,reduce-overhead,max-autotune}` (default: `default`).
   Use `reduce-overhead` for cudagraphs on small models / large batches;
   `max-autotune` for the slowest startup / fastest steady-state.
+- **Import from Copper on Aurora/Sunspot** — `ezpz launch --copper python3
+  -m ezpz.examples.test` serves site-packages to every rank through the
+  ALCF Copper cache instead of Lustre. Add `--copper-path DIR` (repeatable)
+  for other trees, `--copper-module NAME` for a non-default module, and
+  `--copper-address-book discover` on Sunspot. Through the scheduler:
+  `ezpz submit --copper -- python3 -m ezpz.examples.test` (PBS only). See
+  [Copper](../cli/launch/copper.md).
 
 ## Source
 

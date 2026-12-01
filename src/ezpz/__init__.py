@@ -124,6 +124,7 @@ if TYPE_CHECKING:
 
 _LAZY_MODULES: Dict[str, str] = {
     "configs": "ezpz.configs",
+    "copper": "ezpz.copper",
     # "dist": "ezpz.dist",
     "distributed": "ezpz.distributed",
     "doctor": "ezpz.doctor",
@@ -145,6 +146,7 @@ _LAZY_MODULES: Dict[str, str] = {
 _MODULE_SEARCH_ORDER: tuple[str, ...] = (
     "ezpz.log",
     "ezpz.configs",
+    "ezpz.copper",
     "ezpz.distributed",
     "ezpz.doctor",
     "ezpz.examples",

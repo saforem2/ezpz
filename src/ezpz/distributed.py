@@ -2330,24 +2330,68 @@ def _expand_slurm_nodelist(nodelist_str: str) -> list[str]:
         ['node001', 'node002', 'node003', 'node007', 'node010', 'node011', 'node012']
     """
     s = nodelist_str.strip()
-    if "[" not in s:
-        # Single node, no bracket notation
-        return [s]
-    bracket_start = s.index("[")
-    prefix = s[:bracket_start]
-    rest = s[bracket_start + 1 :].rstrip("]")
+    if not s:
+        return []
+
+    def _split_specs(value: str) -> list[str]:
+        """Split a (possibly comma-separated) nodelist on top-level commas."""
+        specs: list[str] = []
+        buf: list[str] = []
+        depth = 0
+        for ch in value:
+            if ch == "," and depth == 0:
+                spec = "".join(buf).strip()
+                if spec:
+                    specs.append(spec)
+                buf = []
+                continue
+            if ch == "[":
+                depth += 1
+            elif ch == "]" and depth > 0:
+                depth -= 1
+            buf.append(ch)
+        tail = "".join(buf).strip()
+        if tail:
+            specs.append(tail)
+        return specs
+
+    def _expand_spec(spec: str) -> list[str]:
+        if "[" not in spec or "]" not in spec:
+            return [spec] if spec else []
+        bracket_start = spec.index("[")
+        prefix = spec[:bracket_start]
+        tail = spec[spec.rindex("]") + 1 :].lstrip()
+        inside = spec[bracket_start + 1 : spec.rindex("]")]
+        hosts: list[str] = []
+        for part in inside.split(","):
+            part = part.strip()
+            if not part:
+                continue
+            if "-" in part:
+                lo, hi = part.split("-", 1)
+                # Pad to the *lower* endpoint's width, as SLURM does:
+                # node[9-11] -> node9..node11, node[09-11] -> node09..node11.
+                width = len(lo.strip())
+                try:
+                    lo_i, hi_i = int(lo), int(hi)
+                except ValueError:
+                    # Malformed range: skip it (the old doctor copy did)
+                    # rather than crash `ezpz doctor`.
+                    continue
+                if hi_i < lo_i:
+                    # Reversed range is not meaningful; skip rather than
+                    # silently producing nothing (the old doctor copy did
+                    # the same).
+                    continue
+                for i in range(lo_i, hi_i + 1):
+                    hosts.append(f"{prefix}{i:0{width}d}{tail}")
+            else:
+                hosts.append(f"{prefix}{part}{tail}")
+        return hosts
+
     nodes: list[str] = []
-    for part in rest.split(","):
-        part = part.strip()
-        if not part:
-            continue
-        if "-" in part:
-            lo, hi = part.split("-", 1)
-            width = len(lo)  # preserve zero-padding width
-            for i in range(int(lo), int(hi) + 1):
-                nodes.append(f"{prefix}{i:0{width}d}")
-        else:
-            nodes.append(f"{prefix}{part}")
+    for spec in _split_specs(s):
+        nodes.extend(_expand_spec(spec))
     return nodes
 
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 from unittest.mock import patch, MagicMock
@@ -421,3 +420,46 @@ class TestLaunchIsDefault:
         for gen in (generate_pbs_script, generate_slurm_script):
             out = gen("echo hi", wrap_with_launch=False)
             assert "ezpz launch" not in out
+
+
+class TestLaunchArgs:
+    """`launch_args` splices extra flags into the wrapped `ezpz launch`."""
+
+    def test_launch_args_are_inserted_before_the_command(self):
+        out = generate_pbs_script(
+            "echo hi",
+            launch_args="--copper --copper-path /lus/flare/env",
+        )
+        assert "ezpz launch --copper --copper-path /lus/flare/env echo hi" in out
+
+    def test_launch_args_ignored_when_launch_is_disabled(self):
+        out = generate_pbs_script(
+            "echo hi", wrap_with_launch=False, launch_args="--copper"
+        )
+        assert "ezpz launch" not in out
+        assert "--copper" not in out
+
+    def test_launch_args_work_for_slurm_scripts(self):
+        out = generate_slurm_script(
+            "echo hi", launch_args="--copper",
+        )
+        assert "ezpz launch --copper echo hi" in out
+
+    def test_submit_rejects_launch_args_on_non_pbs(self, capsys):
+        rc = submit(
+            command=["echo", "hi"],
+            scheduler="SLURM",
+            dry_run=True,
+            launch_args="--copper",
+        )
+        assert rc is None
+        assert "--copper requires a PBS scheduler" in capsys.readouterr().err
+
+    def test_submit_inserts_launch_args_for_pbs(self, capsys):
+        submit(
+            command=["echo", "hi"],
+            scheduler="PBS",
+            dry_run=True,
+            launch_args="--copper",
+        )
+        assert "ezpz launch --copper echo hi" in capsys.readouterr().out

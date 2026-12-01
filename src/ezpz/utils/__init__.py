@@ -100,6 +100,7 @@ __all__ = [
     "get_deepspeed_adamw_optimizer_config_json",
     "get_deepspeed_warmup_decay_scheduler_config_json",
     "get_deepspeed_config_json",
+    "write_deepspeed_zero_auto_config",
     "write_deepspeed_zero12_auto_config",
     "write_deepspeed_zero3_auto_config",
     "ForkedPdb",
@@ -183,16 +184,8 @@ def breakpoint(rank: int = 0):
     ezpz.distributed.barrier()
 
 
-class ForkedPdb(pdb.Pdb):
-    """PDB subclass for debugging multi-processed code."""
-
-    def interaction(self, *args, **kwargs):  # pragma: no cover - interactive
-        _stdin = sys.stdin
-        try:
-            sys.stdin = open("/dev/stdin")
-            pdb.Pdb.interaction(self, *args, **kwargs)
-        finally:
-            sys.stdin = _stdin
+class ForkedPdb(DistributedPdb):
+    """Alias for :class:`DistributedPdb` (kept for backward compatibility)."""
 
 
 class DummyTqdmFile:
@@ -1527,11 +1520,13 @@ def get_deepspeed_config_json(
     return ds_config
 
 
-def write_deepspeed_zero12_auto_config(
-    zero_stage: int = 1, output_dir: Optional[PathLike] = None
+def write_deepspeed_zero_auto_config(
+    zero_stage: int = 3, output_dir: Optional[PathLike] = None
 ) -> dict:
-    """
-    Write a deepspeed zero1 auto config to the output directory.
+    """Write a DeepSpeed ZeRO auto config for the given stage.
+
+    ``zero_stage`` is written verbatim into ``zero_optimization.stage``;
+    the rest of the config is identical for ZeRO-1/2/3 auto configs.
     """
     import json
 
@@ -1599,77 +1594,17 @@ def write_deepspeed_zero12_auto_config(
         )
 
     return ds_config
+
+
+def write_deepspeed_zero12_auto_config(
+    zero_stage: int = 1, output_dir: Optional[PathLike] = None
+) -> dict:
+    """Write a ZeRO stage-1/2 DeepSpeed auto config (thin wrapper)."""
+    return write_deepspeed_zero_auto_config(zero_stage=zero_stage, output_dir=output_dir)
 
 
 def write_deepspeed_zero3_auto_config(
     zero_stage: int = 3, output_dir: Optional[PathLike] = None
 ) -> dict:
-    """
-    Write a deepspeed zero1 auto config to the output directory.
-    """
-    import json
-
-    ds_config = {
-        "gradient_accumulation_steps": 1,
-        "gradient_clipping": "auto",
-        "steps_per_print": 1,
-        "train_batch_size": "auto",
-        "train_micro_batch_size_per_gpu": "auto",
-        "wall_clock_breakdown": True,
-        "wandb": {"enabled": True},
-        "bf16": {"enabled": True},
-        "flops_profiler": {
-            "enabled": True,
-            "profile_step": 1,
-            "module_depth": -1,
-            "top_modules": 1,
-            "detailed": True,
-        },
-        "optimizer": {
-            "type": "AdamW",
-            "params": {
-                "lr": "auto",
-                "weight_decay": "auto",
-                "torch_adam": True,
-                "adam_w_mode": True,
-            },
-        },
-        "scheduler": {
-            "type": "WarmupDecayLR",
-            "params": {
-                "warmup_min_lr": "auto",
-                "warmup_max_lr": "auto",
-                "warmup_num_steps": "auto",
-                "total_num_steps": "auto",
-            },
-        },
-        "zero_optimization": {
-            "stage": zero_stage,
-            "allgather_partitions": True,
-            "allgather_bucket_size": 2e8,
-            "overlap_comm": True,
-            "reduce_scatter": True,
-            "reduce_bucket_size": "auto",
-            "contiguous_gradients": True,
-        },
-    }
-    if output_dir is None:
-        output_dir = Path(os.getcwd()).joinpath("ds_configs")
-
-    output_dir = Path(output_dir)
-    output_dir.mkdir(exist_ok=True, parents=True)
-    outfile = output_dir.joinpath(
-        f"deepspeed_zero{zero_stage}_auto_config.json"
-    )
-    logger.info(
-        f"Saving DeepSpeed ZeRO Stage {zero_stage} "
-        f"auto config to: {outfile.as_posix()}"
-    )
-    with outfile.open("w") as f:
-        json.dump(
-            ds_config,
-            fp=f,
-            indent=4,
-        )
-
-    return ds_config
+    """Write a ZeRO stage-3 DeepSpeed auto config (thin wrapper)."""
+    return write_deepspeed_zero_auto_config(zero_stage=zero_stage, output_dir=output_dir)

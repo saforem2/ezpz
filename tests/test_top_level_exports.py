@@ -25,6 +25,18 @@ from pathlib import Path
 
 import ezpz
 
+try:
+    import torch  # noqa: F401
+
+    _HAS_TORCH = True
+except ImportError:
+    _HAS_TORCH = False
+
+# Symbols whose backing submodule imports torch at module scope. CI installs
+# torch, so these lists are non-empty only in torch-less environments.
+_TORCH_BACKED = {"History", "compute_mfu", "try_estimate"}
+_TORCH_MODULES = {"ezpz.flops", "ezpz.history", "ezpz.profile", "ezpz.tp", "ezpz.tplot", "ezpz.models"}
+
 
 # Symbols that should be discoverable at the top level. Keep this in
 # sync with the TYPE_CHECKING block in ezpz/__init__.py. Each (name,
@@ -119,6 +131,9 @@ class TestStaticReexports:
         """
         missing = []
         for name, _expected_module in EXPECTED_STATIC_REEXPORTS:
+            if not _HAS_TORCH and name in _TORCH_BACKED:
+                # Submodule imports torch at module scope; not present here.
+                continue
             if not hasattr(ezpz, name):
                 missing.append(name)
         assert not missing, (
@@ -163,6 +178,8 @@ class TestStaticReexports:
         """
         mismatches = []
         for name, expected_module in EXPECTED_STATIC_REEXPORTS:
+            if not _HAS_TORCH and name in _TORCH_BACKED:
+                continue
             obj = getattr(ezpz, name)
             actual_module = getattr(obj, "__module__", None)
             if actual_module != expected_module:
@@ -274,3 +291,33 @@ class TestLazyResolutionStillWorks:
         also remain accessible."""
         assert callable(ezpz.try_import_wandb)
         assert callable(ezpz.get_torch_version_tuple)
+
+
+class TestLazySubmodules:
+    """`_LAZY_MODULES` and `_MODULE_SEARCH_ORDER` stay in sync.
+
+    `ezpz.<submodule>` attributes are resolved lazily; nothing else guards
+    against a new submodule entry being added to one table but not the other
+    or to `__all__`.
+    """
+
+    def test_every_lazy_module_is_in_search_order(self):
+        missing = set(ezpz._LAZY_MODULES.values()) - set(ezpz._MODULE_SEARCH_ORDER)
+        assert not missing, (
+            f"_LAZY_MODULES names not reachable via _MODULE_SEARCH_ORDER: "
+            f"{sorted(missing)}"
+        )
+
+    def test_every_lazy_module_resolves(self):
+        # ezpz.* submodules that need torch (or other heavy deps that are
+        # absent in this environment) legitimately fail to import here;
+        # skip those rather than fail the invariant for the ones that can
+        # be imported.
+        for name, module in ezpz._LAZY_MODULES.items():
+            if not _HAS_TORCH and module in _TORCH_MODULES:
+                continue
+            assert getattr(ezpz, name) is importlib.import_module(module)
+
+    def test_lazy_modules_appear_in_all(self):
+        missing = set(ezpz._LAZY_MODULES) - set(ezpz.__all__)
+        assert not missing

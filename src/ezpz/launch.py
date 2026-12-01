@@ -147,6 +147,19 @@ def _run_with_watchdog(
             # Cap sleep so we still notice process exit promptly.
             sleep_for = min(1.0, max(0.1, idle_timeout_s - idle_for))
             time.sleep(sleep_for)
+    except BaseException:
+        # Interrupted (SIGTERM -> SystemExit, Ctrl-C): take the launcher
+        # down before the caller tears down anything it depends on (e.g.
+        # Copper), instead of leaving live ranks behind. subprocess.run on
+        # the no-timeout path already does this.
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=_WATCHDOG_KILL_GRACE_S)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+        raise
     finally:
         # Always give the reader thread a chance to flush remaining
         # buffered output — covers normal exit, watchdog kill, and any
@@ -246,11 +259,14 @@ def get_scheduler(_scheduler: Optional[str] = None) -> str:
 
 
 def run_bash_command(command: str) -> subprocess.CompletedProcess[str]:
-    """Execute a bash command and capture its output."""
+    """Execute a bash command and capture its output.
+
+    ``command`` is a shell command line and is passed to ``bash -c``.
+    Callers must not interpolate untrusted input into it.
+    """
 
     return subprocess.run(
-        command,
-        shell=True,
+        ["bash", "-c", command],
         check=False,
         text=True,
         errors="replace",  # ezpz#163: tolerate non-utf8 child bytes
@@ -595,6 +611,7 @@ def build_executable(
     hostfile: Optional[str | os.PathLike | Path] = None,
     cpu_bind: Optional[str] = None,
     extra_launch_args: Optional[Sequence[str]] = None,
+    copper_prefix: Optional[Sequence[str]] = None,
 ) -> list:
     """Build the full executable command to launch.
 
@@ -607,11 +624,15 @@ def build_executable(
             executable in the command. Defaults to False.
         extra_launch_args (Sequence[str], optional): Additional arguments to
             append to the scheduler/launcher invocation (e.g., mpirun flags).
+        copper_prefix (Sequence[str], optional): Wrapper tokens inserted
+            between the launcher and the launched command (e.g. a Copper
+            shim that exports ``PYTHONPATH`` inside each rank).
 
     Returns:
         list[str]: The full command to launch the job.
     """
     extra_launch_args = list(extra_launch_args) if extra_launch_args else []
+    copper_prefix = list(copper_prefix) if copper_prefix else []
     from ezpz.pbs import build_launch_cmd
 
     launch_cmd = (
@@ -647,6 +668,7 @@ def build_executable(
     executable = [
         *shlex.split(launch_cmd),
         *extra_launch_args,
+        *copper_prefix,
         *cmd_to_launch_list,
     ]
     # executable = [
@@ -802,12 +824,35 @@ def launch(
     auto_retry: bool = False,
     spare_nodes: "int | str | None" = None,
     max_failover_retries: Optional[int] = None,
+    copper: bool = False,
+    copper_mount: Optional[str] = None,
+    copper_log_dir: Optional[str] = None,
+    copper_paths: Optional[Sequence[str]] = None,
+    copper_module: str = "copper",
+    copper_address_book: str = "facility",
 ) -> int:
     """Launch a command on the current {PBS, SLURM} job."""
     start = time.perf_counter()
     print("\n") if ezpz.get_rank() == 0 else None
     logger.info(f"----[🍋 ezpz.launch][started][{ezpz.get_timestamp()}]----")
     _log_json_log_file(logger)
+    copper_config = None
+    if copper:
+        from ezpz.copper import (
+            describe_config,
+            prepare_copper_config,
+        )
+
+        copper_config = prepare_copper_config(
+            paths=copper_paths,
+            mount=copper_mount,
+            log_dir=copper_log_dir,
+            module=copper_module,
+            address_book=copper_address_book,
+        )
+        for line in describe_config(copper_config):
+            logger.info("copper: %s", line)
+
     jobid = get_active_jobid()
     assert jobid is not None, "No active job found."
     nodelist = get_nodelist_of_active_job()
@@ -913,18 +958,75 @@ def launch(
     logger.info(f"Job ID: {jobid}")
     logger.info(f"nodelist: {nodelist}")
     logger.info(f"hostfile: {selected_hostfile}")
-    cmd_list = build_executable(
-        launch_cmd=launch_cmd,
-        cmd_to_launch=cmd_to_launch,
-        ngpus=ngpus,
-        ngpu_per_host=ngpu_per_host,
-        nhosts=nhosts,
-        include_python=include_python,
-        hostfile=selected_hostfile,
-        cpu_bind=cpu_bind,
-        extra_launch_args=launcher_args,
-    )
-    # cmd_list = shlex.split(cmd)
+    copper_started = False
+
+    def _stop_copper_once() -> None:
+        nonlocal copper_started
+        if not copper_started:
+            return
+        copper_started = False
+        import signal
+
+        from ezpz.copper import stop_copper
+
+        # A second SIGTERM must not abort the stop script half-way.
+        prev = None
+        if threading.current_thread() is threading.main_thread():
+            prev = signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        try:
+            stop_copper(copper_config)
+        except Exception as exc:  # never mask the launch result
+            logger.warning("Failed to stop Copper cleanly: %s", exc)
+        finally:
+            if prev is not None:
+                signal.signal(signal.SIGTERM, prev)
+
+    restore_sigterm = None
+    if copper_config is not None:
+        from ezpz.copper import start_copper
+
+        # qdel / walltime expiry deliver SIGTERM, which Python does not turn
+        # into an exception by default, so the BaseException cleanup below
+        # would never run and the FUSE mount + daemons would outlive the
+        # job. Convert it to SystemExit for the lifetime of the mount. This
+        # is best-effort under PBS: kill_delay SIGKILLs the job before
+        # stop_copper (~20s) completes (Aurora job 9146346), but it covers
+        # plain `kill` and any scheduler with a longer grace period.
+        restore_sigterm = _sigterm_as_system_exit()
+        # Mark started *before* launching: a launcher that fails or times
+        # out part-way may have brought daemons up on some nodes, and
+        # stop_copper is safe to run against a partial start.
+        copper_started = True
+        try:
+            start_copper(copper_config)
+        except BaseException:
+            _stop_copper_once()
+            if restore_sigterm is not None:
+                restore_sigterm()
+            raise
+    copper_prefix: list[str] = []
+    if copper_config is not None:
+        from ezpz.copper import copper_prefix as _copper_prefix
+
+        copper_prefix = _copper_prefix(copper_config)
+    try:
+        cmd_list = build_executable(
+            launch_cmd=launch_cmd,
+            cmd_to_launch=cmd_to_launch,
+            ngpus=ngpus,
+            ngpu_per_host=ngpu_per_host,
+            nhosts=nhosts,
+            include_python=include_python,
+            hostfile=selected_hostfile,
+            cpu_bind=cpu_bind,
+            extra_launch_args=launcher_args,
+            copper_prefix=copper_prefix,
+        )
+    except BaseException:  # incl. SystemExit from the SIGTERM handler
+        _stop_copper_once()
+        if restore_sigterm is not None:
+            restore_sigterm()
+        raise
     cmd_str = shlex.join([f"{i}" for i in cmd_list])
     cmd = shlex.split(cmd_str)
 
@@ -937,34 +1039,45 @@ def launch(
     os.environ["EZPZ_RUN_COMMAND"] = str(cmd)
     logger.info(f"Execution started @ {ezpz.get_timestamp()}...")
     cmd_start = time.perf_counter()
-    if autoretry_allocation is not None:
-        from ezpz.launch_autoretry import (
-            AutoRetryConfig,
-            DEFAULT_AUTO_RETRY_IDLE_TIMEOUT_S,
-            run_with_auto_retry,
-        )
+    try:
+        if autoretry_allocation is not None:
+            from ezpz.launch_autoretry import (
+                AutoRetryConfig,
+                DEFAULT_AUTO_RETRY_IDLE_TIMEOUT_S,
+                run_with_auto_retry,
+            )
 
-        assert autoretry_log_dir is not None  # set above when auto_retry
-        # Default --auto-retry's idle watchdog to 30min if the caller
-        # didn't pass --timeout — matches FAILOVER_IDLE_TIMEOUT in
-        # failover.sh and prevents 5h xccl hangs from burning the
-        # full PBS walltime.
-        effective_timeout = (
-            idle_timeout_s
-            if idle_timeout_s is not None
-            else DEFAULT_AUTO_RETRY_IDLE_TIMEOUT_S
-        )
-        ar_config = AutoRetryConfig(
-            cmd=list(cmd),
-            log_dir=autoretry_log_dir,
-            idle_timeout_s=effective_timeout,
-            max_failover_retries=max_failover_retries,
-        )
-        retcode = run_with_auto_retry(ar_config, autoretry_allocation)
-    else:
-        retcode = _run_with_retries(
-            cmd, idle_timeout_s=idle_timeout_s, retries=retries
-        )
+            assert autoretry_log_dir is not None  # set above when auto_retry
+            # Default --auto-retry's idle watchdog to 30min if the caller
+            # didn't pass --timeout — matches FAILOVER_IDLE_TIMEOUT in
+            # failover.sh and prevents 5h xccl hangs from burning the
+            # full PBS walltime.
+            effective_timeout = (
+                idle_timeout_s
+                if idle_timeout_s is not None
+                else DEFAULT_AUTO_RETRY_IDLE_TIMEOUT_S
+            )
+            ar_config = AutoRetryConfig(
+                cmd=list(cmd),
+                log_dir=autoretry_log_dir,
+                idle_timeout_s=effective_timeout,
+                max_failover_retries=max_failover_retries,
+            )
+            retcode = run_with_auto_retry(ar_config, autoretry_allocation)
+        else:
+            retcode = _run_with_retries(
+                cmd, idle_timeout_s=idle_timeout_s, retries=retries
+            )
+    except BaseException:
+        _stop_copper_once()
+        if restore_sigterm is not None:
+            restore_sigterm()
+        raise
+    # Stop Copper *before* restoring the previous SIGTERM handler, so a
+    # signal arriving now still goes through cleanup.
+    _stop_copper_once()
+    if restore_sigterm is not None:
+        restore_sigterm()
     cmd_finish = time.perf_counter()
     _log_json_log_file(logger)
     logger.info(f"----[🍋 ezpz.launch][stop][{ezpz.get_timestamp()}]----")
@@ -974,6 +1087,40 @@ def launch(
         f"Took {time.perf_counter() - t0:.2f} seconds to run. Exiting."
     )
     return retcode
+
+
+def _sigterm_as_system_exit():
+    """Raise ``SystemExit(143)`` on SIGTERM until the returned undo is called.
+
+    Only installed from the main thread and only over the default handler,
+    so an embedding application's own SIGTERM handling is left alone.
+
+    Returns:
+        A zero-argument callable restoring the previous handler, or ``None``
+        when nothing was installed.
+    """
+    import signal
+    import threading
+
+    if threading.current_thread() is not threading.main_thread():
+        return None
+    try:
+        previous = signal.getsignal(signal.SIGTERM)
+    except (ValueError, AttributeError):
+        return None
+    if previous not in (signal.SIG_DFL, None):
+        return None
+
+    def _handler(signum, frame):  # noqa: ARG001
+        logger.warning("Received SIGTERM; stopping Copper before exit.")
+        raise SystemExit(128 + signal.SIGTERM)
+
+    signal.signal(signal.SIGTERM, _handler)
+
+    def _restore() -> None:
+        signal.signal(signal.SIGTERM, previous)
+
+    return _restore
 
 
 def run(argv: Sequence[str] | None = None) -> int:
@@ -1011,34 +1158,61 @@ def run(argv: Sequence[str] | None = None) -> int:
     if scheduler in {"pbs", "slurm"}:
         jobid = get_active_jobid()
         if jobid is not None:
+            if getattr(args, "copper", False) and scheduler != "pbs":
+                logger.error(
+                    "--copper is currently supported on PBS (Aurora) only; "
+                    "got scheduler=%s.",
+                    scheduler,
+                )
+                return 2
             launcher_args = list(getattr(args, "launcher_args", []))
             if scheduler != "pbs":
                 launcher_args.extend(
                     _cpu_bind_launcher_args(selected_cpu_bind)
                 )
-            rc = launch(
-                cmd_to_launch=command_parts,
-                include_python=False,
-                ngpus=(args.nproc if args.nproc > -1 else None),
-                nhosts=(args.nhosts if args.nhosts > -1 else None),
-                ngpu_per_host=(
-                    args.nproc_per_node if args.nproc_per_node > -1 else None
-                ),
-                hostfile=args.hostfile,
-                cpu_bind=cli_cpu_bind if scheduler == "pbs" else None,
-                filters=args.filter,
-                launcher_args=launcher_args,
-                idle_timeout_s=getattr(args, "idle_timeout_s", None),
-                retries=getattr(args, "retries", 0),
-                auto_retry=getattr(args, "auto_retry", False),
-                spare_nodes=getattr(args, "spare_nodes", None),
-                max_failover_retries=getattr(
-                    args, "max_failover_retries", None
-                ),
-            )
+            try:
+                rc = launch(
+                    cmd_to_launch=command_parts,
+                    include_python=False,
+                    ngpus=(args.nproc if args.nproc > -1 else None),
+                    nhosts=(args.nhosts if args.nhosts > -1 else None),
+                    ngpu_per_host=(
+                        args.nproc_per_node if args.nproc_per_node > -1 else None
+                    ),
+                    hostfile=args.hostfile,
+                    cpu_bind=cli_cpu_bind if scheduler == "pbs" else None,
+                    filters=args.filter,
+                    launcher_args=launcher_args,
+                    idle_timeout_s=getattr(args, "idle_timeout_s", None),
+                    copper=getattr(args, "copper", False),
+                    copper_mount=getattr(args, "copper_mount", None),
+                    copper_log_dir=getattr(args, "copper_log_dir", None),
+                    copper_paths=getattr(args, "copper_paths", None),
+                    copper_module=getattr(args, "copper_module", "copper"),
+                    copper_address_book=getattr(
+                        args, "copper_address_book", "facility"
+                    ),
+                    retries=getattr(args, "retries", 0),
+                    auto_retry=getattr(args, "auto_retry", False),
+                    spare_nodes=getattr(args, "spare_nodes", None),
+                    max_failover_retries=getattr(
+                        args, "max_failover_retries", None
+                    ),
+                )
+            except Exception as exc:
+                from ezpz.copper import CopperError
+
+                if isinstance(exc, CopperError):
+                    logger.error("Copper setup failed: %s", exc)
+                    ezpz.distributed.cleanup()
+                    return 2
+                raise
             ezpz.distributed.cleanup()
             return rc
 
+    if getattr(args, "copper", False):
+        logger.error("--copper requires an active PBS allocation (PBS_JOBID unset).")
+        return 2
     requested_nproc = args.nproc if args.nproc > -1 else None
     requested_ppn = args.nproc_per_node if args.nproc_per_node > -1 else None
     requested_nhosts = args.nhosts if args.nhosts > -1 else None

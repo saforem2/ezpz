@@ -10,6 +10,44 @@ import shlex
 import click
 
 
+def _copper_launch_args(
+    copper: bool,
+    copper_paths: tuple[str, ...],
+    copper_mount: str | None,
+    copper_log_dir: str | None,
+    copper_module: str,
+    copper_address_book: str,
+) -> str | None:
+    """Render the ``ezpz launch`` flag string for Copper, or None."""
+    if not copper:
+        if (
+            copper_paths
+            or copper_mount
+            or copper_log_dir
+            or copper_module != "copper"
+            or copper_address_book != "facility"
+        ):
+            raise click.UsageError(
+                "--copper-path/--copper-mount/--copper-log-dir/--copper-module/"
+                "--copper-address-book require --copper"
+            )
+        return None
+    parts = ["--copper"]
+    for p in copper_paths:
+        if not p.startswith("/"):
+            raise click.BadParameter(f"--copper-path must be absolute, got {p!r}")
+        parts += ["--copper-path", shlex.quote(p)]
+    if copper_mount is not None:
+        parts += ["--copper-mount", shlex.quote(copper_mount)]
+    if copper_log_dir is not None:
+        parts += ["--copper-log-dir", shlex.quote(copper_log_dir)]
+    if copper_module != "copper":
+        parts += ["--copper-module", shlex.quote(copper_module)]
+    if copper_address_book != "facility":
+        parts += ["--copper-address-book", shlex.quote(copper_address_book)]
+    return " ".join(parts)
+
+
 @click.command(
     context_settings={"ignore_unknown_options": True},
 )
@@ -40,6 +78,55 @@ import click
     "--filesystems",
     default="home",
     help="PBS filesystems directive (ignored for SLURM).",
+)
+@click.option(
+    "--copper",
+    is_flag=True,
+    default=False,
+    help=(
+        "Route Python imports through ALCF Copper for the launched job "
+        "(PBS; Aurora and Sunspot ship the module). Adds '--copper' "
+        "to the wrapped 'ezpz launch'."
+    ),
+)
+@click.option(
+    "--copper-path",
+    "copper_paths",
+    multiple=True,
+    metavar="PATH",
+    help=(
+        "Absolute directory to route through Copper (repeatable). "
+        "Passed through as --copper-path to 'ezpz launch'. Default: the "
+        "job interpreter's site-packages."
+    ),
+)
+@click.option(
+    "--copper-mount",
+    default=None,
+    metavar="PATH",
+    help="FUSE mount point for Copper (default: /tmp/$USER/copper-$PBS_JOBID).",
+)
+@click.option(
+    "--copper-log-dir",
+    default=None,
+    metavar="PATH",
+    help="Directory for Copper logs (default: ${PBS_O_WORKDIR:-cwd}/copper-$PBS_JOBID).",
+)
+@click.option(
+    "--copper-module",
+    default="copper",
+    metavar="NAME",
+    help="Environment module to load for Copper (default: copper).",
+)
+@click.option(
+    "--copper-address-book",
+    "copper_address_book",
+    type=click.Choice(["facility", "discover"]),
+    default="facility",
+    help=(
+        "Copper address book source. Use 'discover' on systems whose nodes are "
+        "not in the facility address book (e.g. Sunspot)."
+    ),
 )
 @click.option("--job-name", default=None, help="Job name.")
 @click.option(
@@ -158,6 +245,12 @@ def submit_cmd(
     remote: str | None,
     backend: str,
     workdir: str | None,
+    copper: bool,
+    copper_paths: tuple[str, ...],
+    copper_mount: str | None,
+    copper_log_dir: str | None,
+    copper_module: str,
+    copper_address_book: str,
 ) -> None:
     """Submit a job to the active scheduler (PBS/SLURM).
 
@@ -252,6 +345,18 @@ def submit_cmd(
         raise click.UsageError(
             "--env, --env-setup-script, and --module-load/--ml apply only to "
             "generated commands; put environment setup inside an existing job script."
+        )
+    if script_path is not None and (
+        copper
+        or copper_paths
+        or copper_mount
+        or copper_log_dir
+        or copper_module != "copper"
+        or copper_address_book != "facility"
+    ):
+        raise click.UsageError(
+            "--copper* applies to generated commands (it injects launch flags); "
+            "add the flags inside your script, e.g. `ezpz launch --copper ...`."
         )
 
     if script_path is not None:
@@ -380,6 +485,36 @@ def submit_cmd(
                 "fi"
             )
 
+    launch_args = _copper_launch_args(
+        copper, copper_paths, copper_mount, copper_log_dir, copper_module,
+        copper_address_book,
+    )
+    if launch_args and not launch:
+        raise click.UsageError(
+            "--copper* requires the wrapped `ezpz launch`; drop --no-launch "
+            "or pass --copper to your own `ezpz launch` invocation."
+        )
+
+    # Copper is PBS-only today. On a non-PBS target the generated script
+    # would pass --copper to `ezpz launch`, which rejects it on the compute
+    # node; fail here, where the user can act on it. With no explicit
+    # --scheduler the local `qsub`/`sbatch` detection may or may not run
+    # (it does read the environment), so mirror it only when we already
+    # know the answer; `submit()` performs the same check unconditionally.
+    if launch_args:
+        target = None
+        if remote:
+            from ezpz.remote import scheduler_for
+
+            target = (scheduler or scheduler_for(remote)).upper()
+        elif scheduler:
+            target = scheduler.upper()
+        if target is not None and target != "PBS":
+            raise click.UsageError(
+                f"--copper* requires a PBS target; got {target}. "
+                "Copper is only supported on Aurora/Sunspot."
+            )
+
     if remote:
         _submit_remote(
             remote=remote,
@@ -401,6 +536,7 @@ def submit_cmd(
             ntasks_per_node=ntasks_per_node,
             constraint=constraint,
             strict=strict,
+            launch_args=launch_args,
         )
         return
 
@@ -421,6 +557,7 @@ def submit_cmd(
         ntasks_per_node=ntasks_per_node,
         constraint=constraint,
         strict=strict,
+        launch_args=launch_args,
     )
 
 
@@ -445,6 +582,7 @@ def _submit_remote(
     ntasks_per_node: int | None,
     constraint: str | None,
     strict: bool,
+    launch_args: str | None = None,
 ) -> None:
     """Build the script locally, then submit it on *remote*.
 
@@ -494,6 +632,7 @@ def _submit_remote(
                 ),
             ),
             "wrap_with_launch": launch,
+            "launch_args": launch_args,
         }
         if sched == "PBS":
             kwargs["filesystems"] = filesystems

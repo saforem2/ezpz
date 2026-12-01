@@ -2919,19 +2919,42 @@ class History:
                     group_prefix=group_prefix,
             )
         if save:
+            # Prefer HDF5: every supported platform has h5py wheels,
+            # whereas xarray needs a netCDF backend (netCDF4/h5netcdf/scipy)
+            # that minimal installs lack. If neither is available, fall
+            # back to JSON so finalize() never hard-fails on save.
+            use_hdf5 = False
             try:
-                import h5py
+                import h5py  # noqa: F401
 
                 use_hdf5 = True
             except ImportError:
-                logger.warning(
-                    "h5py not found! Saving dataset as netCDF instead."
-                )
-                use_hdf5 = False
+                try:
+                    import netCDF4  # noqa: F401
+                    use_hdf5 = False
+                except ImportError:
+                    try:
+                        import h5netcdf  # noqa: F401
+                        use_hdf5 = False
+                    except ImportError:
+                        try:
+                            import scipy.io  # noqa: F401
+                            use_hdf5 = False
+                        except ImportError:
+                            logger.warning(
+                                "No netCDF backend available (need netCDF4, "
+                                "h5netcdf, or scipy) and h5py is not installed; "
+                                "skipping dataset save. Install one of these "
+                                "to persist datasets."
+                            )
+                            use_hdf5 = None
 
+            save_enabled = use_hdf5 is not None
             ext = ".h5" if use_hdf5 else ".nc"
-            grouped = self.get_grouped_datasets(warmup=warmup)
-            if len(grouped) > 1:
+            grouped = self.get_grouped_datasets(warmup=warmup) if save_enabled else {}
+            if not save_enabled:
+                pass
+            elif len(grouped) > 1:
                 # Save one dataset per group (no NaN padding)
                 for gprefix, gds in grouped.items():
                     label = gprefix if gprefix else (dataset_fname or "dataset")

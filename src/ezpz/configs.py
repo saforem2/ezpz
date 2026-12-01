@@ -100,7 +100,7 @@ def cmd_exists(cmd: str) -> bool:
         >>> cmd_exists("hostname")
         True
     """
-    return shutil.which(cmd) is not None
+    return command_exists(cmd)
 
 
 def get_scheduler(_scheduler: Optional[str] = None) -> str:
@@ -471,14 +471,14 @@ def git_ds_info():
     ds_report()
 
     # Write out version/git info
-    git_hash_cmd = "git rev-parse --short HEAD"
-    git_branch_cmd = "git rev-parse --abbrev-ref HEAD"
     if command_exists("git"):
         try:
-            result = subprocess.check_output(git_hash_cmd, shell=True)
-            git_hash = result.decode("utf-8").strip()
-            result = subprocess.check_output(git_branch_cmd, shell=True)
-            git_branch = result.decode("utf-8").strip()
+            git_hash = subprocess.check_output(
+                ["git", "rev-parse", "--short", "HEAD"]
+            ).decode("utf-8").strip()
+            git_branch = subprocess.check_output(
+                ["git", "rev-parse", "--abbrev-ref", "HEAD"]
+            ).decode("utf-8").strip()
         except subprocess.CalledProcessError:
             git_hash = "unknown"
             git_branch = "unknown"
