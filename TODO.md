@@ -1,16 +1,12 @@
 # ezpz TODO
 
 Tracked issues, improvements, and potential enhancements identified
-from a full codebase review. **Last audited: 2026-06-24.** Specs live in
+from a full codebase review. **Last audited: 2026-12-01** (v0.38.0, `e2e5abb`). Specs live in
 `docs/superpowers/specs/` (see [2026-11-01 roadmap/QOL+docs](docs/superpowers/specs/2026-11-01-roadmap-qol-docs-design.md)).
 
 > **Queued — 2026-11-01 brainstorm** (12 items, grouped; see [design](docs/superpowers/specs/2026-11-01-roadmap-qol-docs-design.md) for rationale).
 >
-> **Quick wins — branch + PR this week** (parallel worktrees):
-> 1. `ezpz watch` / `ezpz status --watch` — poll `status` with Rich + `terminal-notifier` on state flips (Q→R, R→F). Branch `feat/status-watch`.
-> 2. Fix `profile.py` (#272, #275, #270): gate `--with-stack` off on Aurora/Perlmutter, export before `key_averages`, add `forward/optim/step` ranges. Branch `fix/profile-272-275`.
-> 3. PBS wrapper exit-status masking (#246): propagate `PIPESTATUS` / `ERR` trap. Branch `fix/pbs-exit-status-246`.
-> 4. CLI docs index + preflight currency honest fix (open thread on #284 `preflight.sh` `@{u}` + stale fetch). Branch `docs/cli-index-preflight`.
+> **Quick wins 1–4 — Status: DONE**, all merged 2026-11-03: `ezpz status --watch` (PR #289); `profile.py` export-before-table, `RecursionError` guard, `--with-stack` off by default (PR #286, closed #272; #270 range annotations and #275 still open); PBS wrapper exit-status masking (PR #288, closed #246); CLI docs index + preflight fix (PR #287). Prune next audit.
 >
 > **Medium — spec, then branch** (3 plans landing on `main`):
 > 5. `jobs.py` PBS-only (#4 TODO, issues for Sunspot/Perlmutter SLURM): unify behind `scheduler_for()` + `squeue` parser mirroring `qstat` JSON from #285. → `docs/superpowers/specs/*-jobs-slurm-*.md`
@@ -64,17 +60,30 @@ item ships, then prune in the next audit pass.
 
 ---
 
-## 1. ~~Architecture: `dist.py` vs `distributed.py` Duality~~ [DONE]
+## Shipped and pruned in the 2026-12-01 audit
 
-`dist.py` is now a thin re-export shim (~383 lines, down from
-~2870). It re-exports all public symbols from `distributed.py` and
-provides lightweight stubs for the ~26 legacy functions that only
-existed in the old `dist.py`. A `DeprecationWarning` is emitted on
-`import ezpz.dist`.
-
-**Next step**: delete `dist.py` entirely once downstream callers
-have migrated. (Audit 2026-06-10: still in use as a shim, leave for
-now.)
+- **§1 `dist.py` duality**: `src/ezpz/dist.py` is a 386-line
+  re-export shim that warns on import. No live importer remains in
+  `src/` or `tests/`; the only references are comments
+  (`tests/test_property_based.py:9`, `src/ezpz/jobs.py:534`,
+  `src/ezpz/__init__.py:128`). Deleting the shim breaks downstream
+  callers; not tracked here.
+- **§3 shell injection**: no `shell=True` or `os.system(` call left in
+  `src/` (only a comment at `src/ezpz/pbs.py:672`). `0d27c51`, shipped
+  in v0.38.0. `run_bash_command` still takes a caller-supplied string
+  by design.
+- **§7 duplicated code**: every listed case fixed in `0d27c51`
+  (v0.38.0). DeepSpeed writers delegate to
+  `write_deepspeed_zero_auto_config` (`src/ezpz/utils/__init__.py:1523`);
+  `ForkedPdb` subclasses `DistributedPdb` (`:187`); `pbs.py:394`
+  `_normalize_cpu_bind_value` delegates to `launch.py:381`;
+  `cmd_exists` and `launch.command_exists` delegate to
+  `configs.command_exists`; `_expand_slurm_nodelist` lives only in
+  `distributed.py:2318`. New duplication found this audit is §20.
+- **§9 concrete bugs**: all 5 verified fixed 2026-06-10.
+- **§18 CI deselects**: `.github/workflows/pytest.yml` has no
+  `--deselect` (comment at `:81`). `0d27c51`, shipped in v0.38.0. Last
+  `main` CI run: 2041 passed, 32 skipped.
 
 ---
 
@@ -82,11 +91,11 @@ now.)
 
 Several modules still execute work at import time:
 
-- `src/ezpz/__init__.py:18-19`: hardcoded `socket.getfqdn().startswith("x3")`
+- `src/ezpz/__init__.py:18-20`: hardcoded `socket.getfqdn().startswith("x3")`
   check eagerly imports `mpi4py` and `torch`. Brittle hostname
   coupling.
-- `src/ezpz/jobs.py`: `RANK = get_rank()` at module scope.
-- `src/ezpz/train.py`: `RANK = get_rank()`, `DEVICE = get_torch_device()`
+- `src/ezpz/jobs.py:18`: `RANK = get_rank()` at module scope.
+- `src/ezpz/train.py:37,39`: `RANK = get_rank()`, `DEVICE = get_torch_device()`
   at module scope.
 
 **Fixed** (no longer reproduces): `dist.py` eager wandb probe, the
@@ -102,29 +111,8 @@ of this shape are debuggable instead of silently raising "no
 attribute".
 
 **Resolution**: move remaining computations to function-local or
-lazily-computed properties (still applies to `__init__.py:18-19`,
+lazily-computed properties (still applies to `__init__.py:18-20`,
 `jobs.py`, `train.py`).
-
----
-
-## 3. Security: Shell Injection [MEDIUM, DONE 2026-11-30]
-
-**Fixed** (2026-11-30, unreleased):
-
-- `configs.py` git invocations now use list argv, no `shell=True`.
-- `pbs.py` `__main__` block no longer `os.system()`s `LAUNCH_CMD`;
-  it prints the assembled command instead.
-- `launch.py` / `dist.py` `run_bash_command` now invokes
-  `bash -c` with an argv list instead of relying on `shell=True`
-  semantics; docstring states the caller contract (caller-supplied
-  command string, not for untrusted input).
-- `launch.py` Copper path: launcher scripts are resolved and invoked
-  via argv, never via a shell string; `--copper-path` rejects control
-  characters.
-
-Remaining (by design, documented): `run_bash_command` still executes
-a caller-supplied shell string. Callers are internal and pass fixed
-command lines; not worth converting to argv.
 
 ---
 
@@ -133,11 +121,13 @@ command lines; not worth converting to argv.
 Almost every function still raises or asserts when scheduler is
 not PBS:
 
-- `check_scheduler()` (line 37-58): `raise TypeError("{scheduler}
+- `check_scheduler()` (`jobs.py:37`, raise at `:58`): `raise TypeError("{scheduler}
   not yet implemented!")`
-- `get_jobenv()` (line 115-153): `raise ValueError("{scheduler} not
+- `get_jobenv()` (`jobs.py:115`, raise at `:153`): `raise ValueError("{scheduler} not
   yet implemented!")`
-- `get_jobid()` (line 80): hardcodes `PBS_JOBID`.
+- `get_jobid()` (`jobs.py:80-83`): hardcodes `PBS_JOBID`.
+
+(Line numbers re-verified 2026-12-01.)
 
 SLURM has partial support in `slurm.py` and `launch.py`, but
 `jobs.py` is a dead end for SLURM users.
@@ -149,14 +139,16 @@ scope and rename to `pbs_jobs.py` to set expectations.
 
 ## 5. `history.py` Complexity [MEDIUM, MOSTLY NOT FIXED]
 
-~2977 lines (audit 2026-06-10; grew from 2600 originally). The
+3039 lines (audit 2026-12-01; 2977 on 2026-06-10, 2600 originally). The
 `History` class still mixes metric accumulation, plotting (plotext,
 matplotlib, wandb), dataset serialization (xarray, h5py, netcdf),
 timing, and logging.
 
 - Unbounded memory growth (no windowing or flush-to-disk).
-- Still 2 `shade=True` calls (deprecated seaborn API).
-- `_tplot_metric_group()` and similar mega-functions still present.
+- Still 2 `shade=True` calls (deprecated seaborn API):
+  `history.py:1948` and `:2326`.
+- `_tplot_metric_group()` (`history.py:922`) and similar mega-functions
+  still present.
 
 **Resolution**: consider splitting metric accumulation from
 plotting/serialization. Big refactor; deserves its own spec.
@@ -172,13 +164,15 @@ For a library named "ezpz", the hard dependency list (per current
   in example scripts.
 - `evaluate`: only used for HF training examples.
 - `seaborn`: only used for plotting utilities.
-- `sh`: only used in `pbs.py` and `slurm.py` for `qstat`/`sacct`.
+
+(Audit 2026-12-01: `sh` is no longer a dependency or imported anywhere
+in `src/`. `h5py` + `h5netcdf` were ADDED as hard deps in `0d27c51` so
+`History.finalize()` can write netCDF in minimal installs.)
 
 **Resolution**: move these to optional dependency groups (`[hf]`,
-`[plot]`, `[scheduler]`). Existing `[project.optional-dependencies]`
-already has `vit`, `mpi`, `hf`, `torch`, `docs` groups — drop the
-above 4 from `dependencies` and add them to appropriate optional
-groups.
+`[plot]`). Existing `[project.optional-dependencies]` has `vit`, `mpi`,
+`hf`, `zephon`, `cli`, `torch`, `docs`, `dev` — drop the above 3 from
+`dependencies` and add them to appropriate optional groups.
 
 Care needed: anything in `src/ezpz/` (not just `examples/`) that
 imports these would break for users who don't install the extra.
@@ -186,60 +180,16 @@ Audit imports first.
 
 ---
 
-## 7. Duplicated Code [MEDIUM, PARTIAL]
-
-All of the originally-listed cases still present:
-
-- `write_deepspeed_zero12_auto_config` and
-  `write_deepspeed_zero3_auto_config` in `utils/__init__.py`
-  (lines 1492, 1566): ~140 lines of near-identical code.
-- ~~`cmd_exists` (configs.py) and `command_exists` (configs.py) — two functions, same purpose.~~ **Fixed 2026-11-30**: `cmd_exists` is now a thin wrapper around `command_exists`; `_expand_slurm_nodelist` deduplicated (`distributed.py` is canonical, `doctor.py` imports it).
-- `DistributedPdb` (utils/__init__.py:119) and `ForkedPdb`
-  (utils/__init__.py:155) — identical classes.
-- `_normalize_cpu_bind_value` in both `launch.py:344` and
-  `pbs.py:367`.
-- `_expand_slurm_nodelist` duplicated between
-  `distributed.py:1987` and `doctor.py:351`.
-
-Easy individual cleanups; each could be its own ~30-min PR.
-
-**Pattern reference** (since 2026-06, PR #166): `_arg_provided` had
-been copy-pasted into all 5 `ezpz/examples/*.py` files and a fix in
-one (`fsdp_tp`) silently regressed in the others. Consolidated into
-`src/ezpz/examples/_presets.py` with a single `arg_provided`
-function imported everywhere. Same playbook applies to the
-duplicates above: extract to a leaf module, replace the copies with
-imports, add a regression test that pins the cross-file contract.
-
----
-
 ## 8. `utils/__init__.py` Is a Grab-Bag [LOW, NOT FIXED]
 
-1637 lines (audit 2026-06-10) mixing Color/ANSI, debuggers,
+1610 lines (audit 2026-12-01) mixing Color/ANSI, debuggers,
 timestamps, model summaries, GPU peak FLOPS, tensor conversion,
 tarball creation, xarray/h5py I/O, and DeepSpeed config generation
-(500+ lines, items §7 above).
+(now one `write_deepspeed_zero_auto_config` at `:1523`).
 
 **Resolution**: split DeepSpeed config helpers into a new
 `ezpz.deepspeed` module (which doesn't exist yet — confirmed via
 `ls src/ezpz/deepspeed* → no matches`).
-
----
-
-## 9. ~~Concrete Bugs~~ [DONE]
-
-All 5 originally-listed bugs verified fixed as of 2026-06-10:
-
-- `utils/__init__.py` `import subprocess` → present at line 11
-- `dist.py:55` `WANDB_DISABLED` stringly-typed → no longer in
-  `dist.py` (now a shim)
-- `dist.py:103-104` dead `ALREADY_PRINTED_*` vars → gone
-- `dist.py:1765-1786` `barrier()` double-fire → current
-  `distributed.py:688` uses `try/return` to short-circuit on MPI
-  success
-- `distributed.py:692` DDP `device_ids` type inconsistency →
-  current `distributed.py:887` passes `[local_rank]` (list-of-int)
-  for both CUDA and XPU
 
 ---
 
@@ -299,9 +249,10 @@ piped. Audit + sweep needed.
   is the remaining work.
 - Extend `ezpz doctor` to verify GPU-to-GPU connectivity.
 - Retry logic for `scontrol`/`qstat` (transient failures on loaded
-  login nodes). **Partially done**: PR #142+ added retry for `qstat`
-  via `_run_qstat_with_retry`. Same pattern could apply to
-  `scontrol`.
+  login nodes). **Partially done**: `qstat` retries via
+  `_run_qstat_with_retry` (`pbs.py:83`). SLURM has none:
+  `_run_slurm_command` (`slurm.py:25`) is a single attempt, and the
+  `scontrol show job` slow path (`slurm.py:96`) goes through it.
 - `cleanup()` that covers all backends (MPI finalize in all paths).
 
 ---
@@ -339,7 +290,7 @@ piped. Audit + sweep needed.
 
 ## 15. `wrap_model` Coverage of ZeRO Stages [LOW, NOT FIXED]
 
-Today `wrap_model` (in `src/ezpz/distributed.py:778`) covers DDP,
+Today `wrap_model` (in `src/ezpz/distributed.py:1013`) covers DDP,
 ZeRO-2 (`reshard_after_forward=False`), ZeRO-3 (`True`), and
 HYBRID_SHARD (`int`), but not ZeRO-1 (shard optimizer states only).
 No `shard-optim` entry in `FSDP_SHARDING_STRATEGIES`.
@@ -360,8 +311,8 @@ with `ZeroRedundancyOptimizer`. Document trade-offs in
 ## 16. Explicit DeepSpeed Wrapper [LOW, NOT FIXED]
 
 `ezpz` already has plumbing for DeepSpeed — `_init_deepspeed`
-(`distributed.py:1570`-ish), config builders in
-`utils/__init__.py:1492` and `1566`, example scripts under
+(`distributed.py:2193`), config builder
+`write_deepspeed_zero_auto_config` (`utils/__init__.py:1523`), example scripts under
 `examples/deepspeed/`. What's missing is a
 `wrap_model_for_deepspeed(model, optimizer, zero_stage, ...)`
 sibling to `wrap_model_for_ddp` / `wrap_model_for_fsdp2`. Verified
@@ -425,31 +376,85 @@ environments).
 
 ---
 
-## 18. CI: Fix 5 deselected pytest tests [LOW, DONE 2026-11-30]
+## 19. IRI default output path + `--job-name` [LOW, IN REVIEW]
 
-PR #158 added a pytest CI workflow that runs on every PR. Four
-tests were deselected because they failed in vanilla-CI
-(ubuntu-latest, CPU torch + torchvision only) for environment
-reasons unrelated to test correctness. **Fixed 2026-11-30** (unreleased):
-added `h5py` + `h5netcdf` to `pyproject.toml` runtime dependencies so
-`History.finalize()` can persist datasets in minimal installs, and
-confirmed all 4 deselected tests pass in a vanilla Python 3.12 + CPU
-torch CI-equivalent environment. `.github/workflows/pytest.yml` now
-runs the full suite with no `--deselect` flags. The `test_mpi_default`
-row below is stale — that test was fixed by stubbing `mpi4py` in
-`tests/test_distributed.py` and is not in the deselect list.
+The IRI remote path's default output path was hard to read and
+`--job-name` was not honoured. Status: in review, PR #311 (open as of
+2026-12-01).
 
-Original table (for the record):
+---
 
-| Test | Failure | Proper fix |
-|------|---------|------------|
-| `tests/test_distributed.py::TestAllReduce::test_mpi_default` | `ModuleNotFoundError: No module named 'mpi4py'` | `pytest.importorskip("mpi4py")` at module top (or just on the test). Currently the test mocks via `fake_comm` fixture but the function-under-test does `from mpi4py import MPI` for the `op = MPI.SUM` default — the mock doesn't cover that path. |
-| `tests/test_recipes.py::TestRecipeWandBLogging::test_setup_wandb_with_history` | `ValueError: cannot write NetCDF files because none of the suitable backend libraries (netCDF4, h5netcdf, scipy) are installed` | Either `pytest.importorskip("scipy")` or have `History.finalize()` fall back to JSON when no netCDF backend is available. |
-| `tests/test_recipes.py::TestRecipeTrainingLoop::test_full_training_loop` | Same as above (calls `History.finalize()`) | Same — covered by the same fix |
-| `tests/test_yeet_env.py::TestRun::test_generic_source_skips_venv_footer` | `assert 'Synced to' in ''` — captured stdout is empty | The test uses `capsys` but `yeet.run()` returns before reaching the `print()` footer (likely an exception swallowed somewhere). Needs investigation. |
-| `tests/test_yeet_env.py::TestRun::test_venv_source_uses_venv_footer` | `assert 'To use this environment' in ''` — same root cause | Same |
+## 20. Failover helpers copy-pasted across machines [MEDIUM, NOT FIXED]
 
-The two yeet_env tests were verified passing in the same environment
-(no code change needed; the issue was the missing netCDF backend, not
-stdout capture). The `.github/workflows/pytest.yml` workflow no longer
-deselects anything.
+Status: OPEN (found in the 2026-12-01 audit).
+
+Violates the AGENTS.md shared-helper rule.
+
+- `_extract_shepherd_sig9` and `_extract_gloo_peer` are defined three
+  times: `src/ezpz/failover/patterns/aurora.py:54,104`,
+  `sunspot.py:54,116`, `polaris.py:162,179`. ASTs are identical once
+  docstrings are dropped (checked 2026-12-01).
+- `_strip_ansi` exists three times and has already drifted:
+  `src/ezpz/examples/report.py:81` strips every CSI sequence
+  (`\x1b\[[0-9;]*[a-zA-Z]`), while `src/ezpz/launch_autoretry.py:185`
+  (used at `:671`) and `src/ezpz/examples/run_all.py:279` strip only SGR
+  (`...m`). Cursor-movement codes survive the latter two.
+
+**Resolution**: move the extractors to a shared
+`failover/patterns/_common.py` and one `_strip_ansi` (full-CSI) to a
+leaf module; add a parametrized test over every consumer.
+
+---
+
+## 21. Silent `except Exception: pass` in `distributed.py` [MEDIUM, NOT FIXED]
+
+Status: OPEN (found in the 2026-12-01 audit).
+
+Seven sites swallow errors with no log: `src/ezpz/distributed.py:860`
+(`cleanup`, wandb), `:1147` and `:1159` (`get_hostname`), `:1401`
+(timing wrapper, wandb), `:1471` (`verify_wandb`), `:1704`
+(`setup_wandb`, job-id discovery via `get_active_jobid`), `:1884`
+(`get_hostfile_with_fallback`, PBS nodefile discovery). The last two
+make a wrong job id or hostfile undebuggable.
+
+**Resolution**: `logger.debug(..., exc_info=True)` at each site; keep
+the fallback behavior.
+
+---
+
+## 22. Optional-dependency tests and CI coverage [LOW, NOT FIXED]
+
+Status: OPEN (found in the 2026-12-01 audit).
+
+- `accelerate` is only in the `hf` extra; CI installs `--extra dev`
+  (`.github/workflows/pytest.yml:54`), so the `importorskip("accelerate")`
+  guard in `tests/test_hf_trainer_fsdp_tied.py:158` should skip in CI
+  unless something pulls `accelerate` in transitively. Unverified: the
+  CI run reports 32 skipped with no breakdown (`pytest -q`, no `-rs`).
+- `rich-argparse` IS declared (`cli` and `dev` extras), so its 3
+  `importorskip` tests run in CI and skip only in venvs without either
+  extra.
+
+**Resolution**: add `-rs` to the CI pytest call, and install `--extra hf`
+(or a CPU-safe subset) in CI.
+
+---
+
+## 23. Copper stop on `qdel` is best-effort [LOW, KNOWN LIMITATION]
+
+Status: OPEN (found in the 2026-12-01 audit).
+
+`launch.py:963-1003`: on job deletion, `_stop_copper_once` runs
+`stop_copper` (~20 s), but PBS `kill_delay` SIGKILLs the job first
+(Aurora job 9146346). Documented in the code comment at
+`launch.py:992`. A clean stop needs a longer `kill_delay` or a
+scheduler epilogue.
+
+---
+
+## 24. Sirius untested this release cycle [LOW, OPEN]
+
+Status: OPEN (found in the 2026-12-01 audit).
+
+Not validated for v0.38.0: SSH to Sirius was refused. Re-run
+`ezpz test` there when access returns.
