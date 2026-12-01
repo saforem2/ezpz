@@ -44,10 +44,11 @@ wraps with `ezpz launch` (hostfile + CPU binding). Always prefer it.
 | remote smoke (one node) | `ezpz submit --remote <host> -N 1 -q debug --time 00:30:00 -- python3 -m ezpz.examples.test` | then `ezpz status` / `ezpz fetch` |
 | multi-node training | `ezpz submit -N 2 -q debug -A <acct> --filesystems home,flare -- python3 -m ezpz.examples.fsdp_tp --model large --tp 2` | add `--gpus-per-node`, `-C gpu` on Perlmutter |
 | watch progress | `ezpz status --limit 10` (fanout), `ezpz status --remote <host> --limit 5`, `ezpz fetch $JID --remote <host> --lines 40` | fanout is zero-scrape; see `docs/cli/status.md`, `docs/cli/fetch.md` |
-| cancel / extend | `ezpz cancel --dry-run`, `ezpz cancel $JID --remote <host>`, `ezpz extend $JID --time 02:00:00` | IRI only; see `docs/cli/cancel.md`, `docs/cli/extend.md` |
-| local launch | `ezpz launch python3 -m ezpz.examples.fsdp --model small` | computes hostfile + `--cpu-bind`, `--timeout`; see `docs/cli/launch.md` |
-| benchmark sweep | `python3 -c "from ezpz.cli import main; main()" benchmark --model small` | needs `ezpz` on PATH; see below |
-| completions | `ezpz completion bash|zsh|fish` | see `docs/cli/completion.md` |
+| cancel / extend | `ezpz cancel $JID --remote <host> --dry-run`, `ezpz extend $JID --remote <host> --time 02:00:00` | both take `--backend [auto\|ssh\|iri]` (SSH = `qdel`/`qalter`); `JOB_ID` is required, even with `--dry-run`; see `docs/cli/cancel.md`, `docs/cli/extend.md` |
+| local launch | `ezpz launch python3 -m ezpz.examples.fsdp --model small` | computes hostfile + `--cpu-bind`, `--timeout`; see `docs/cli/launch/index.md` |
+| benchmark sweep | `ezpz benchmark --model small` | see `docs/cli/benchmark.md` |
+| CLI from an uninstalled checkout | `python3 -c "from ezpz.cli import main; main()" <cmd>` | `python3 -m ezpz.cli` does **not** work (package, no `__main__`); `python3 -m ezpz.examples.<name>` does |
+| completions | `ezpz completion bash\|zsh\|fish` | see `docs/cli/completion.md` |
 
 `ezpz submit` auto-wraps with `ezpz launch` (hostfile + CPU binding). Pass `--no-launch` only for custom launch flags. A redundant `ezpz launch` prefix is stripped with a warning. `ezpz submit --dry-run` prints the script without submitting.
 
@@ -81,9 +82,15 @@ Anti-pattern: hand-building `qsub … -- /bin/bash $D/script.sh` with a separate
 ezpz submit --help
 ```
 
-Key flags: `--remote` (or positional `ezpz submit aurora …`), `-N` nodes, `-q` queue, `-A` account, `-t`/`--time` walltime, `--workdir` (must exist; PBS defaults to `$PBS_O_WORKDIR/ezpz-$PBS_JOBID`, Slurm to `$SLURM_SUBMIT_DIR/ezpz-$SLURM_JOB_ID`), `--filesystems`, `--env` / `--env-setup-script` (explicit env overrides — no managed download), `--no-launch`, `--no-strict`, `--dry-run`, `--gpus-per-node`, `-C` constraint. Those resource flags apply only to generated commands.
+Key flags: `--remote` (or positional `ezpz submit aurora …`), `--backend [auto|ssh|iri]`, `-N` nodes, `-q` queue, `-A` account, `-t`/`--time` walltime, `--workdir` (must exist; PBS defaults to `$PBS_O_WORKDIR/ezpz-$PBS_JOBID`, Slurm to `$SLURM_SUBMIT_DIR/ezpz-$SLURM_JOB_ID`), `--filesystems`, `--job-name`, `--no-launch`, `--no-strict`, `--dry-run`, `--gpus-per-node`, `-C` constraint, `--copper` (see "Launch"). Those resource flags apply only to generated commands.
 
-**Existing scheduler scripts** (`ezpz submit job.pbs`) are submitted as-is with a bare `qsub`/`sbatch`, locally and over SSH: `-N/-t/-q/-A/--filesystems/--job-name/--gpus-per-node/--ntasks-per-node/-C` and `--env`/`--env-setup-script` are rejected, and there is no `-o` or `-v`. Put every resource, the output path (`#PBS -o`), and a default for every knob inside the script. With `--remote`, the local file is piped to `~/.ezpz-remote-job.sh` and submitted from `--workdir`; script mode always uses SSH (IRI would take node count/walltime/queue from CLI defaults, not the directives), and `--backend iri` is rejected. Older ezpz silently dropped those flags and let `auto` try IRI — on those versions pass `--backend ssh` explicitly. Always `--dry-run` first:
+**Environment flags** (all explicit — each replaces the managed `curl … utils.sh` bootstrap; details under "Remote control"):
+
+- `--env PREFIX` — existing venv/conda/Python prefix on the target. Shorthands: `--env x.sh|x.bash` is auto-routed to `--env-setup-script`; `--env x.tar.gz|x.tgz|x.tar` is extracted into `.ezpz-env-$PBS_JOBID` in the job workdir (shared FS, so every node sees it — not `/tmp`) and activated.
+- `--env-setup-script PATH` — target-side script sourced before `--env`.
+- `--ml/--module/--module-load MOD` — repeatable `module load MOD` lines, run before `--env`. Composes with `--env`; rejected with `--env-setup-script` (or a `.sh` `--env`). With `--ml` alone and launch on, the job exits 1 right after setup if `ezpz` is not on `PATH` (`ezpz is not on PATH after --module-load`) — add `--env /path/to/venv-with-ezpz`, or `--no-launch`. `--ml` alone also exports `CCL_OP_SYNC=${CCL_OP_SYNC:-1}`.
+
+**Existing scheduler scripts** (`ezpz submit job.pbs`; also `.sh/.bash/.job/.sbatch/.slurm`) are submitted as-is with a bare `qsub`/`sbatch`, locally and over SSH: `-N/-t/-q/-A/--filesystems/--job-name/--gpus-per-node/--ntasks-per-node/-C`, `--env`/`--env-setup-script`/`--ml`, and every `--copper*` flag are rejected, and there is no `-o` or `-v`. Put every resource, the output path (`#PBS -o`), and a default for every knob inside the script (use `ezpz launch --copper …` inside it if you want Copper). With `--remote`, the local file is piped to `~/.ezpz-remote-job.sh` and submitted from `--workdir`; script mode always uses SSH (IRI would take node count/walltime/queue from CLI defaults, not the directives), and `--backend iri` is rejected. Older ezpz silently dropped those flags and let `auto` try IRI — on those versions pass `--backend ssh` explicitly. Always `--dry-run` first:
 
 ```bash
 ezpz submit job.pbs --remote aurora --workdir /lus/flare/projects/<proj>/<repo> --dry-run
@@ -95,10 +102,11 @@ Full contract: `docs/guides/remote-submission.md`, `docs/cli/submit.md`.
 
 - `ezpz status` with no args fans out to every reachable host (IRI + SSH) — columns Host/Job ID/User/State/Queue/Output/Exit + running-nodes block like `qmert`. Filters: `--owner`, `--all-users`, `--historical`, `--states`, `--queue`.
 - `ezpz status --remote <host>` — per-host. Add `--watch` to poll (`--interval 10`, `--once`, `--no-notify`); requires `--remote`.
-- `ezpz fetch $JID --remote <host> --lines 40` — one PBS stdout snapshot, not a live tail. Dedupe is on by default (`--no-dedupe` for verbatim). Discovery may use IRI, reading still needs SSH. Flags `--out` / portable per-example `logs` are incomplete — don't promise them.
-- `ezpz logs $JID --remote <host> --example test --lines 20` — per-example (site-specific workdir resolver).
+- `ezpz fetch $JID --remote <host> --lines 40` — one PBS stdout snapshot, not a live tail. Dedupe is on by default (`--no-dedupe` for verbatim). Discovery may use IRI, reading still needs SSH; the path fallback is PBS `qstat`, not Slurm. `--out err|both` exists but stream selection is incomplete — don't promise it.
+- **The `.o` file is written during the run**, so a mid-run fetch/copy is partial. Classify a run only after it reaches state `F`.
+- `ezpz logs $JID --remote <host> --example test --lines 20` — per-example; the workdir resolver is site-specific, so don't promise it as portable.
 
-See `docs/cli/status.md`, `docs/cli/fetch.md`, `docs/cli/logs.md`.
+See `docs/cli/status.md`, `docs/cli/fetch.md`, `docs/cli/logs.md`. Where IRI-submitted output lands: "Remote control" → IRI.
 
 ### Launch
 
@@ -109,9 +117,11 @@ ezpz launch python3 -m ezpz.examples.fsdp_tp --tp 2   # yes
 mpiexec -n 24 -ppn 12 python3 -m ezpz.examples.fsdp_tp --tp 2   # no
 ```
 
-Bare `mpiexec` is defensible only for non-training fan-out (unpacking a venv one-per-node) — say so in a comment when you do it.
+Bare `mpiexec` is defensible only for non-training fan-out (unpacking a venv one-per-node, reaping ranks) — say so in a comment when you do it. This is the canonical copy of the rule; `references/experiment-scripts.md` adds the experiment-specific reasons.
 
-See `docs/cli/launch.md`.
+**Copper** (`ezpz launch --copper`, PBS only): routes Python imports through an ALCF Copper read-only caching FUSE mount instead of Lustre. `--copper-path DIR` (repeatable, absolute; default: the interpreter's site-packages), `--copper-module NAME` (default `copper`), `--copper-mount`, `--copper-log-dir`, and `--copper-address-book discover` on Sunspot (its nodes are not in the facility book; Aurora uses the default `facility`). `ezpz submit --copper …` forwards the same flags to the wrapped launch; it is PBS-only, rejected with `--no-launch`, and rejected in script mode. Stop on `qdel`/walltime is **best-effort**: ezpz starts `stop_copper*.sh` on SIGTERM, but PBS SIGKILLs the job before the ~20 s stop finishes (Aurora job 9146346), leaving the node-local mount to the PBS epilogue.
+
+See `docs/cli/launch/index.md`, `docs/cli/launch/copper.md`.
 
 ## Inside a batch script, two things matter
 
@@ -139,12 +149,12 @@ still died with `ImportError: libcudart.so.13` on the compute nodes.
 
 ## Machine specifics
 
-| | Sunspot | Aurora | Polaris | Perlmutter |
-|---|---|---|---|---|
-| accel | PVC (XPU) | PVC (XPU) | A100 | A100 |
-| collectives | xccl | xccl | NCCL | NCCL |
-| per node | 12 tiles | 12 tiles | 4 GPUs | 4 GPUs |
-| scheduler | PBS | PBS | PBS | SLURM |
+| | Sunspot | Aurora | Polaris | Sirius | Perlmutter |
+|---|---|---|---|---|---|
+| accel | PVC (XPU) | PVC (XPU) | A100 | NVIDIA, CUDA 13 stack (model not in code) | A100 |
+| collectives | xccl | xccl | NCCL | NCCL (inferred from CUDA; unverified) | NCCL |
+| per node | 12 tiles | 12 tiles | 4 GPUs | unknown | 4 GPUs |
+| scheduler | PBS | PBS | PBS | PBS | SLURM |
 
 **Sunspot.** `qsub` is not on `$PATH` over plain ssh — use
 `/opt/pbs/bin/qsub`. All four flags are required:
@@ -175,6 +185,34 @@ commented out), so `ezpz_setup_conda_polaris` still pins `2025-09-25`.
 To use the newer one, preload it: `ezpz_setup_conda_polaris` early-returns
 when `CONDA_PREFIX` is already set, which is the supported way to choose
 a different conda.
+
+**Sirius** (ezpz #294). What the code establishes:
+
+- Login nodes are `sirius-uan-NNNN`; compute nodes are `x3*` like
+  Polaris, told apart by `PBS_O_HOST=sirius*` (`utils.sh`
+  `ezpz_get_machine_name`) or a `sirius` domain (`distributed.py`).
+  `MASTER_ADDR` uses `<host>.hsn.cm.sirius.alcf.anl.gov`.
+- `ezpz_setup_env` loads `conda/2026-10-09` from `/soft/modulefiles`
+  (Torch CUDA 13.0 / cuDNN 9.26) and activates `base`. The site
+  **default** `conda` module is the Polaris CUDA 12.9 / cuDNN 9.13 stack
+  and fails at the first convolution with
+  `CUDNN_STATUS_SUBLIBRARY_LOADING_FAILED` — don't `module load conda`
+  by hand. Overrides: `EZPZ_SIRIUS_CONDA_MODULE`,
+  `EZPZ_SIRIUS_MODULE_ROOT`. `ezpz_load_modules_sirius` loads only the
+  CUDA 13 runtime (`PrgEnv-gnu craype-x86-milan cray-hdf5-parallel
+  cudnn/9.26.0 gcc-native`) for custom envs.
+- `ezpz submit --remote sirius` is PBS over SSH (no IRI resource) and
+  gets the ALCF proxy.
+- **Not established anywhere in the repo:** queue names, the
+  `--filesystems` value, the `-A` account, and accel count per node. Ask
+  or check `qstat -Q` / `qmgr` on Sirius rather than copying Polaris
+  values.
+- Caveat (as of v0.38.0): when a conda/venv is already active, and on
+  the micromamba fallback, `ezpz_setup_conda_sirius` runs
+  `return ezpz_sirius_load_cuda13_modules`. Bash `return` needs a number,
+  so this prints `numeric argument required`, returns 2, and **never
+  loads the CUDA 13 modules**. Run `ezpz_load_modules_sirius` yourself
+  in that case.
 
 **Perlmutter.** `module load nccl/2.24.3` or **NCCL silently falls back
 to TCP** — 8.3× slower inter-node, no error, nothing in the log. Also
@@ -286,158 +324,18 @@ the evidence.
 
 ## Writing an experiment script
 
-Rules that come from real misreadings, not style preference:
+The full rule list — copy argv not approximations, capture `rc` before
+any pipe, never classify by exit code, a third `INDETERMINATE` verdict,
+reap orphaned ranks after every arm, discriminate zero-iteration runs by
+elapsed time, warm caches with the exact config, test the classifier on
+recorded logs, a feeder for `debug`-queue campaigns — lives in
+[`references/experiment-scripts.md`](references/experiment-scripts.md).
+Read it before writing a multi-arm harness; every rule there cost a
+#252 allocation.
 
-- **Always launch with `ezpz launch`, never bare `mpiexec`.** This is
-  the point of the library, and it is not cosmetic: `ezpz launch`
-  computes the hostfile, rank counts and — critically — the
-  `--cpu-bind=list:1-8:9-16:…` map for the machine. A hand-written
-  `mpiexec -n 24 -ppn 12` supplies **no CPU binding at all**, so ranks
-  land wherever the OS puts them. For a timing-sensitive,
-  nondeterministic hang that is a confound, not a detail, and an entire
-  #252 measurement campaign ran that way before anyone noticed.
-
-  ```bash
-  ezpz launch python3 -m ezpz.examples.fsdp_tp --tp 2   # yes
-  mpiexec -n 24 -ppn 12 python3 -m ezpz.examples.fsdp_tp --tp 2   # no
-  ```
-
-  It also has `--timeout`, so there is no reason to wrap it in
-  `timeout(1)` for the launcher's own sake. Bare `mpiexec` is defensible
-  only for non-training fan-out (unpacking a venv one-per-node, reaping
-  ranks) where there is no rank topology to compute — say so in a
-  comment when you do it.
-- **Reproduce a reference by copying its argv, not approximating it.**
-  A run's own log prints the full command (`ezpz launch` logs
-  `cmd_to_launch:`). Retyping the flags you think matter drops the ones
-  you did not know about: omitting `--hf-assets-path` killed every rank
-  with `FileNotFoundError: Tokenizer path './assets/hf/gemma-7b'`, and
-  the "reference" being reproduced had also run only 5 steps against the
-  240 it was being compared to.
-- **Capture `$?` before any pipe.** `cmd | tail -60` then
-  `echo "exit=$?"` reports *tail's* status, so a command that never
-  started records `exit=0`. This turned a benchmark that died on its
-  first line into a clean pass (Polaris job 7665390). Redirect to a
-  file, save `rc=$?`, *then* tail:
-
-  ```bash
-  # `if`, not a bare call: under `set -e` a nonzero exit kills the shell
-  # BEFORE `rc=$?` runs -- losing the status in exactly the failing case
-  # you wanted to diagnose. Verified: `set -e; false; rc=$?` never
-  # reaches the assignment.
-  if timeout 900 python3 -c "from ezpz.cli import main; main()" \
-          benchmark --model=small >"${W}/bench.log" 2>&1; then
-      rc=0
-  else
-      rc=$?                  # captured BEFORE any pipe, and survives set -e
-  fi
-  tail -70 "${W}/bench.log"
-  echo "benchmark exit=${rc}"
-  ```
-
-  `set -o pipefail` also fixes this (`false | tail -1` then reports 1,
-  not 0) and the preamble above already sets it — the Polaris script
-  that got bitten simply did not. Saving `rc=$?` off an unpiped command
-  is the belt-and-braces version: it survives someone later dropping
-  `pipefail`, and it keeps the log readable via `tail` regardless.
-
-- **`python3 -m ezpz.cli` does not work.** `ezpz.cli` is a package with
-  no `__main__`, so `-m` fails with *"'ezpz.cli' is a package and cannot
-  be directly executed"*. The only entry point is the `ezpz` console
-  script from `[project.scripts]`, which a bare `PYTHONPATH` clone
-  (no `pip install`) does not provide. From an uninstalled checkout call
-  the group directly:
-
-  ```bash
-  python3 -c "from ezpz.cli import main; main()" benchmark --model=small
-  ```
-
-  `python3 -m ezpz.examples.<name>` *is* fine — those modules do have a
-  `__main__` guard. It is only the CLI group that needs this.
-
-  **`ezpz benchmark` additionally needs an `ezpz` on `PATH`.** It spawns
-  one child per example via `ezpz launch` (`run_all.py`), so entering the
-  CLI is not sufficient — without the console script the first example
-  dies with `FileNotFoundError: [Errno 2] No such file or directory:
-  'ezpz'` (Perlmutter `pytorch/2.13.0`, job `59015143`). Polaris hides
-  this: its conda env has ezpz installed. On an uninstalled checkout,
-  either `pip install -e .` (not possible against a read-only module) or
-  drop a shim ahead of it on `PATH`:
-
-  ```bash
-  if ! command -v ezpz >/dev/null 2>&1; then
-      mkdir -p "${HOME}/.ezpz-shim"
-      # QUOTED heredoc ('SHIM', not SHIM): an unquoted one -- or printf --
-      # expands "$@" while writing the file, baking in the *caller's* args
-      # and giving `Error: No such command '$@'`.
-      cat >"${HOME}/.ezpz-shim/ezpz" <<'SHIM'
-  #!/usr/bin/env bash
-  exec python3 -c "from ezpz.cli import main; main()" "$@"
-  SHIM
-      chmod +x "${HOME}/.ezpz-shim/ezpz"
-      export PATH="${HOME}/.ezpz-shim:${PATH}"
-  fi
-  ```
-
-  ezpz ≥ the fix for #262 resolves the launcher itself and needs no shim.
-
-- **Never classify a run by exit code.** A cell can exit `rc=1` having
-  trained all 20 iterations (teardown failure), and hanging cells exit
-  124 *or* 134. Classify on evidence: a watchdog line means HANG,
-  reaching the plotting stage means TRAINED.
-- **Do not gate on an `iter=` marker** — `fsdp_tp` runs do not emit one,
-  and requiring it once labelled a clean 173 s pass INDETERMINATE.
-- **Have a third verdict.** A crash, OOM, or bad environment is
-  `INDETERMINATE` — it is *not* evidence for either arm. Print
-  `(log is EMPTY)` when a cell produced no output, so the next reader
-  knows the launch never started.
-- **Capture `rc` before any pipe.** `| head` SIGPIPEs `tee` and clobbers
-  `PIPESTATUS`, which once reported `rc=1` for a run that trained fine.
-- **Assert the code under test by behaviour, not by name.** Checking an
-  env var passes vacuously against a checkout that predates it — one
-  job silently measured the opposite experimental arm that way. Import
-  the function and assert what it returns.
-- **Run the control in the same allocation** as the arm it controls, so
-  a difference cannot be node or topology luck.
-- **`timeout` kills the launcher, not the ranks.** MPI ranks survive it
-  as orphans and keep holding accelerators. A later trial in the same job
-  then starts on a contended node and hangs before iteration 1 — which
-  looks exactly like the bug under test. Observed in job 8872503: 13
-  orphaned torchtitan ranks plus 17 `fsdp_tp` ranks alive on a 12-tile
-  node, 25 minutes after their `timeout 600` fired, and both trials of
-  that job were void. Reap after **every** arm and assert clean before
-  the next:
-
-  ```bash
-  RANK_PAT='[e]zpz\.examples\.fsdp_tp|[t]orchtitan\.experiments'
-  reap()  { mpiexec -n "$NNODES" -ppn 1 bash -c "pkill -f '$RANK_PAT'; sleep 3; pkill -9 -f '$RANK_PAT'; exit 0" >/dev/null 2>&1; }
-  count() { mpiexec -n "$NNODES" -ppn 1 bash -c "pgrep -cf '$RANK_PAT' || echo 0" 2>/dev/null | awk '{t+=$1} END {print t+0}'; }
-  ```
-
-  The **bracket form is load-bearing**: with a plain pattern, `pgrep -f`
-  matches the counter's own `bash -c` argv and reports stragglers on a
-  freshly-reaped node, so every trial is discarded as dirty. Abort the
-  job if `count` is non-zero right after a reap — a gate that always
-  trips is worse than no gate.
-- **Zero iterations is two different outcomes.** A launch failure (dies
-  in seconds) and a hang before the first iteration (runs the whole
-  budget) both produce no `iter=` line. Scoring them alike turns a real
-  hang into "NO-PROGRESS" and hides it. Discriminate on **elapsed time**
-  against the budget, not on the iteration count alone.
-- **A cache key includes the run config.** `--training.steps` feeds
-  torchtitan's blendcorpus index hash, so an index warmed at 2 steps does
-  not serve a 240-step run and 24 ranks then race to build the missing
-  one — `FileNotFoundError` on a file that exists moments later. Warm the
-  cache with the **exact** config the trials use, once, before measuring.
-- **`date -d` is GNU-only.** It fails silently on macOS/BSD, so a
-  `last_epoch=$(date -d "$ts" +%s 2>/dev/null || echo "$now")` fallback
-  makes quiet-time zero and the STALLED branch unreachable — every hang
-  reads as "still running". Try `date -j -f "%Y-%m-%d %H:%M:%S"` as well
-  and emit `UNKNOWN-TIME` if both fail, rather than defaulting.
-- **Test the classifier against recorded logs before trusting a run.**
-  Feed it one known-hung and one known-completed log and check it says
-  so. Six harness defects in a single measurement campaign each produced
-  plausible output; three nearly became reported findings.
+`ezpz benchmark` used to need an `ezpz` console script on `PATH` (a shim
+was documented here); since v0.28.2 (#262) `run_all.py` falls back to
+`python -c "from ezpz.cli import main; main()" launch` itself.
 
 ## Gotchas that produce silently wrong results
 
@@ -507,7 +405,7 @@ Rules that come from real misreadings, not style preference:
   ```
 
 - **On Polaris compute nodes, `import ezpz` hard-requires mpi4py.**
-  `src/ezpz/__init__.py:17` does `if socket.getfqdn().startswith("x3")`
+  `src/ezpz/__init__.py:18` does `if socket.getfqdn().startswith("x3")`
   → `from mpi4py import MPI`. Polaris compute nodes are `x3…`, login
   nodes are not — so ezpz imports fine on the login node and dies on the
   compute node with whatever is wrong with mpi4py. Do not conclude from
@@ -551,23 +449,33 @@ Rules that come from real misreadings, not style preference:
   (`Too many authentication failures`). An ssh-based watcher exiting
   255 means *connection*, not job failure — re-check `qstat`/`squeue`
   before reporting anything.
+- **zsh eats `$h:e…` in an scp/rsync target.** In zsh, `rsync src $h:ezpz/`
+  applies `:e` (extension) as a history modifier to `$h`, so the target
+  becomes a *local* path and rsync quietly copies onto your own disk.
+  Brace it: `rsync src "${h}:ezpz/"`.
+- **`ls glob | wc -l` kills a strict job script.** With no match, `ls`
+  exits 2; under `set -eo pipefail` (which `ezpz submit` emits by
+  default) that aborts the job. Count with
+  `compgen -G 'glob' | wc -l` or `find DIR -name 'pat' | wc -l`.
+- **`debug` queues take one queued job per user** on Aurora and Polaris.
+  A campaign that submits N jobs at once gets N-1 rejected; use a feeder
+  that submits the next job as a slot frees.
 
 
 ## Remote control — submit/status/cancel from anywhere
 
-Read `docs/guides/remote-submission.md` + the CLI pages under `docs/cli/` for the full contract. Summary for agents:
+Read `docs/guides/remote-submission.md` + the CLI pages under `docs/cli/` for the full contract. Summary for agents (status/fetch/logs: see "Status / fetch / logs" above; no-double-launch: see "Quick dispatch"):
 
-- **Positional sugar:** `ezpz submit aurora ...` ≡ `ezpz submit --remote aurora ...`. Same for `status`/`cancel` (`ezpz status aurora --limit 5` lists your jobs on Aurora; job IDs are numeric, hosts alphabetic — no ambiguity).
+- **Positional sugar:** `ezpz submit aurora ...` ≡ `ezpz submit --remote aurora ...`. Same for `status`/`cancel`/`extend` (`ezpz status aurora --limit 5` lists your jobs on Aurora; job IDs are numeric, hosts alphabetic — no ambiguity).
 - **Auto is IRI-first** on Aurora/Polaris/Crux, SSH elsewhere, for generated commands only; an existing job script always goes over SSH. Run `uvx alcf-tokens login iri` on the machine invoking ezpz, or supply `ALCF_IRI_TOKEN` there. Scheduler rejections must not trigger a retry. Verify ambiguous mutation failures before resubmitting.
-- **Fan-out status:** `ezpz status` with no args fans out to every reachable machine (IRI + SSH) into one table (Host/Job ID/User/State/Queue/Output/Exit + running-nodes block like `qmert`). Add `--owner`/`--all-users`/`--historical`/`--states`.
-- **No double launch:** `ezpz submit` already wraps with `ezpz launch`. A redundant `ezpz launch` prefix is auto-stripped with a warning; use `--no-launch` only for custom flags.
-- **Choose the environment first:** `--env PATH` selects an existing venv/conda/Python prefix (or a Python executable under `PREFIX/bin/`). `--env-setup-script PATH` sources a target-side shell script **before** selecting `--env`; use both for module-dependent environments. Neither option uploads files. Scripts/environment paths must be visible to compute nodes; prefer absolute shared paths.
-- **Explicit means explicit:** either environment option replaces the managed environment bootstrap, without injecting a curl download or package install. Env-only does not load site modules; script-only owns all setup. Install ezpz in the selected environment before using the launch wrapper. Existing scheduler scripts reject these flags; put setup inside the script. Migrate the old script/inline `--env` to `--env-setup-script`; the Python API's `env_setup` remains raw shell.
+- **IRI before v0.35.2 ran nothing.** The IRI API collapses newlines, so a default `ezpz submit --remote aurora|polaris …` (auto → IRI) became a single comment line that **exited 0 having run nothing** (Polaris job 7904590). v0.35.2+ base64-wraps the script. On older ezpz, upgrade or pass `--backend ssh`.
+- **Where IRI output lands.** With `--workdir`: `WORKDIR/ezpz-iri.{out,err}`. Without it, up to v0.38.0 it went to `/tmp/ezpz-iri.{out,err}` on the IRI API host, which no user can read, so `ezpz fetch` finds nothing — pass `--workdir` (or `--backend ssh`). PR #311 (open as of this writing) changes the default to `/home/<user>/ezpz-iri-<stamp>.{out,err}` and prints the path at submit.
+- **Choose the environment first:** `--env PATH` selects an existing venv/conda/Python prefix (or a Python executable under `PREFIX/bin/`). `--env-setup-script PATH` sources a target-side shell script **before** selecting `--env`; `--ml MOD` emits `module load` lines before `--env`. Use script+env or ml+env for module-dependent environments. None of them uploads files. Scripts/environment paths must be visible to compute nodes; prefer absolute shared paths. Flag details and shorthands: "Submit — flags worth knowing".
+- **Explicit means explicit:** any environment option replaces the managed environment bootstrap, without injecting a curl download or package install. Env-only does not load site modules (add `--ml`); script-only owns all setup. Install ezpz in the selected environment before using the launch wrapper (a tarball/prefix `--env` missing `bin/ezpz` exits 1). Existing scheduler scripts reject these flags; put setup inside the script. Old `--env setup.sh` usage still works (auto-routed to `--env-setup-script`); old **inline-shell** `--env "module load …"` does not — move it to `--ml` or a setup script. The Python API's `env_setup` remains raw shell.
 - **Remote workdir:** choose it before environment setup, even with overrides. PBS defaults to `$PBS_O_WORKDIR/ezpz-$PBS_JOBID`, Slurm to `$SLURM_SUBMIT_DIR/ezpz-$SLURM_JOB_ID`; both use a job-specific `$HOME` fallback. Bases must be shared FS, never assume node-local `/tmp` is shared. Explicit `--workdir` is used exactly (no suffix) and must already exist. `mkdir`/`cd` failures stop the job even with `--no-strict`. Local submissions retain their cwd.
-- **Offline setup:** with neither environment option, the remote managed bootstrap still downloads `utils.sh` and may install ezpz. Compute-node internet is not guaranteed; prefer a staged setup script and prebuilt environment. Recognized ALCF targets get proxy settings before setup; non-ALCF targets do not.
-- **Read stdout:** `ezpz fetch JOB_ID --remote sunspot --lines 80 --no-dedupe` takes one PBS stdout snapshot, not a live follow. IRI may discover the path but reading still needs SSH. The current fallback is PBS `qstat`, not Slurm. Do not promise `--out err/both` or portable per-example `logs`: stream selection is incomplete and the current `logs` workdir resolver is site-specific. See `docs/cli/fetch.md`.
-- **Preflight (hand-written scripts):** `.agent/skills/alcf-preflight/preflight.sh <worktree> [venv] [machine] [job-script]` — see `/alcf-preflight`. `ezpz submit` already covers most gates; use preflight for experiment harnesses and worktree/venv staging.
-- **Useful commands:** `ezpz status --json`, `ezpz cancel --dry-run`, `ezpz extend --time`, `ezpz resources`, `ezpz incidents`, `ezpz fetch`, `ezpz logs --example test`, `ezpz completion`.
+- **Offline setup:** with no environment option, the remote managed bootstrap still downloads `utils.sh` and may install ezpz. Compute-node internet is not guaranteed; prefer a staged setup script and prebuilt environment. Recognized ALCF targets (Aurora, Sunspot, Polaris, Crux, Sophia, Sirius) get proxy settings before setup; non-ALCF targets do not.
+- **Preflight (hand-written scripts):** `.agent/skills/ezpz/preflight/preflight.sh <worktree> [venv] [machine] [job-script]` — see `/ezpz:preflight`. `ezpz submit` already covers most gates; use preflight for experiment harnesses and worktree/venv staging.
+- **Useful commands:** `ezpz status --json`, `ezpz cancel $JID --dry-run`, `ezpz extend $JID --time`, `ezpz resources`, `ezpz incidents`, `ezpz fetch`, `ezpz logs --example test`, `ezpz completion`.
 
 ## Known open issues
 
