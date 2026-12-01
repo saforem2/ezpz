@@ -33,8 +33,14 @@ ezpz launch python3 -m ezpz.examples.hf_trainer \
 ## Common modifications
 
 - **Switch the model** — `--model_name_or_path` (and `--tokenizer_name` if
-  the tokenizer lives elsewhere). `--config_name` / `--config_overrides`
-  build a model from a config instead of pretrained weights.
+  the tokenizer lives elsewhere). With `--model_name_or_path` set, the
+  pretrained weights are always loaded; `--config_name` only swaps the
+  config they load into.
+- **Train from scratch** — omit `--model_name_or_path`, pass
+  `--tokenizer_name`, and give either `--config_name <hf-id-or-path>` or
+  `--model_type <type>` (e.g. `gpt2`). `--config_overrides "n_layer=6,n_embd=512"`
+  works only with `--model_type`; combining it with `--config_name` or
+  `--model_name_or_path` is a validation error.
 - **Switch the dataset** — `--dataset_name` + `--dataset_config_name` for a
   Hub dataset, or `--train_file` / `--validation_file` for local text files.
   `--streaming` avoids downloading the full dataset; cap work with
