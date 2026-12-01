@@ -164,29 +164,48 @@ _TRAMPOLINE_EXEC = "'" * 3 + "exec'"
 
 
 def _parse_trampoline_interp(line: str) -> Optional[Tuple[str, str]]:
-    """Split pip's trampoline exec line into ``(interpreter, rest)``.
+    """Split a trampoline exec line into ``(interpreter, rest)``.
 
-    pip double-quotes the interpreter (backslash-escaping ``\\ " $ ```) when
-    it contains spaces, and leaves it as a bare token otherwise. Returns
-    ``None`` for a malformed line.
+    The interpreter is one POSIX sh word, quoted however the installer chose:
+    pip/distlib double-quotes it only when it contains spaces (bare
+    otherwise), and uv single-quotes it (``'/p/bin/python3'``, with an
+    embedded ``'`` written as ``'\\''``). Returns ``None`` for a malformed
+    line (unterminated quote or empty word).
     """
     rest = line[len(_TRAMPOLINE_EXEC) :].lstrip(" ")
-    if rest.startswith('"'):
-        out = []
-        i = 1
-        while i < len(rest):
-            ch = rest[i]
-            if ch == "\\" and i + 1 < len(rest):
-                out.append(rest[i + 1])
-                i += 2
-                continue
-            if ch == '"':
-                return "".join(out), rest[i + 1 :]
+    out = []
+    i, n = 0, len(rest)
+    while i < n and rest[i] not in " \t":
+        ch = rest[i]
+        if ch == "'":
+            end = rest.find("'", i + 1)
+            if end < 0:
+                return None
+            out.append(rest[i + 1 : end])
+            i = end + 1
+        elif ch == '"':
+            i += 1
+            while True:
+                if i >= n:
+                    return None
+                ch = rest[i]
+                if ch == '"':
+                    i += 1
+                    break
+                if ch == "\\" and i + 1 < n and rest[i + 1] in '\\"$`':
+                    out.append(rest[i + 1])
+                    i += 2
+                    continue
+                out.append(ch)
+                i += 1
+        elif ch == "\\" and i + 1 < n:
+            out.append(rest[i + 1])
+            i += 2
+        else:
             out.append(ch)
             i += 1
-        return None
-    interp, sep, tail = rest.partition(" ")
-    return (interp, sep + tail) if interp else None
+    word = "".join(out)
+    return (word, rest[i:]) if word else None
 
 
 def _rewrite_script_header(

@@ -196,9 +196,39 @@ def test_unquoted_trampoline_is_requoted(tmp_path):
         ("'''exec' /a/bin/python \"$0\" \"$@\"", ("/a/bin/python", ' "$0" "$@"')),
         ("'''exec' \"/a b/bin/py\" \"$0\"", ("/a b/bin/py", ' "$0"')),
         ("'''exec' \"/a\\\"b\\$c/py\" x", ('/a"b$c/py', " x")),
+        # uv single-quotes the interpreter (Sunspot job 12486019 exited 127
+        # when this form was left unrewritten).
+        ("'''exec' '/a/bin/python3' \"$0\" \"$@\"", ("/a/bin/python3", ' "$0" "$@"')),
+        ("'''exec' '/a b/it'\\''s/py' x", ("/a b/it's/py", " x")),
+        ("'''exec' \"/a\\\\b\\n\" x", ("/a\\b\\n", " x")),
         ("'''exec' \"/unterminated", None),
+        ("'''exec' '/unterminated", None),
         ("'''exec' ", None),
     ],
 )
 def test_parse_trampoline_interp(line, expect):
     assert venv_relocate._parse_trampoline_interp(line) == expect
+
+
+def test_uv_single_quoted_trampoline_is_relocated(tmp_path):
+    """uv writes ``'\'\'\'exec' '<python>' "$0" "$@"`` for long prefixes.
+
+    The parser once read the single quotes as part of the path and skipped
+    the rewrite, so every relocated job venv's ``ezpz`` exited 127 (Sunspot
+    job 12486019). Header copied verbatim from that job's ``bin/ezpz``.
+    """
+    original = tmp_path / "orig"
+    _make_venv(original)
+    tool = original / "bin" / "uv-tramp"
+    tool.write_text(
+        "#!/bin/sh\n"
+        + "'" * 3 + f"exec' '{original}/bin/python3' \"$0\" \"$@\"\n"
+        + "' '" + "''\n"
+        + "import json, sys\nprint(json.dumps(sys.prefix))\n"
+    )
+    tool.chmod(0o755)
+    moved = tmp_path / "moved here" / ".venv"
+    moved.parent.mkdir()
+    shutil.move(str(original), str(moved))
+    assert venv_relocate.relocate_venv(moved) == str(original)
+    assert Path(_tool_prefix(moved, "uv-tramp")) == moved
