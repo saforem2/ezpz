@@ -164,3 +164,41 @@ def test_embedded_helper_runs_as_a_script(moved_venv):
     assert result.returncode == 0, result.stderr
     assert f"relocated venv {original} -> {moved}" in result.stderr
     assert _activated(moved) == str(moved)
+
+
+def test_unquoted_trampoline_is_requoted(tmp_path):
+    """pip leaves a space-free trampoline interpreter unquoted.
+
+    Review of PR #318: only the prefix was substituted, so moving such a
+    venv under a path with spaces split the exec command (exit 127).
+    """
+    original = tmp_path / "orig"
+    _make_venv(original)
+    python = original / "bin" / "python"
+    tool = original / "bin" / "bare-tramp"
+    tool.write_text(
+        f"#!/bin/sh\n'''exec' {python} \"$0\" \"$@\"\n' '''\n"
+        "import json, sys\nprint(json.dumps(sys.prefix))\n"
+    )
+    tool.chmod(0o755)
+    moved = tmp_path / "moved here" / ".venv"
+    moved.parent.mkdir()
+    shutil.move(str(original), str(moved))
+    assert venv_relocate.relocate_venv(moved) == str(original)
+    assert Path(_tool_prefix(moved, "bare-tramp")) == moved
+    second = (moved / "bin" / "bare-tramp").read_text().splitlines()[1]
+    assert second == f"'''exec' \"{moved}/bin/python\" \"$0\" \"$@\""
+
+
+@pytest.mark.parametrize(
+    "line, expect",
+    [
+        ("'''exec' /a/bin/python \"$0\" \"$@\"", ("/a/bin/python", ' "$0" "$@"')),
+        ("'''exec' \"/a b/bin/py\" \"$0\"", ("/a b/bin/py", ' "$0"')),
+        ("'''exec' \"/a\\\"b\\$c/py\" x", ('/a"b$c/py', " x")),
+        ("'''exec' \"/unterminated", None),
+        ("'''exec' ", None),
+    ],
+)
+def test_parse_trampoline_interp(line, expect):
+    assert venv_relocate._parse_trampoline_interp(line) == expect

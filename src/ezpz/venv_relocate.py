@@ -24,7 +24,7 @@ import re
 import shlex
 import sys
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Tuple
 
 # pyvenv.cfg keys that describe the *base* interpreter. They never point
 # into the venv itself and must not be rewritten.
@@ -160,6 +160,35 @@ def _rewrite_pyvenv_cfg(path: Path, pattern: "re.Pattern[str]", new: str) -> boo
     return changed
 
 
+_TRAMPOLINE_EXEC = "'" * 3 + "exec'"
+
+
+def _parse_trampoline_interp(line: str) -> Optional[Tuple[str, str]]:
+    """Split pip's trampoline exec line into ``(interpreter, rest)``.
+
+    pip double-quotes the interpreter (backslash-escaping ``\\ " $ ```) when
+    it contains spaces, and leaves it as a bare token otherwise. Returns
+    ``None`` for a malformed line.
+    """
+    rest = line[len(_TRAMPOLINE_EXEC) :].lstrip(" ")
+    if rest.startswith('"'):
+        out = []
+        i = 1
+        while i < len(rest):
+            ch = rest[i]
+            if ch == "\\" and i + 1 < len(rest):
+                out.append(rest[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                return "".join(out), rest[i + 1 :]
+            out.append(ch)
+            i += 1
+        return None
+    interp, sep, tail = rest.partition(" ")
+    return (interp, sep + tail) if interp else None
+
+
 def _rewrite_script_header(
     path: Path, old: str, pattern: "re.Pattern[str]", new: str
 ) -> bool:
@@ -194,9 +223,17 @@ def _rewrite_script_header(
         second = lines[1].decode("utf-8", "surrogateescape")
         if old not in second:
             return False
-        lines[1] = pattern.sub(lambda _m: _dq(new), second).encode(
-            "utf-8", "surrogateescape"
-        )
+        parsed = _parse_trampoline_interp(second)
+        if parsed is None:
+            return False
+        interp, tail = parsed
+        if not (interp == old or interp.startswith(old + "/")):
+            return False
+        # Always re-quote: pip leaves a space-free interpreter unquoted, and
+        # the new prefix may contain spaces.
+        target = new + interp[len(old) :]
+        rebuilt = _TRAMPOLINE_EXEC + ' "' + _dq(target) + '"' + tail
+        lines[1] = rebuilt.encode("utf-8", "surrogateescape")
     else:
         return False
     path.write_bytes(b"\n".join(lines))
