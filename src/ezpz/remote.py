@@ -251,6 +251,41 @@ def submit_via_ssh(
     return RemoteResult(None, "ssh", proc.returncode, proc.stderr.strip())
 
 
+def _iri_wire_command(command: str) -> str:
+    """Wrap *command* so it survives the IRI API unchanged.
+
+    The IRI API pastes ``arguments`` into a GraphQL query and collapses
+    newlines to ``; ``. A raw multi-line job script therefore either fails
+    with ``GRAPHQL_PARSE_FAILED`` (any quote in it) or turns into a single
+    ``#!/bin/bash --login; #PBS ...`` comment line that runs nothing and
+    exits 0 -- verified on Polaris (job 7904590). Ship it base64-encoded
+    (only ``[A-Za-z0-9+/=]``) and run it as a login shell.
+
+    The decoded copy goes to a private (``umask 077``) ``mktemp`` file in
+    node-local ``/tmp`` -- only the head node's batch shell reads it, and
+    ``$HOME`` may not be mounted for every ``filesystems`` choice -- and is
+    unlinked as soon as it is open, so nothing (secrets included) is left
+    behind even if the job is killed. ``mktemp`` also avoids building a
+    path from ``$PBS_JOBID``, whose array form (``123[].pbs``) globs.
+
+    Args:
+        command: Shell script or command line to run on the job node.
+
+    Returns:
+        A one-line shell command with no quotes, backslashes or newlines.
+        The caller runs it with a *non-login* ``bash -c``: the inner
+        ``bash --login`` already sources the login files once.
+    """
+    import base64
+
+    b64 = base64.b64encode(command.encode()).decode()
+    return (
+        "umask 077 && f=$(mktemp /tmp/ezpz-iri.XXXXXX) && "
+        f"echo {b64} | base64 -d > $f && exec 3< $f && rm -f $f && "
+        "exec /bin/bash --login /dev/fd/3"
+    )
+
+
 def submit_via_iri(
     host: str,
     *,
@@ -302,7 +337,7 @@ def submit_via_iri(
     # are mandatory top-level fields.
     payload: dict[str, object] = {
         "executable": "/bin/bash",
-        "arguments": ["-lc", command],
+        "arguments": ["-c", _iri_wire_command(command)],
         "name": "ezpz",
         "resources": {"node_count": nodes},
         "attributes": {
