@@ -32,7 +32,7 @@ fallback contract.
 | `--remote HOST` | Host to cancel on (SSH name or ALCF resource). Omit for local `qdel`/`scancel`. |
 | `--backend {auto,ssh,iri}` | Remote backend with `--remote` (default: `auto`) |
 | `--scheduler {PBS,SLURM}` | Override scheduler auto-detection |
-| `--dry-run` | Print what would run without cancelling |
+| `--dry-run` | Print what would run without cancelling (local and `--remote`; before v0.38.1 a local `--dry-run` ran `qdel`/`scancel`) |
 
 ## Examples
 
