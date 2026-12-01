@@ -74,9 +74,16 @@ Guidance for AI coding assistants (and humans) working in this repo.
 - **Every PR needs a `release:` label before merge**: one of
   `release:patch`, `release:minor`, `release:major`, or `release:skip`.
   There is no default-to-patch — pick deliberately. Merging triggers
-  `.github/workflows/release-on-merge.yml` to bump the version (via
-  `hatch version`), append a `CHANGELOG.md` entry, tag, and cut a GitHub
-  release (except `release:skip`).
+  `.github/workflows/release-on-merge.yml`, which releases **everything
+  merged since the last `v*` tag** at the **highest** bump among those PRs'
+  labels: it bumps the version (via `hatch version`), appends a
+  `CHANGELOG.md` entry, tags, and cuts a GitHub release. A range that is all
+  `release:skip` releases nothing. Any PR in the range with no release
+  label, or with two bump labels, fails the run before anything is pushed —
+  label it and re-run the job. Two PRs merged in quick succession therefore
+  ship as one release; the later PR's run sees its merge commit already
+  tagged and exits (a re-run after a partial failure resumes instead of
+  bumping again).
 - **Merge with a merge commit, not squash.** `release-on-merge.yml` builds
   the changelog + release notes from `git log --pretty=%s {prev_tag}..HEAD`
   — i.e. *every* commit in the range. A merge commit preserves each
