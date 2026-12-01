@@ -185,16 +185,33 @@ def _resolve_scripts(module: str) -> tuple[str, str]:
     The stop script is taken from the launcher's own directory when one is
     there, so start and stop always come from the same installation.
     """
-    launch = _find_on_path(_LAUNCH_CANDIDATES)
-    if launch:
-        stop = _paired_stop(launch) or _find_on_path(_STOP_CANDIDATES)
-        if stop:
-            return launch, stop
-    launch = _find_via_module(module, _LAUNCH_CANDIDATES)
-    if launch:
-        stop = _paired_stop(launch) or _find_via_module(module, _STOP_CANDIDATES)
-        if stop:
-            return launch, stop
+    def _from_path() -> tuple[str, str] | None:
+        launch = _find_on_path(_LAUNCH_CANDIDATES)
+        if launch:
+            stop = _paired_stop(launch) or _find_on_path(_STOP_CANDIDATES)
+            if stop:
+                return launch, stop
+        return None
+
+    def _from_module() -> tuple[str, str] | None:
+        launch = _find_via_module(module, _LAUNCH_CANDIDATES)
+        if launch:
+            stop = _paired_stop(launch) or _find_via_module(module, _STOP_CANDIDATES)
+            if stop:
+                return launch, stop
+        return None
+
+    # An explicit --copper-module wins over whatever Copper is already on
+    # PATH, so the scripts match the module _sh() loads at run time.
+    order = (
+        (_from_path, _from_module)
+        if module == DEFAULT_MODULE
+        else (_from_module, _from_path)
+    )
+    for find in order:
+        pair = find()
+        if pair:
+            return pair
     raise CopperError(
         f"Copper launcher scripts not found (tried {', '.join(_LAUNCH_CANDIDATES)}). "
         f"Install/load the Copper module (`module load {module}`) before "
