@@ -134,6 +134,7 @@ def build_env_setup(
             return _strict_setup([detect_env_setup()])
         return None
     parts = []
+    relocate_part: str | None = None
     if env_path is not None:
         # Tarball shorthand: --env /path/to/env.tar.gz extracts and
         # activates it (complements `ezpz tar-env` + `ezpz yeet`). Extract
@@ -164,7 +165,10 @@ if [[ ! -d "$_EZPZ_ENV/bin" && $_EZPZ_N -eq 1 && -d "$_EZPZ_ONE" ]]; then
 fi
 _EZPZ_ENV="$(cd "$_EZPZ_ENV" && pwd -P)" || exit 1
 """)
-            parts.append(_tarball_relocate())
+            # Relocate after --env-setup-script (appended below): it may
+            # supply the modules or library paths the archived interpreter
+            # needs just to start.
+            relocate_part = _tarball_relocate()
         else:
             parts.append(f"""\
 _EZPZ_ENV={shlex.quote(env_path)}
@@ -179,6 +183,8 @@ if [[ "$_EZPZ_ENV" != /* ]]; then _EZPZ_ENV="$PWD/$_EZPZ_ENV"; fi
             else f"./{setup_script}"
         )
         parts.append(f"source {shlex.quote(script_path)}")
+    if relocate_part is not None:
+        parts.append(relocate_part)
     if env_path is None:
         return _strict_setup(parts) if parts else None
     parts.append("""\

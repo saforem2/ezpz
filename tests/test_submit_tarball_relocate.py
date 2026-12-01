@@ -187,3 +187,42 @@ def test_conda_unpack_runs_for_conda_pack_archives(tmp_path):
     assert result.returncode == 0, result.stderr
     expect = (tmp_path / ".ezpz-env-9.pbs").resolve()
     assert result.stdout.strip().splitlines()[-1] == str(expect)
+
+
+def test_relocation_runs_after_env_setup_script(tmp_path):
+    """The setup script may be what lets the archived interpreter start.
+
+    Review of PR #318: relocation ran before ``--env-setup-script`` was
+    sourced, so an interpreter needing the script's modules failed both
+    probes and relocation was silently skipped.
+    """
+    root = tmp_path / "packed"
+    (root / "bin").mkdir(parents=True)
+    py = root / "bin" / "python"
+    py.write_text(
+        "#!/usr/bin/env bash\n"
+        '[[ "${EZPZ_TEST_MODULES:-}" == loaded ]] || exit 1\n'
+        f'exec "{sys.executable}" "$@"\n'
+    )
+    py.chmod(0o755)
+    (root / "bin" / "conda-unpack").write_text(
+        "import os, sys\n"
+        "prefix = os.path.dirname(os.path.dirname(os.path.abspath(sys.argv[0])))\n"
+        "open(os.path.join(prefix, 'UNPACKED'), 'w').write(prefix)\n"
+    )
+    out = tmp_path / "packed.tar.gz"
+    with tarfile.open(out, "w:gz") as tf:
+        tf.add(root / "bin", arcname="bin")
+    shutil.rmtree(root)
+    setup = tmp_path / "site-setup.sh"
+    setup.write_text("export EZPZ_TEST_MODULES=loaded\n")
+    script = _render(
+        "--env", str(out),
+        "--env-setup-script", str(setup),
+        "--workdir", str(tmp_path),
+        command=("true",),
+    )
+    result = _run(script, tmp_path, PBS_JOBID="11.pbs")
+    assert result.returncode == 0, result.stderr
+    assert "cannot run conda-unpack" not in result.stderr
+    assert (tmp_path / ".ezpz-env-11.pbs" / "UNPACKED").is_file()
