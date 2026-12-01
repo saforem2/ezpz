@@ -75,3 +75,41 @@ def test_creates_tarball_for_explicit_env_prefix(tmp_path):
     assert tarball.is_file()
     with tarfile.open(tarball) as tf:
         assert "tinyenv/bin/python" in tf.getnames()
+
+
+@pytest.mark.parametrize("parent", ["project.gz", "data.tar", "a.tar.gz"])
+def test_dotted_parent_dirs_are_preserved(tmp_path, parent):
+    # make_tarfile used to strip ".tar"/".gz" anywhere in the path, so an
+    # env under /scratch/project.gz/ was written to /scratch/project/ while
+    # check_for_tarball returned the original path.
+    env = tmp_path / parent / "env"
+    (env / "bin").mkdir(parents=True)
+    (env / "bin" / "python").write_text("#!/bin/sh\n")
+
+    result = ezpz.utils.check_for_tarball(env_prefix=env)
+
+    expected = tmp_path / parent / "env.tar.gz"
+    assert Path(result) == expected
+    assert expected.is_file()
+    assert not (tmp_path / parent.split(".")[0] / "env.tar.gz").exists()
+
+
+@pytest.mark.parametrize(
+    "requested, written",
+    [
+        ("out", "out.tar.gz"),
+        ("out.tar", "out.tar.gz"),
+        ("out.gz", "out.tar.gz"),
+        ("out.tar.gz", "out.tar.gz"),
+        ("py3.11.tar.gz", "py3.11.tar.gz"),
+    ],
+)
+def test_make_tarfile_normalizes_only_the_final_suffix(tmp_path, requested, written):
+    src = tmp_path / "src.gz.d"
+    src.mkdir()
+    (src / "f").write_text("x")
+    outdir = tmp_path / "x.tar.d"
+    outdir.mkdir()
+    out = ezpz.utils.make_tarfile(str(outdir / requested), src)
+    assert out == str(outdir / written)
+    assert (outdir / written).is_file()
