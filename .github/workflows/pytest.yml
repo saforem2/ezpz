@@ -22,6 +22,21 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Undefined names (F821) and redefinitions (F811) are crashes waiting
+  # for the first call on a path tests don't cover -- e.g. diffusion.test()
+  # and ezpz.data.hf.get_hf_datasets() both shipped with NameErrors. No
+  # dependency install, so this finishes in seconds. Pinned so a ruff
+  # release can't change the gate under us.
+  ruff:
+    name: ruff (F821, F811)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+      - name: ruff check --select F821,F811
+        run: uvx ruff@0.17.6 check --select F821,F811 --output-format github src tests
+
   pytest:
     name: pytest (py${{ matrix.python-version }})
     runs-on: ubuntu-latest
