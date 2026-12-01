@@ -1,5 +1,5 @@
 #!/bin/bash
-# alcf-preflight: run BEFORE qsub/sbatch. Exits non-zero if anything the
+# ezpz:preflight (preflight.sh): run BEFORE qsub/sbatch. Exits non-zero if anything the
 # job needs is missing, so a bad submission never reaches the queue.
 #
 #   usage: preflight.sh <worktree> [venv] [machine] [job-script]
