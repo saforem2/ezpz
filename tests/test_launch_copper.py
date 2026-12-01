@@ -390,3 +390,20 @@ def test_submit_copper_rejects_no_launch(capsys):
         raised = True
         assert "--no-launch" in str(exc)
     assert raised, "expected UsageError when --copper is combined with --no-launch"
+
+
+@pytest.mark.parametrize("sched,exe", [("pbs", "qsub"), ("Slurm", "sbatch")])
+def test_submit_job_scheduler_is_case_insensitive(monkeypatch, tmp_path, sched, exe):
+    """submit_job is public API; lowercase names worked before #309."""
+    import ezpz.submit as submit_mod
+
+    calls = []
+
+    class R:
+        stdout = "123.server\n"
+
+    monkeypatch.setattr(
+        submit_mod.subprocess, "run", lambda cmd, **kw: (calls.append(cmd), R())[1]
+    )
+    assert submit_mod.submit_job(tmp_path / "job.sh", sched) == "123.server"
+    assert calls[0][0] == exe

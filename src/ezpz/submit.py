@@ -278,6 +278,7 @@ def submit_job(script_path: str | Path, scheduler: str) -> str | None:
         The job ID string, or ``None`` if submission failed.
     """
     script_path = str(script_path)
+    scheduler = str(scheduler).upper()
     if scheduler == "PBS":
         cmd = ["qsub", script_path]
     elif scheduler == "SLURM":
