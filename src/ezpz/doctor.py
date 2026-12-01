@@ -615,7 +615,13 @@ def check_copper() -> CheckResult:
     for launch_name, stop_name in candidates:
         launcher = launcher or shutil.which(launch_name)
         stopper = stopper or shutil.which(stop_name)
-    module_cmd = shutil.which("module")
+    # `module` is normally an Lmod/Environment-Modules shell *function*,
+    # which shutil.which() cannot see; those tools also export these vars.
+    module_cmd = (
+        shutil.which("module")
+        or os.environ.get("LMOD_CMD")
+        or os.environ.get("MODULESHOME")
+    )
     if launcher and stopper:
         return CheckResult(
             name="copper",
