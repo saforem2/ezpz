@@ -165,16 +165,36 @@ def _find_via_module(module: str, names: Sequence[str]) -> str | None:
     return None
 
 
+def _paired_stop(launch: str) -> str | None:
+    """Return the stop script that ships next to *launch*, if present.
+
+    ``launch_copper_aurora.sh`` pairs with ``stop_copper_aurora.sh`` in the
+    same directory; searching for the stopper independently could pick one
+    from a different Copper installation and leave this one running.
+    """
+    head, name = os.path.split(launch)
+    if not name.startswith("launch_"):
+        return None
+    cand = os.path.join(head, "stop_" + name[len("launch_"):])
+    return cand if os.path.isfile(cand) and os.access(cand, os.X_OK) else None
+
+
 def _resolve_scripts(module: str) -> tuple[str, str]:
-    """Locate the Copper start/stop scripts, loading the module if needed."""
+    """Locate the Copper start/stop scripts, loading the module if needed.
+
+    The stop script is taken from the launcher's own directory when one is
+    there, so start and stop always come from the same installation.
+    """
     launch = _find_on_path(_LAUNCH_CANDIDATES)
-    stop = _find_on_path(_STOP_CANDIDATES)
-    if launch and stop:
-        return launch, stop
-    launch = launch or _find_via_module(module, _LAUNCH_CANDIDATES)
-    stop = stop or _find_via_module(module, _STOP_CANDIDATES)
-    if launch and stop:
-        return launch, stop
+    if launch:
+        stop = _paired_stop(launch) or _find_on_path(_STOP_CANDIDATES)
+        if stop:
+            return launch, stop
+    launch = _find_via_module(module, _LAUNCH_CANDIDATES)
+    if launch:
+        stop = _paired_stop(launch) or _find_via_module(module, _STOP_CANDIDATES)
+        if stop:
+            return launch, stop
     raise CopperError(
         f"Copper launcher scripts not found (tried {', '.join(_LAUNCH_CANDIDATES)}). "
         f"Install/load the Copper module (`module load {module}`) before "
@@ -226,6 +246,8 @@ def prepare_copper_config(
     if any(c in mount for c in "\n\r\x00"):
         raise CopperError(f"--copper-mount contains a control character: {mount!r}")
     mount = mount.rstrip("/")
+    if not mount:
+        raise CopperError("--copper-mount cannot be the filesystem root '/'.")
 
     log_dir = log_dir or default_log_dir(jobid)
     if not os.path.isabs(log_dir):

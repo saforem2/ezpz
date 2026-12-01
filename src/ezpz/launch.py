@@ -952,12 +952,21 @@ def launch(
         if not copper_started:
             return
         copper_started = False
+        import signal
+
         from ezpz.copper import stop_copper
 
+        # A second SIGTERM must not abort the stop script half-way.
+        prev = None
+        if threading.current_thread() is threading.main_thread():
+            prev = signal.signal(signal.SIGTERM, signal.SIG_IGN)
         try:
             stop_copper(copper_config)
         except Exception as exc:  # never mask the launch result
             logger.warning("Failed to stop Copper cleanly: %s", exc)
+        finally:
+            if prev is not None:
+                signal.signal(signal.SIGTERM, prev)
 
     restore_sigterm = None
     if copper_config is not None:
@@ -1000,7 +1009,7 @@ def launch(
             extra_launch_args=launcher_args,
             copper_prefix=copper_prefix,
         )
-    except Exception:
+    except BaseException:  # incl. SystemExit from the SIGTERM handler
         _stop_copper_once()
         if restore_sigterm is not None:
             restore_sigterm()
@@ -1048,11 +1057,14 @@ def launch(
             )
     except BaseException:
         _stop_copper_once()
-        raise
-    finally:
         if restore_sigterm is not None:
             restore_sigterm()
+        raise
+    # Stop Copper *before* restoring the previous SIGTERM handler, so a
+    # signal arriving now still goes through cleanup.
     _stop_copper_once()
+    if restore_sigterm is not None:
+        restore_sigterm()
     cmd_finish = time.perf_counter()
     _log_json_log_file(logger)
     logger.info(f"----[🍋 ezpz.launch][stop][{ezpz.get_timestamp()}]----")
