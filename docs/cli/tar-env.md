@@ -1,7 +1,7 @@
 # 📦 Tar Env
 
 ```bash
-ezpz tar-env
+ezpz tar-env [--overwrite] [--env-prefix PATH]
 ```
 
 Check for (and create if missing) a tarball of the current Python environment
@@ -19,7 +19,8 @@ compression benefits as a separate `tar-env` step).
    `sys.executable`.
 2. Checks for an existing `.tar.gz` in three locations, in order:
    `<env-parent>/<env-name>.tar.gz` → `/tmp/<env-name>.tar.gz` →
-   `<cwd>/<env-name>.tar.gz`. If found (and `overwrite=False`), reuses it.
+   `<cwd>/<env-name>.tar.gz`. If found (and `--overwrite` is not set),
+   reuses it.
 3. If none exist, creates a new gzipped tarball **next to the
    environment** (e.g. `/path/to/.venv` → `/path/to/.venv.tar.gz`).
 4. Returns the absolute path to the tarball.
@@ -36,11 +37,28 @@ bottlenecks when many nodes simultaneously read Python packages. By packing the
 environment into a single tarball and extracting it on each node's local storage,
 import times are dramatically reduced.
 
+## Options
+
+| Flag | Default | Description |
+|---|---|---|
+| `--overwrite` | off | Delete any existing tarball in the three locations above and re-create it next to the environment. |
+| `--env-prefix PATH` | detected from `sys.executable` | Environment directory to pack. |
+| `-h`, `--help` | | Print usage and exit without touching the filesystem. |
+
+Unknown flags and stray positional arguments are rejected (exit code 2)
+before any tarball is located or created.
+
 ## Example
 
 ```bash
 # Check for / create a tarball of the current environment
 ezpz tar-env
+
+# Rebuild it after changing the environment
+ezpz tar-env --overwrite
+
+# Pack a specific environment
+ezpz tar-env --env-prefix /path/to/venv
 ```
 
 ??? tip "Programmatic usage"
