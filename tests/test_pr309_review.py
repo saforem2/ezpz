@@ -156,3 +156,81 @@ def test_sigterm_ignored_while_stopping_and_handler_kept_until_stopped(copper_la
     assert seen["during_stop"] is signal.SIG_IGN
     assert events == ["start", "stop"]
     assert signal.getsignal(signal.SIGTERM) is signal.SIG_DFL
+
+
+# ── review round 3 ────────────────────────────────────────────────────────
+
+
+def test_explicit_copper_module_beats_scripts_on_path(monkeypatch, tmp_path):
+    a = tmp_path / "onpath"
+    a.mkdir()
+    _exe(a / "launch_copper.sh")
+    _exe(a / "stop_copper.sh")
+    monkeypatch.setenv("PATH", str(a))
+    via_module = ("/mod/launch_copper.sh", "/mod/stop_copper.sh")
+    monkeypatch.setattr(
+        copper,
+        "_find_via_module",
+        lambda module, names: via_module[0] if "launch_copper.sh" in names else via_module[1],
+    )
+    monkeypatch.setattr(copper, "_paired_stop", lambda launch: None)
+    assert copper._resolve_scripts("copper/2.0") == via_module
+    # The default module keeps the cheap PATH lookup first.
+    assert copper._resolve_scripts(copper.DEFAULT_MODULE)[0] == str(a / "launch_copper.sh")
+
+
+def test_watchdog_kills_child_when_interrupted(monkeypatch):
+    import subprocess
+    import sys
+    import time
+
+    started = {}
+    real_popen = subprocess.Popen
+
+    def popen(*a, **kw):
+        p = real_popen(*a, **kw)
+        started["p"] = p
+        return p
+
+    monkeypatch.setattr(launch_mod.subprocess, "Popen", popen)
+    calls = {"n": 0}
+    real_sleep = time.sleep
+
+    def sleep(s):
+        calls["n"] += 1
+        if calls["n"] >= 2:
+            raise SystemExit(143)  # what the Copper SIGTERM handler raises
+        real_sleep(min(s, 0.2))
+
+    monkeypatch.setattr(launch_mod.time, "sleep", sleep)
+    with pytest.raises(SystemExit):
+        launch_mod._run_with_watchdog(
+            [sys.executable, "-c", "import time; time.sleep(60)"], idle_timeout_s=600
+        )
+    assert started["p"].poll() is not None, "child left running"
+
+
+def test_status_json_reports_straggler_on_stderr(monkeypatch):
+    from click.testing import CliRunner
+
+    import ezpz.cli.status_cancel_cmd as sc
+    from ezpz.cli import main
+
+    from types import SimpleNamespace
+
+    job = SimpleNamespace(
+        job_id="1.pbs", state="running", queue="debug", owner="u",
+        exit_code=None, raw={"_fanout_host": "polaris"},
+    )
+
+    def gather(fn, hosts, deadline):
+        hosts = list(hosts)
+        # One host answers, another misses the deadline.
+        return [("polaris", [job], None)], [h for h in hosts if h != "polaris"][:1]
+
+    monkeypatch.setattr(sc, "_gather_with_deadline", gather)
+    monkeypatch.setattr("ezpz.remote.resolve_remote_owner", lambda h: "u")
+    res = CliRunner().invoke(main, ["status", "--json"])
+    assert res.exit_code == 0, res.output
+    assert '"id": "1.pbs"' in res.stdout
+    assert "timed out after 90s" in res.stderr, res.stderr
