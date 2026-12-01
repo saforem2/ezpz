@@ -67,8 +67,12 @@ That will:
    shim in place of the user command, so each rank imports from the
    Copper mount instead of Lustre.
 4. Stop Copper with the matching `stop_copper*.sh` after the launch exits:
-   on success, on failure, on Ctrl-C, on SIGTERM (`qdel`, walltime
-   expiry), and when the launcher itself fails part-way through startup.
+   on success, on failure, on Ctrl-C, and when the launcher itself fails
+   part-way through startup. On SIGTERM (`qdel`, walltime expiry) `ezpz`
+   *starts* the stop, but PBS sends SIGKILL a few seconds later, before
+   `stop_copper*.sh` (~20s on Aurora) can finish; verified on Aurora (job
+   9146346). In that case the node-local mount under `/tmp` is left to the
+   PBS job epilogue.
 
 Verify the import path from inside the job:
 
@@ -108,7 +112,7 @@ for import resolution), ahead of any pre-existing `PYTHONPATH`.
 │  2. launch_copper_*.sh -d <log-dir> -v <mount> [-a discover]       │
 │  3. mpiexec … bash -c 'PYTHONPATH=<mount><p1>:<mount><p2>:$PYTHONPATH │
 │               exec "$@"' ezpz-copper <your command> <args>           │
-│  4. stop_copper_*.sh -d <log-dir> -v <mount> (always, incl. SIGTERM)│
+│  4. stop_copper_*.sh -d <log-dir> -v <mount> (on exit/error/Ctrl-C) │
 └──────────────────────────────────────────────────────────────────────┘
 ```
 

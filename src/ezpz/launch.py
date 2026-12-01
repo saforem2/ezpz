@@ -966,7 +966,10 @@ def launch(
         # qdel / walltime expiry deliver SIGTERM, which Python does not turn
         # into an exception by default, so the BaseException cleanup below
         # would never run and the FUSE mount + daemons would outlive the
-        # job. Convert it to SystemExit for the lifetime of the mount.
+        # job. Convert it to SystemExit for the lifetime of the mount. This
+        # is best-effort under PBS: kill_delay SIGKILLs the job before
+        # stop_copper (~20s) completes (Aurora job 9146346), but it covers
+        # plain `kill` and any scheduler with a longer grace period.
         restore_sigterm = _sigterm_as_system_exit()
         # Mark started *before* launching: a launcher that fails or times
         # out part-way may have brought daemons up on some nodes, and
