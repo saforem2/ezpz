@@ -73,10 +73,11 @@ import ezpz
 import ezpz.distributed
 
 import torch
+import torch.distributed as dist
 from torch import nn
 from torch.nn.parallel import DistributedDataParallel
 from torch.utils.data import DataLoader, Dataset, DistributedSampler
-import torch.functional as F
+import torch.nn.functional as F
 from torch.distributed.fsdp import FullyShardedDataParallel as FSDP
 # from torch.distributed.fsdp import MixedPrecision
 
@@ -438,7 +439,8 @@ def test(model, test_loader):
             ddp_loss[1] += pred.eq(target.view_as(pred)).sum().item()
             ddp_loss[2] += len(batch)
 
-    dist.all_reduce(ddp_loss, op=dist.ReduceOp.SUM)  # type:ignore
+    if dist.is_available() and dist.is_initialized():
+        dist.all_reduce(ddp_loss, op=dist.ReduceOp.SUM)
 
     test_loss = ddp_loss[0] / ddp_loss[2]
 
