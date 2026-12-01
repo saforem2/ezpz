@@ -448,8 +448,18 @@ def submit_cmd(
         ]
         # --ml alone replaces managed setup that set CCL_OP_SYNC=1 on
         # Aurora/Sunspot (see utils.sh:1175-1195). Without it FSDP2+TP
-        # can hang. Preserve the default when no explicit env is given.
-        if env_path is None and _mod_lines:
+        # can hang. Preserve the default when no explicit env is given,
+        # but only for PBS (ALCF) targets: it is a oneCCL knob, and SLURM
+        # machines (Perlmutter, Frontier) have no business inheriting it.
+        if remote:
+            from ezpz.remote import scheduler_for
+
+            _ml_target = (scheduler or scheduler_for(remote)).upper()
+        else:
+            from ezpz.configs import get_scheduler
+
+            _ml_target = (scheduler or get_scheduler()).upper()
+        if env_path is None and _mod_lines and _ml_target == "PBS":
             _mod_lines.append(
                 'export CCL_OP_SYNC="${CCL_OP_SYNC:-1}"  # Aurora/Sunspot default; override if needed'
             )
