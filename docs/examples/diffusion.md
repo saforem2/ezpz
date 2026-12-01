@@ -18,7 +18,7 @@ See:
 - 🐍 [src/ezpz/examples/diffusion.py](https://github.com/saforem2/ezpz/blob/main/src/ezpz/examples/diffusion.py)
 
 ```bash
-ezpz launch python3 -m ezpz.examples.diffusion --batch_size 1 --hf_dataset stanfordnlp/imdb
+ezpz launch python3 -m ezpz.examples.diffusion --batch-size 1 --hf-dataset stanfordnlp/imdb
 ```
 
 ## What this example demonstrates
@@ -30,7 +30,7 @@ ezpz launch python3 -m ezpz.examples.diffusion --batch_size 1 --hf_dataset stanf
   vocabulary built from the input corpus (`build_vocab`) — so the same script
   works on either a default text bundle or any HuggingFace dataset slice.
 - Switching between DDP and FSDP via `ezpz.distributed.wrap_model(model, use_fsdp=args.fsdp)`,
-  honoring `--fsdp-sharding-strategy` and `--fsdp-mixed-precision`.
+  honoring `--fsdp-sharding-strategy`; `--dtype` sets the FSDP compute dtype.
 - Loading text data from HuggingFace with `load_hf_texts(args.hf_dataset, ...)`
   using `--hf-split`, `--hf-text-column`, and `--hf-limit` to slice the corpus.
 - Periodic text generation during training (`--samples N` controls how many
@@ -89,8 +89,9 @@ Toward the end of the run, decoded samples are logged on rank 0 (look for
 - **Train on a different HF corpus** — `--hf-dataset <id> --hf-split <split>
   --hf-text-column <col> --hf-limit <n>` plumbs straight into `load_hf_texts()`.
   Omit `--hf-dataset` to fall back to `get_default_texts()`.
-- **Enable FSDP** — pass `--fsdp` (and optionally `--fsdp-sharding-strategy`
-  and `--fsdp-mixed-precision`). The `ezpz.distributed.wrap_model(...)` call in
+- **Enable FSDP** — pass `--fsdp` (and optionally
+  `--fsdp-sharding-strategy {full-shard,shard-grad-op,no-shard,hybrid-shard}`;
+  `--dtype` picks the compute dtype). The `ezpz.distributed.wrap_model(...)` call in
   `train()` toggles between DDP and FSDP for you.
 - **Generate more / fewer samples** — `--samples N` controls how many prompts
   `generate_text()` decodes at the end of each evaluation pass.
@@ -361,15 +362,25 @@ $ python3 -m ezpz.examples.diffusion --help
 usage: diffusion.py [-h] [--batch-size BATCH_SIZE] [--dtype DTYPE]
                     [--extra-text [EXTRA_TEXT ...]] [--fsdp]
                     [--fsdp-sharding-strategy {full-shard,shard-grad-op,no-shard,hybrid-shard}]
-                    [--fsdp-mixed-precision] [--hidden HIDDEN]
-                    [--hf-dataset HF_DATASET] [--hf-split HF_SPLIT]
-                    [--hf-text-column HF_TEXT_COLUMN] [--hf-limit HF_LIMIT]
-                    [--log_freq LOG_FREQ] [--outdir OUTDIR]
-                    [--samples SAMPLES] [--seed SEED] [--seq-len SEQ_LEN]
-                    [--timesteps TIMESTEPS] [--train-steps TRAIN_STEPS]
-                    [--lr LR]
-                    [--model {debug,extra-extra-extra-large,extra-extra-large,extra-large,large,medium,small,xl,xlarge,xxl,xxlarge,xxxl,xxxlarge}]
-                    [--n-layers N_LAYERS] [--n-heads N_HEADS]
+                    [--hidden HIDDEN] [--hf-dataset HF_DATASET]
+                    [--hf-split HF_SPLIT] [--hf-text-column HF_TEXT_COLUMN]
+                    [--hf-limit HF_LIMIT] [--log_freq LOG_FREQ]
+                    [--outdir OUTDIR] [--samples SAMPLES] [--seed SEED]
+                    [--seq-len SEQ_LEN] [--timesteps TIMESTEPS]
+                    [--train-steps TRAIN_STEPS] [--lr LR]
+                    [--model {debug,extra-extra-extra-large,extra-extra-large,extra-large,l,large,m,medium,s,small,xl,xlarge,xxl,xxlarge,xxxl,xxxlarge}]
+                    [--n-layers N_LAYERS] [--n-heads N_HEADS] [--compile]
+                    [--compile-mode {default,reduce-overhead,max-autotune}]
+                    [--pyinstrument-profiler] [-p] [--rank-zero-only]
+                    [--pytorch-profiler-wait PYTORCH_PROFILER_WAIT]
+                    [--pytorch-profiler-warmup PYTORCH_PROFILER_WARMUP]
+                    [--pytorch-profiler-active PYTORCH_PROFILER_ACTIVE]
+                    [--pytorch-profiler-repeat PYTORCH_PROFILER_REPEAT]
+                    [--profile-memory | --no-profile-memory]
+                    [--record-shapes | --no-record-shapes]
+                    [--with-stack | --no-with-stack]
+                    [--with-flops | --no-with-flops]
+                    [--with-modules | --no-with-modules] [--acc-events]
 
 Tiny diffusion example for text generation.
 
@@ -384,9 +395,6 @@ options:
                         torch.distributed init). (default: False)
   --fsdp-sharding-strategy {full-shard,shard-grad-op,no-shard,hybrid-shard}
                         FSDP sharding strategy (default: full-shard)
-  --fsdp-mixed-precision
-                        Use bfloat16 parameters with FSDP for speed (otherwise
-                        float32). (default: False)
   --hidden HIDDEN
   --hf-dataset HF_DATASET, --dataset HF_DATASET
                         Optional Hugging Face dataset name (e.g., 'ag_news').
@@ -408,13 +416,50 @@ options:
   --timesteps TIMESTEPS
   --train-steps TRAIN_STEPS
   --lr LR
-  --model {debug,extra-extra-extra-large,extra-extra-large,extra-large,large,medium,small,xl,xlarge,xxl,xxlarge,xxxl,xxxlarge}
+  --model {debug,extra-extra-extra-large,extra-extra-large,extra-large,l,large,m,medium,s,small,xl,xlarge,xxl,xxlarge,xxxl,xxxlarge}
                         Model size preset (overrides hidden/layer/head
                         defaults). xl/xxl/xxxl accept long-form aliases too:
                         `xlarge`/`extra-large`, `xxlarge`/`extra-extra-large`,
                         etc. (default: None)
   --n-layers N_LAYERS
   --n-heads N_HEADS
+  --compile             Wrap the model with torch.compile after FSDP/TP wrap.
+                        (default: False)
+  --compile-mode {default,reduce-overhead,max-autotune}
+                        torch.compile mode (only used when --compile is set).
+                        `default` is safest. `reduce-overhead` enables
+                        cudagraphs for small models / large batches. `max-
+                        autotune` does extensive kernel search — slow startup,
+                        fastest steady state. (default: default)
+  --pyinstrument-profiler
+                        Profile the training loop (default: False)
+  -p, --profile         Use PyTorch profiler (default: False)
+  --rank-zero-only      Run profiler only on rank 0 (default: False)
+  --pytorch-profiler-wait PYTORCH_PROFILER_WAIT
+                        Wait time before starting the PyTorch profiler
+                        (default: 1)
+  --pytorch-profiler-warmup PYTORCH_PROFILER_WARMUP
+                        Warmup iterations for the PyTorch profiler (default:
+                        2)
+  --pytorch-profiler-active PYTORCH_PROFILER_ACTIVE
+                        Active iterations for the PyTorch profiler (default:
+                        3)
+  --pytorch-profiler-repeat PYTORCH_PROFILER_REPEAT
+                        Repeat iterations for the PyTorch profiler (default:
+                        5)
+  --profile-memory, --no-profile-memory
+                        Profile memory usage (default: True)
+  --record-shapes, --no-record-shapes
+                        Record shapes in the profiler (default: True)
+  --with-stack, --no-with-stack
+                        Include stack traces in the profiler (can hang/crash
+                        on deep FSDP+TP stacks; #272, #275) (default: False)
+  --with-flops, --no-with-flops
+                        Include FLOPs in the profiler (default: True)
+  --with-modules, --no-with-modules
+                        Include module information in the profiler (default:
+                        True)
+  --acc-events          Accumulate events in the profiler (default: False)
 ```
 
 </details>

@@ -30,7 +30,7 @@ ezpz launch python3 -m ezpz.examples.vit --compile # --fsdp
   produces logits.
 - Wrapping with `ezpz.distributed.wrap_model(model, use_fsdp=...)` so the same
   call picks DDP or FSDP based on the `--fsdp` flag (and honors
-  `--fsdp_sharding_strategy`).
+  `--fsdp-sharding-strategy`).
 - Mixing in `torch.compile()` for kernel fusion when `--compile` is passed —
   the first iteration eats the compile cost, every iteration after that benefits.
 - Selecting from pre-baked model presets via `--model`. Sizes climb from
@@ -95,8 +95,10 @@ specializes kernels — subsequent steps drop to the steady-state `dt`. See the
   `src/ezpz/examples/vit.py`; tweak the dict to add your own.
 
 - **Tune individual architecture knobs** — `--img_size`, `--patch_size`,
-  `--num_heads`, `--head_dim`, `--depth`, `--embed_dim` all override the preset.
-- **Enable FSDP** — pass `--fsdp` (and optionally `--fsdp_sharding_strategy`)
+  `--num_heads`, `--head_dim`, `--depth` all override the preset (the
+  embedding width is `num_heads * head_dim`).
+- **Enable FSDP** — pass `--fsdp` (and optionally
+  `--fsdp-sharding-strategy {full-shard,shard-grad-op,no-shard,hybrid-shard}`)
   to switch from DDP. The call to `ezpz.distributed.wrap_model(..., use_fsdp=...)`
   in `main()` handles both cases.
 - **Compile with torch.compile** — pass `--compile` to wrap the model with

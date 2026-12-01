@@ -77,7 +77,7 @@ ezpz launch python3 -m ezpz.examples.test
 
 `DDP` is imported directly because this example uses vanilla data-parallel
 wrapping (no FSDP). `build_test_parser` from `ezpz.cli.flags` provides a
-shared argument parser so CLI flags like `--epochs`, `--lr`, and `--compile`
+shared argument parser so CLI flags like `--train-iters`, `--batch-size`, and `--compile`
 are consistent across all built-in examples. `get_profiling_context` lets
 the example optionally run under PyTorch Profiler or pyinstrument without
 changing the training loop.
