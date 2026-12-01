@@ -743,6 +743,11 @@ def _status_fanout(
             all_jobs.extend(jobs)
     for h in stragglers:
         warnings.append(f"{h}: timed out after {int(deadline)}s")
+    if as_json or not _is_tty():
+        # The table renderer prints warnings only on a terminal; JSON and
+        # piped consumers must still learn that a host is missing.
+        for w in warnings:
+            click.echo(f"warning: {w}", err=True)
 
     if not all_jobs:
         if warnings:
