@@ -38,7 +38,8 @@ def captured(monkeypatch):
 
     monkeypatch.setattr(remote, "_iri_token", lambda: "tok")
     monkeypatch.setattr(remote, "_resolve_resource_id", lambda h, t: "rid")
-    monkeypatch.setattr(remote, "resolve_remote_owner", lambda h: "alice")
+    monkeypatch.setattr(remote, "_configured_ssh_user", lambda h: "alice")
+    monkeypatch.delenv("EZPZ_REMOTE_USER", raising=False)
     monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
     return seen
 
@@ -91,3 +92,37 @@ def test_cli_uses_the_scripts_job_name_and_prints_output_path(captured, monkeypa
     assert res.exit_code == 0, res.output
     assert captured["payload"]["name"] == "my-run"
     assert "/home/alice/ezpz-iri-" in res.output
+
+
+def test_unconfigured_user_refuses_instead_of_guessing(captured, monkeypatch):
+    """ssh -G falls back to the local login (e.g. CI 'runner'); never use it."""
+    monkeypatch.setattr(remote, "_configured_ssh_user", lambda h: None)
+    with pytest.raises(remote.RemoteSubmitError, match="--workdir"):
+        _submit()
+    assert "payload" not in captured  # nothing was submitted
+
+
+def test_env_override_wins(captured, monkeypatch):
+    monkeypatch.setattr(remote, "_configured_ssh_user", lambda h: None)
+    monkeypatch.setenv("EZPZ_REMOTE_USER", "bob")
+    _submit()
+    assert captured["payload"]["stdout_path"].startswith("/home/bob/ezpz-iri-")
+
+
+def test_configured_ssh_user_ignores_local_default(monkeypatch, tmp_path):
+    monkeypatch.setattr(remote, "_ssh_remote_user", lambda h: "runner")
+    monkeypatch.setattr("getpass.getuser", lambda: "runner")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert remote._configured_ssh_user("polaris") is None
+    (tmp_path / ".ssh").mkdir()
+    (tmp_path / ".ssh" / "config").write_text("Host polaris\n  User runner\n")
+    assert remote._configured_ssh_user("polaris") == "runner"
+
+
+def test_configured_ssh_user_accepts_explicit_value(monkeypatch):
+    monkeypatch.setattr(
+        remote, "_ssh_remote_user",
+        lambda h: "foremans" if h == "polaris" else "sam",
+    )
+    monkeypatch.setattr("getpass.getuser", lambda: "sam")
+    assert remote._configured_ssh_user("polaris") == "foremans"

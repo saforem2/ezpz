@@ -289,6 +289,55 @@ def _iri_wire_command(command: str) -> str:
     )
 
 
+def _configured_ssh_user(host: str) -> str | None:
+    """Return ``User`` for *host* only if ``~/.ssh/config`` sets it explicitly.
+
+    ``ssh -G`` always prints a ``user`` line, falling back to the local
+    login; compare against an unrelated alias to tell a configured value
+    from that default.
+    """
+    import getpass
+
+    user = _ssh_remote_user(host)
+    if not user:
+        return None
+    default = _ssh_remote_user("ezpz-unconfigured-host.invalid")
+    try:
+        local = getpass.getuser()
+    except Exception:
+        local = None
+    if user in {default, local} and user != _explicit_ssh_config_user(host):
+        return None
+    return user
+
+
+def _explicit_ssh_config_user(host: str) -> str | None:
+    """Best-effort read of an explicit ``User`` for *host* in ~/.ssh/config."""
+    import fnmatch
+    from pathlib import Path
+
+    cfg = Path.home() / ".ssh" / "config"
+    try:
+        lines = cfg.read_text().splitlines()
+    except OSError:
+        return None
+    match = False
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        key, _, val = line.partition(" ")
+        key = key.lower()
+        val = val.strip()
+        if key == "host":
+            match = any(fnmatch.fnmatch(host, pat) for pat in val.split())
+        elif key == "match":
+            match = False
+        elif key == "user" and match:
+            return val
+    return None
+
+
 def _iri_default_output(host: str) -> tuple[str, str]:
     """Readable default stdout/stderr paths for an IRI job without a workdir.
 
@@ -296,27 +345,38 @@ def _iri_default_output(host: str) -> tuple[str, str]:
     path -- the old ``/tmp/ezpz-iri.out`` ended up on
     ``facility-api-vmw-01:/tmp``, unreadable by anyone. A path under the
     shared ``/home`` is copied locally on the target instead (verified on
-    Polaris, job 7905234). ALCF homes are ``/home/<user>``; the user comes
-    from ``ssh -G`` like ``ezpz status``. The job id is unknown at submit
-    time, so the name carries a timestamp and random suffix.
+    Polaris, job 7905234). ALCF homes are ``/home/<user>``.
+
+    The user must be *configured*, not guessed: ``EZPZ_REMOTE_USER``, or an
+    explicit ``User`` for *host* in ``~/.ssh/config``. ``ssh -G`` reports
+    the local login when no ``User`` is set, so a CI runner would otherwise
+    write to ``/home/runner/...`` on the facility. The IRI token does not
+    expose the facility username, so with neither source this refuses.
+    The job id is unknown at submit time, so the name carries a timestamp
+    and random suffix.
 
     Args:
         host: Target machine.
 
     Returns:
         ``(stdout_path, stderr_path)``.
+
+    Raises:
+        RemoteSubmitError: When no facility username is configured. Under
+            ``--backend auto`` this falls back to SSH.
     """
+    import os
     import secrets
     import time
 
-    user = resolve_remote_owner(host)
+    user = os.environ.get("EZPZ_REMOTE_USER") or _configured_ssh_user(host)
     if not user:
-        logger.warning(
-            "Could not determine your user on %s; IRI job output will go to "
-            "/tmp on the IRI API host and be unreadable. Pass --workdir.",
-            host,
+        raise RemoteSubmitError(
+            f"IRI job output needs a readable path on {host}, but your "
+            f"username there is not configured. Pass --workdir DIR, set "
+            f"EZPZ_REMOTE_USER, or add 'User <name>' for {host} to "
+            f"~/.ssh/config."
         )
-        return "/tmp/ezpz-iri.out", "/tmp/ezpz-iri.err"
     stem = (
         f"/home/{user}/ezpz-iri-{time.strftime('%Y%m%d-%H%M%S')}-"
         f"{secrets.token_hex(3)}"

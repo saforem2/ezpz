@@ -138,10 +138,13 @@ Or for a persistent install: `uv tool install alcf-tokens` then `alcf-tokens log
 picks the output path:
 
 - with `--workdir DIR`: `DIR/ezpz-iri.out` and `DIR/ezpz-iri.err`;
-- without it: `/home/<user>/ezpz-iri-<YYYYmmdd-HHMMSS>-<rand>.out` and `.err`,
-  where `<user>` is your SSH user for that host (`ssh -G`). The path is
-  printed after the job id (`# stdout: ...`), and `ezpz fetch JOB_ID --remote
-  HOST` finds it.
+- without it: `/home/<user>/ezpz-iri-<YYYYmmdd-HHMMSS>-<rand>.out` and `.err`.
+  `<user>` must be configured: `EZPZ_REMOTE_USER`, or an explicit `User` for
+  that host in `~/.ssh/config`. It is never guessed from your local login,
+  since the IRI token does not reveal your facility username. If neither is
+  set, `--backend iri` refuses and asks for `--workdir`, and `auto` falls back
+  to SSH. The path is printed after the job id (`# stdout: ...`), and
+  `ezpz fetch JOB_ID --remote HOST` finds it.
 
 Before v0.38.1 the default was `/tmp/ezpz-iri.out` on the IRI API host, which
 no one can read, and the job was always named `ezpz`. Now it gets the same
