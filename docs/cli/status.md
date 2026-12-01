@@ -143,4 +143,6 @@ ezpz status --remote aurora --once         # one tick, no loop (CI-friendly)
 ```
 
 Notifications use `terminal-notifier` on macOS and `notify-send` on Linux when
-available, otherwise an audible bell; pass `--no-notify` to silence them.
+available, otherwise an audible bell. `ezpz status --watch` accepts
+`--no-notify` to silence them; `ezpz watch` has no such flag (see
+[`ezpz watch`](./watch.md)).

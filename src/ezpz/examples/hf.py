@@ -6,6 +6,7 @@ This mirrors the dataset/model setup used in ``ezpz.examples.hf_trainer`` while
 keeping an explicit training loop like the other examples.
 """
 
+# --8<-- [start:imports]
 from __future__ import annotations
 
 # pyright: reportArgumentType=false
@@ -57,6 +58,7 @@ require_version(
     "datasets>=2.14.0",
     "To fix: pip install -r examples/pytorch/language-modeling/requirements.txt",
 )
+# --8<-- [end:imports]
 
 
 def _safetensors_save_errors() -> tuple[type[Exception], ...]:
@@ -137,6 +139,7 @@ def _strip_metric_prefix(summary: str, prefix: str) -> str:
     return " ".join(token.removeprefix(prefix) for token in summary.split())
 
 
+# --8<-- [start:parse_args]
 def parse_args() -> tuple[
     HfModelArguments, HfDataTrainingArguments, TrainingArguments
 ]:
@@ -175,8 +178,10 @@ def parse_args() -> tuple[
         logger.info("Training/evaluation parameters %s", training_args)
 
     return model_args, data_args, training_args
+# --8<-- [end:parse_args]
 
 
+# --8<-- [start:split_dataset]
 @ezpz.timeitlogit(rank=ezpz.get_rank())
 def split_dataset(
     model_args: HfModelArguments,
@@ -258,8 +263,10 @@ def split_dataset(
     return datasets.DatasetDict(  # type: ignore
         cast(dict[str, datasets.Dataset], dsets)
     )
+# --8<-- [end:split_dataset]
 
 
+# --8<-- [start:main_setup]
 @ezpz.timeitlogit(rank=ezpz.get_rank())
 def main() -> None:
     """Entrypoint for standalone HF causal LM fine-tuning without Trainer."""
@@ -271,7 +278,9 @@ def main() -> None:
     output_dir = training_args.output_dir or os.getcwd()
     wandb = None
     report_to = training_args.report_to
+    # --8<-- [end:main_setup]
 
+    # --8<-- [start:fsdp_plugin]
     # Build FSDP plugin explicitly when --fsdp is requested, bypassing
     # the env-var machinery which can pick up stale/conflicting defaults.
     fsdp_plugin = None
@@ -304,6 +313,7 @@ def main() -> None:
         logger.info(
             "[rank %d] using explicit FSDP plugin: %s", rank, fsdp_plugin
         )
+    # --8<-- [end:fsdp_plugin]
 
     # Don't let Accelerator manage wandb — we handle it via History's tracker
     accelerator = Accelerator(
@@ -372,6 +382,7 @@ def main() -> None:
                 last_checkpoint,
             )
 
+    # --8<-- [start:dataset_loading]
     train_split_name = data_args.train_split_name or "train"
     validation_split_name = data_args.validation_split_name or "validation"
     if data_args.dataset_name is not None:
@@ -421,7 +432,9 @@ def main() -> None:
                 token=model_args.token,
                 **dataset_args,
             )
+    # --8<-- [end:dataset_loading]
 
+    # --8<-- [start:model_tokenizer]
     config_kwargs = {
         "cache_dir": model_args.cache_dir,
         "revision": model_args.model_revision,
@@ -494,7 +507,9 @@ def main() -> None:
         embedding_size = model.get_input_embeddings().weight.shape[0]
         if len(tokenizer) > embedding_size:
             model.resize_token_embeddings(len(tokenizer))
+    # --8<-- [end:model_tokenizer]
 
+    # --8<-- [start:tokenization]
     logger.info("[rank %d] proceeding to data prep", rank)
 
     if training_args.do_train:
@@ -524,6 +539,7 @@ def main() -> None:
                 remove_columns=column_names,
             )
     logger.info("[rank %d] tokenization done", rank)
+    # --8<-- [end:tokenization]
 
     if hasattr(config, "max_position_embeddings"):
         max_pos_embeddings = config.max_position_embeddings
@@ -535,6 +551,7 @@ def main() -> None:
             max_pos_embeddings,
         )
 
+    # --8<-- [start:group_texts]
     if data_args.block_size is None:
         block_size = tokenizer.model_max_length
         if block_size > max_pos_embeddings:
@@ -592,6 +609,7 @@ def main() -> None:
                 batched=True,
             )
     logger.info("[rank %d] group_texts done", rank)
+    # --8<-- [end:group_texts]
 
     train_dataset = None
     if training_args.do_train:
@@ -620,6 +638,7 @@ def main() -> None:
                     range(data_args.max_eval_samples)
                 )  # type:ignore
 
+    # --8<-- [start:dataloaders]
     logger.info("[rank %d] building dataloaders", rank)
     assert train_dataset is not None
     train_dataloader = DataLoader(
@@ -637,7 +656,9 @@ def main() -> None:
             batch_size=training_args.per_device_eval_batch_size,
             num_workers=training_args.dataloader_num_workers,
         )
+    # --8<-- [end:dataloaders]
 
+    # --8<-- [start:optimizer]
     no_decay = ["bias", "layer_norm.weight"]
     optimizer_grouped_parameters = [
         {
@@ -661,7 +682,9 @@ def main() -> None:
     optimizer = torch.optim.AdamW(
         optimizer_grouped_parameters, lr=training_args.learning_rate
     )
+    # --8<-- [end:optimizer]
 
+    # --8<-- [start:lr_scheduler]
     overrode_max_train_steps = False
     try:
         num_update_steps_per_epoch = math.ceil(
@@ -690,6 +713,7 @@ def main() -> None:
         if overrode_max_train_steps
         else training_args.max_steps * accelerator.num_processes,
     )
+    # --8<-- [end:lr_scheduler]
 
     # FakeTensorMode first: `try_estimate` runs a REAL forward+backward,
     # which on a 1B model at block_size=2048 takes ~24 s single-threaded on
@@ -731,6 +755,7 @@ def main() -> None:
         time.perf_counter() - _t_flops,
     )
 
+    # --8<-- [start:accelerator_prepare]
     logger.info("[rank %d] calling accelerator.prepare() ...", rank)
     (
         model,
@@ -742,6 +767,7 @@ def main() -> None:
         model, optimizer, train_dataloader, eval_dataloader, lr_scheduler
     )
     logger.info("[rank %d] accelerator.prepare() complete", rank)
+    # --8<-- [end:accelerator_prepare]
 
     try:
         num_update_steps_per_epoch = math.ceil(
@@ -804,6 +830,7 @@ def main() -> None:
     )
     logger.info("  Total optimization steps = %s", training_args.max_steps)
 
+    # --8<-- [start:history_setup]
     logging_steps = max(1, int(training_args.logging_steps))
     outdir = (
         Path(training_args.output_dir)
@@ -869,7 +896,9 @@ def main() -> None:
                 starting_epoch = 0
     else:
         resume_step = None
+    # --8<-- [end:history_setup]
 
+    # --8<-- [start:train_loop]
     total_loss = 0
     perplexity: Optional[float] = None
     for epoch in range(starting_epoch, int(training_args.num_train_epochs)):
@@ -947,6 +976,7 @@ def main() -> None:
 
             if completed_steps >= training_args.max_steps:
                 break
+        # --8<-- [end:train_loop]
 
         if eval_dataloader is not None:
             model.eval()
@@ -980,6 +1010,7 @@ def main() -> None:
             summary = history.update(eval_metrics)
             logger.info("[eval] %s", _strip_metric_prefix(summary, "eval/"))
 
+        # --8<-- [start:epoch_checkpointing]
         if (
             training_args.push_to_hub
             and epoch < training_args.num_train_epochs - 1
@@ -1010,6 +1041,7 @@ def main() -> None:
             output_dir = f"epoch_{epoch}"
             output_dir = os.path.join(output_dir, output_dir)
             accelerator.save_state(output_dir)
+        # --8<-- [end:epoch_checkpointing]
 
         if completed_steps >= training_args.max_steps:
             break
@@ -1073,5 +1105,7 @@ def main() -> None:
         )
 
 
+# --8<-- [start:main_guard]
 if __name__ == "__main__":
     main()
+# --8<-- [end:main_guard]

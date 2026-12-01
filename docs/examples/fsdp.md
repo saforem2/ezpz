@@ -121,37 +121,8 @@ without changes. `summarize_model` and `get_example_outdir` are convenience
 helpers for logging parameter counts and writing outputs to a timestamped
 directory.
 
-```python title="src/ezpz/examples/fsdp.py" linenums="34"
-# Based on: https://github.com/pytorch/examples/blob/master/mnist/main.py
-from torch.nn.parallel import DistributedDataParallel
-from torch.utils.data import DistributedSampler, DataLoader
-import argparse
-import os
-from pathlib import Path
-import sys
-import time
-
-import ezpz
-
-# from ezpz.history import WANDB_DISABLED
-import torch
-import torch.distributed as dist
-from torch.distributed.fsdp import FullyShardedDataParallel as FSDP
-from torch.distributed.fsdp import MixedPrecision
-import torch.nn as nn
-import torch.nn.functional as F
-import torch.optim as optim
-from torch.optim.lr_scheduler import StepLR
-
-from ezpz.models import summarize_model
-from ezpz.examples import get_example_outdir
-
-logger = ezpz.get_logger(__name__)
-
-try:
-    import wandb
-except Exception:
-    wandb = None  # type: ignore
+```python title="src/ezpz/examples/fsdp.py"
+--8<-- "src/ezpz/examples/fsdp.py:imports"
 ```
 
 </details>
@@ -169,8 +140,8 @@ architectures. The `MODEL_ALIASES` dict beneath `MODEL_PRESETS` adds
 long-form spellings (e.g. `xlarge`, `extra-large` → `xl`). Any CLI flag
 the user passes explicitly overrides the preset value.
 
-```python title="src/ezpz/examples/fsdp.py:66:98"
---8<-- "src/ezpz/examples/fsdp.py:66:98"
+```python title="src/ezpz/examples/fsdp.py"
+--8<-- "src/ezpz/examples/fsdp.py:model_presets"
 ```
 
 </details>
@@ -181,8 +152,8 @@ A two-layer convolutional network with dropout and two fully connected
 layers. `_feature_size` computes the flattened dimension after convolutions
 and pooling so the first linear layer is sized correctly.
 
-```python title="src/ezpz/examples/fsdp.py:95:145"
---8<-- "src/ezpz/examples/fsdp.py:95:145"
+```python title="src/ezpz/examples/fsdp.py"
+--8<-- "src/ezpz/examples/fsdp.py:net"
 ```
 
 </details>
@@ -193,8 +164,8 @@ Runs one training epoch, accumulating loss across batches. After the loop,
 `dist.all_reduce` sums the loss and sample count across all ranks so every
 worker sees the global average.
 
-```python title="src/ezpz/examples/fsdp.py:148:201"
---8<-- "src/ezpz/examples/fsdp.py:148:201"
+```python title="src/ezpz/examples/fsdp.py"
+--8<-- "src/ezpz/examples/fsdp.py:train"
 ```
 
 </details>
@@ -205,8 +176,8 @@ Evaluates the model on validation data with gradients disabled. Tracks
 loss, correct predictions, and total samples, then all-reduces across
 ranks.
 
-```python title="src/ezpz/examples/fsdp.py:204:234"
---8<-- "src/ezpz/examples/fsdp.py:204:234"
+```python title="src/ezpz/examples/fsdp.py"
+--8<-- "src/ezpz/examples/fsdp.py:test"
 ```
 
 </details>
@@ -217,8 +188,8 @@ Creates the `Net` model, wraps it with `FullyShardedDataParallel` using
 mixed-precision settings, and returns the model, optimizer, and LR
 scheduler.
 
-```python title="src/ezpz/examples/fsdp.py:237:291"
---8<-- "src/ezpz/examples/fsdp.py:237:291"
+```python title="src/ezpz/examples/fsdp.py"
+--8<-- "src/ezpz/examples/fsdp.py:prepare_model_optimizer_and_scheduler"
 ```
 
 </details>
@@ -229,8 +200,8 @@ Dispatches to dataset-specific loaders (`get_mnist`, `get_imagenet1k`,
 `get_openimages`, `get_imagenet`) from `ezpz.data.vision` based on the
 `--dataset` flag.
 
-```python title="src/ezpz/examples/fsdp.py:294:363"
---8<-- "src/ezpz/examples/fsdp.py:294:363"
+```python title="src/ezpz/examples/fsdp.py"
+--8<-- "src/ezpz/examples/fsdp.py:get_data"
 ```
 
 </details>
@@ -241,111 +212,24 @@ Orchestrates the full training run: initializes distributed training with
 `ezpz.setup_torch`, optionally sets up Weights & Biases logging, loads
 data, prepares the FSDP-wrapped model, and runs the epoch loop.
 
-```python title="src/ezpz/examples/fsdp.py" linenums="365"
-@ezpz.timeitlogit(rank=ezpz.get_rank())
-def fsdp_main(args: argparse.Namespace) -> None:
-    """Main training loop orchestrating data, model, and logging."""
-    t0 = time.perf_counter()
-    rank = ezpz.setup_torch(seed=args.seed)
-    t_setup = time.perf_counter()
-    if rank == 0:
-        # try:
-        fp = Path(__file__)
-        run = ezpz.setup_wandb(project_name=f"ezpz.{fp.parent.stem}.{fp.stem}")
-        if run is not None and wandb is not None and run is wandb.run:
-            run.config.update({"args": {**vars(args)}})
-            run.config.update({"ezpz.dist": {**ezpz.get_dist_info()}})
-
-    data = get_data(args)
-    ezpz.distributed.barrier()
-    train_loader = data["train"]["loader"]
-    test_loader = data["test"]["loader"]
-
-    tmp = prepare_model_optimizer_and_scheduler(args)
-    model = tmp["model"]
-    optimizer = tmp["optimizer"]
-    scheduler = tmp["scheduler"]
+```python title="src/ezpz/examples/fsdp.py"
+--8<-- "src/ezpz/examples/fsdp.py:fsdp_main_setup"
 ```
 
 An `ezpz.history.History` object tracks per-epoch metrics and optionally
 writes them to JSONL. The epoch loop calls `train`, `test`, and
 `scheduler.step` each iteration.
 
-```python title="src/ezpz/examples/fsdp.py" linenums="389"
-    outdir = get_example_outdir(WBPROJ_NAME)
-    logger.info("Outputs will be saved to %s", outdir)
-    metrics_path = outdir.joinpath(f"metrics-{rank}.jsonl")
-    outdir.mkdir(parents=True, exist_ok=True)
-    history = ezpz.history.History(
-        report_dir=outdir,
-        report_enabled=(rank == 0),
-        jsonl_path=metrics_path,
-        # jsonl_overwrite=True,
-        distributed_history=(
-            1 < ezpz.get_world_size() <= 384  # and not config.pytorch_profiler
-        ),
-    )
-    start = time.perf_counter()
-    for epoch in range(1, args.epochs + 1):
-        train_metrics = train(
-            model=model,
-            train_loader=train_loader,
-            optimizer=optimizer,
-            epoch=epoch,
-            sampler=data["train"]["sampler"],
-        )
-        test_metrics = test(model, test_loader)
-        scheduler.step()
-        logger.info(history.update({**train_metrics, **test_metrics}))
+```python title="src/ezpz/examples/fsdp.py"
+--8<-- "src/ezpz/examples/fsdp.py:fsdp_main_loop"
 ```
 
 After training completes, timings are logged (and optionally sent to W&B),
 the model checkpoint is saved if `--save-model` was passed, and
 `history.finalize` writes the final report on rank 0.
 
-```python title="src/ezpz/examples/fsdp.py" linenums="415"
-    train_end = time.perf_counter()
-    logger.info(
-        " ".join(
-            [
-                f"{args.epochs + 1} epochs took",
-                f"{train_end - start:.1f}s",
-            ]
-        )
-    )
-    timings = {
-        "main/setup_torch": t_setup - t0,
-        "main/train": train_end - start,
-        "main/total": train_end - t0,
-        "timings/training_start": start - t0,
-        "timings/train_duration": train_end - start,
-        "timings/end-to-end": train_end - t0,
-    }
-    logger.info("Timings: %s", timings)
-    if wandb is not None and getattr(wandb, "run", None) is not None:
-        try:
-            wandb.log(
-                {
-                    (f"timings/{k}" if not k.startswith("timings/") else k): v
-                    for k, v in timings.items()
-                }
-            )
-        except Exception:
-            logger.warning("Failed to log timings to wandb")
-    ezpz.distributed.barrier()
-
-    if args.save_model:
-        ezpz.distributed.barrier()  # wait for slowpokes
-        states = model.state_dict()
-        if rank == 0:
-            torch.save(states, "mnist_cnn.pt")
-
-    if rank == 0:
-        dataset = history.finalize(
-            run_name=WBPROJ_NAME,
-            dataset_fname="train",
-        )
-        logger.info(f"{dataset=}")
+```python title="src/ezpz/examples/fsdp.py"
+--8<-- "src/ezpz/examples/fsdp.py:fsdp_main_finalize"
 ```
 
 </details>
@@ -355,8 +239,8 @@ the model checkpoint is saved if `--save-model` was passed, and
 Parses CLI arguments, runs `fsdp_main`, and calls `ezpz.cleanup()` to tear
 down the process group.
 
-```python title="src/ezpz/examples/fsdp.py:584:587"
---8<-- "src/ezpz/examples/fsdp.py:584:587"
+```python title="src/ezpz/examples/fsdp.py"
+--8<-- "src/ezpz/examples/fsdp.py:entrypoint"
 ```
 
 </details>

@@ -232,14 +232,14 @@ Standard library, PyTorch, and `ezpz` imports. The key distributed
 primitives -- `DeviceMesh`, `FSDP`, and `parallelize_module` -- are
 all pulled in here.
 
-```python title="src/ezpz/examples/fsdp_tp.py:115:158"
---8<-- "src/ezpz/examples/fsdp_tp.py:115:158"
+```python title="src/ezpz/examples/fsdp_tp.py"
+--8<-- "src/ezpz/examples/fsdp_tp.py:imports"
 ```
 
 A logger is set up and W&B is optionally imported.
 
-```python title="src/ezpz/examples/fsdp_tp.py:160:169"
---8<-- "src/ezpz/examples/fsdp_tp.py:160:169"
+```python title="src/ezpz/examples/fsdp_tp.py"
+--8<-- "src/ezpz/examples/fsdp_tp.py:logger_wandb"
 ```
 
 </details>
@@ -329,8 +329,8 @@ model momentarily during `model.to(device)` before FSDP shards). If
 the model OOMs during init, raise `--tp` (halves per-rank weight
 memory for each doubling) or use a smaller preset.
 
-```python title="src/ezpz/examples/fsdp_tp.py:180:297"
---8<-- "src/ezpz/examples/fsdp_tp.py:180:297"
+```python title="src/ezpz/examples/fsdp_tp.py"
+--8<-- "src/ezpz/examples/fsdp_tp.py:model_presets"
 ```
 
 </details>
@@ -351,8 +351,8 @@ maps to `always`, `shard_grad_op`/`no_shard` map to `never` (with a
 deprecation warning). The `hybrid_shard`/`hybrid_shard_zero2` names have been
 removed and now hard-error — use `--dp-replicate` / `--dp-shard` for HSDP.
 
-```python title="src/ezpz/examples/fsdp_tp.py:329:338"
---8<-- "src/ezpz/examples/fsdp_tp.py:329:338"
+```python title="src/ezpz/examples/fsdp_tp.py"
+--8<-- "src/ezpz/examples/fsdp_tp.py:reshard_policy"
 ```
 
 </details>
@@ -363,8 +363,8 @@ When sequence parallelism is active, each TP rank only sees a slice of
 the sequence dimension. This helper narrows the label tensor to match
 the local shard so `cross_entropy` computes the correct loss.
 
-```python title="src/ezpz/examples/fsdp_tp.py:452:507"
---8<-- "src/ezpz/examples/fsdp_tp.py:452:507"
+```python title="src/ezpz/examples/fsdp_tp.py"
+--8<-- "src/ezpz/examples/fsdp_tp.py:sp_label_slicing"
 ```
 
 </details>
@@ -375,8 +375,8 @@ the local shard so `cross_entropy` computes the correct loss.
 from `MODEL_PRESETS`; any flag the user provides explicitly takes
 precedence over the preset via `apply_model_preset`.
 
-```python title="src/ezpz/examples/fsdp_tp.py:1187:1656"
---8<-- "src/ezpz/examples/fsdp_tp.py:1187:1656"
+```python title="src/ezpz/examples/fsdp_tp.py"
+--8<-- "src/ezpz/examples/fsdp_tp.py:parse_args"
 ```
 
 </details>
@@ -387,8 +387,8 @@ This is the core of the 2D parallelism setup. It takes the model and
 device mesh, applies tensor/sequence parallelism along the `"tp"` mesh
 dimension, then wraps the result with FSDP along the `"dp"` dimension.
 
-```python title="src/ezpz/examples/fsdp_tp.py:1706:1724"
---8<-- "src/ezpz/examples/fsdp_tp.py:1706:1724"
+```python title="src/ezpz/examples/fsdp_tp.py"
+--8<-- "src/ezpz/examples/fsdp_tp.py:parallelize_setup"
 ```
 
 **Top-level TP plan.** Applied only when `--tp > 1` (at `--tp 1` the whole
@@ -396,8 +396,8 @@ TP plan is skipped — no SequenceParallel overhead). The embedding is
 row-sharded, the final output projection is column-sharded, and the RMS
 norm between them uses `SequenceParallel`.
 
-```python title="src/ezpz/examples/fsdp_tp.py:1725:1771"
---8<-- "src/ezpz/examples/fsdp_tp.py:1725:1771"
+```python title="src/ezpz/examples/fsdp_tp.py"
+--8<-- "src/ezpz/examples/fsdp_tp.py:parallelize_root_tp"
 ```
 
 **Per-layer TP plan.** Each transformer block's attention and FFN
@@ -405,8 +405,8 @@ sub-modules are parallelized: Q/K/V projections are column-sharded,
 output projections are row-sharded, and norms use `SequenceParallel`.
 Attention head counts are divided by the TP mesh size.
 
-```python title="src/ezpz/examples/fsdp_tp.py:1773:1802"
---8<-- "src/ezpz/examples/fsdp_tp.py:1773:1802"
+```python title="src/ezpz/examples/fsdp_tp.py"
+--8<-- "src/ezpz/examples/fsdp_tp.py:parallelize_layer_tp"
 ```
 
 **FSDP2 wrapping.** After TP is applied, each module group is sharded
@@ -415,8 +415,8 @@ each TransformerBlock, then `[norm, output]`, then the root last. A final
 `_configure_fsdp_gradient_division` call forces SUM reduction for gradient
 comms on CCL/XPU (matching torchtitan).
 
-```python title="src/ezpz/examples/fsdp_tp.py:1812:1837"
---8<-- "src/ezpz/examples/fsdp_tp.py:1812:1837"
+```python title="src/ezpz/examples/fsdp_tp.py"
+--8<-- "src/ezpz/examples/fsdp_tp.py:parallelize_fsdp"
 ```
 
 </details>
@@ -429,28 +429,28 @@ loads data, then runs the epoch loop.
 **Device mesh creation.** World size is split into `dp` x `tp`
 dimensions.
 
-```python title="src/ezpz/examples/fsdp_tp.py:2215:2227"
---8<-- "src/ezpz/examples/fsdp_tp.py:2215:2227"
+```python title="src/ezpz/examples/fsdp_tp.py"
+--8<-- "src/ezpz/examples/fsdp_tp.py:train_device_mesh"
 ```
 
 **HuggingFace dataset loading.** If `--dataset` is not `"mnist"` or
 `"random"`, a tokenized HF text dataset is loaded and the vocab size is
 synced to the tokenizer.
 
-```python title="src/ezpz/examples/fsdp_tp.py:2229:2250"
---8<-- "src/ezpz/examples/fsdp_tp.py:2229:2250"
+```python title="src/ezpz/examples/fsdp_tp.py"
+--8<-- "src/ezpz/examples/fsdp_tp.py:train_hf_dataset"
 ```
 
 **Model construction and parallelization.** A `Transformer` is built
 from `ModelArgs`, moved to the device, optionally given a
 `MixedPrecision` config, and then handed to `parallelize`.
 
-```python title="src/ezpz/examples/fsdp_tp.py:2257:2342"
---8<-- "src/ezpz/examples/fsdp_tp.py:2257:2342"
+```python title="src/ezpz/examples/fsdp_tp.py"
+--8<-- "src/ezpz/examples/fsdp_tp.py:train_model_build"
 ```
 
-```python title="src/ezpz/examples/fsdp_tp.py:2497:2504"
---8<-- "src/ezpz/examples/fsdp_tp.py:2497:2504"
+```python title="src/ezpz/examples/fsdp_tp.py"
+--8<-- "src/ezpz/examples/fsdp_tp.py:train_parallelize_call"
 ```
 
 **DataLoader setup.** Three branches: MNIST, random synthetic data, or
@@ -461,8 +461,8 @@ within each TP group. Pass `--dataloader zephon --zephon-recipe <toml>`
 data-parallel degree changes; see the [Zephon data loading guide](../guides/zephon-dataloader.md)
 and [design spec](../../superpowers/specs/2026-11-01-zephon-dataloader-design.md).
 
-```python title="src/ezpz/examples/fsdp_tp.py:2659:2679"
---8<-- "src/ezpz/examples/fsdp_tp.py:2659:2679"
+```python title="src/ezpz/examples/fsdp_tp.py"
+--8<-- "src/ezpz/examples/fsdp_tp.py:train_dataloader"
 ```
 
 **Metric tracking.** An `ezpz.history.History` object is created for
@@ -498,8 +498,8 @@ JSONL metric logging and optional distributed aggregation.
     anything printed before `setup_wandb()` — including the `import
     torch` warnings — still won't appear in the run log.
 
-```python title="src/ezpz/examples/fsdp_tp.py:2724:2740"
---8<-- "src/ezpz/examples/fsdp_tp.py:2724:2740"
+```python title="src/ezpz/examples/fsdp_tp.py"
+--8<-- "src/ezpz/examples/fsdp_tp.py:train_history"
 ```
 
 **Training loop.** Each batch is moved to device, split into
@@ -507,30 +507,31 @@ JSONL metric logging and optional distributed aggregation.
 `cross_entropy`. Labels are narrowed for sequence parallelism when
 needed. Gradient clipping is applied before `optimizer.step()`.
 
-```python title="src/ezpz/examples/fsdp_tp.py:2766:3041"
---8<-- "src/ezpz/examples/fsdp_tp.py:2766:3041"
+```python title="src/ezpz/examples/fsdp_tp.py"
+--8<-- "src/ezpz/examples/fsdp_tp.py:train_loop"
 ```
 
-```python title="src/ezpz/examples/fsdp_tp.py:2916:2923"
---8<-- "src/ezpz/examples/fsdp_tp.py:2916:2923"
+```python title="src/ezpz/examples/fsdp_tp.py"
+--8<-- "src/ezpz/examples/fsdp_tp.py:train_forward_backward"
 ```
 
-```python title="src/ezpz/examples/fsdp_tp.py:2931:2943"
---8<-- "src/ezpz/examples/fsdp_tp.py:2931:2943"
+```python title="src/ezpz/examples/fsdp_tp.py"
+--8<-- "src/ezpz/examples/fsdp_tp.py:train_optim_step"
 ```
 
 After each step, timing and loss metrics are collected into a dict and
 passed to `history.update` and `history.log_metrics`.
 
-```python title="src/ezpz/examples/fsdp_tp.py:3032:3039"
---8<-- "src/ezpz/examples/fsdp_tp.py:3032:3039"
+```python title="src/ezpz/examples/fsdp_tp.py"
+--8<-- "src/ezpz/examples/fsdp_tp.py:train_metrics"
 ```
 
-At the end of training, activation hooks are removed, a barrier syncs
-all ranks, and `history.finalize` writes the summary dataset on rank 0.
+At the end of training, any in-flight async checkpoint is drained,
+activation hooks are removed, and a barrier syncs all ranks. `main` then
+calls `history.finalize` to write the summary dataset on rank 0.
 
-```python title="src/ezpz/examples/fsdp_tp.py:3042:3047"
---8<-- "src/ezpz/examples/fsdp_tp.py:3042:3047"
+```python title="src/ezpz/examples/fsdp_tp.py"
+--8<-- "src/ezpz/examples/fsdp_tp.py:train_finalize"
 ```
 
 </details>
@@ -541,15 +542,15 @@ all ranks, and `history.finalize` writes the summary dataset on rank 0.
 distributed backend (including TP groups), determines the output
 directory, and dispatches to `train`.
 
-```python title="src/ezpz/examples/fsdp_tp.py:3051:3091"
---8<-- "src/ezpz/examples/fsdp_tp.py:3051:3091"
+```python title="src/ezpz/examples/fsdp_tp.py"
+--8<-- "src/ezpz/examples/fsdp_tp.py:main"
 ```
 
 The `if __name__ == "__main__"` block parses args, runs `main`, cleans
 up distributed state, and exits.
 
-```python title="src/ezpz/examples/fsdp_tp.py:3094:3098"
---8<-- "src/ezpz/examples/fsdp_tp.py:3094:3098"
+```python title="src/ezpz/examples/fsdp_tp.py"
+--8<-- "src/ezpz/examples/fsdp_tp.py:entrypoint"
 ```
 
 </details>

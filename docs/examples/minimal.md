@@ -44,8 +44,8 @@ ezpz launch python3 -m ezpz.examples.minimal
 
 Standard imports plus `ezpz` for distributed training utilities. The rank-aware logger ensures only rank 0 prints by default.
 
-```python title="src/ezpz/examples/minimal.py:15:25"
---8<-- "src/ezpz/examples/minimal.py:15:25"
+```python title="src/ezpz/examples/minimal.py"
+--8<-- "src/ezpz/examples/minimal.py:imports"
 ```
 
 </details>
@@ -54,66 +54,24 @@ Standard imports plus `ezpz` for distributed training utilities. The rank-aware 
 
 The `@ezpz.timeitlogit` decorator logs wall-clock time for the entire function. Inside, the model is unwrapped if DDP-wrapped, and an `ezpz.History` is created to track metrics to a JSONL file.
 
-```python title="src/ezpz/examples/minimal.py:28:67"
---8<-- "src/ezpz/examples/minimal.py:28:67"
+```python title="src/ezpz/examples/minimal.py"
+--8<-- "src/ezpz/examples/minimal.py:train_setup"
 ```
 
 The training loop generates random input, computes a reconstruction loss, and records forward/backward timings separately. Metrics are logged via `history.update()` after a warmup period.
 
-```python title="src/ezpz/examples/minimal.py:68:103"
---8<-- "src/ezpz/examples/minimal.py:68:103"
+```python title="src/ezpz/examples/minimal.py"
+--8<-- "src/ezpz/examples/minimal.py:train_loop"
 ```
 
 </details>
 
 <details closed markdown><summary><strong><code>setup()</code></strong></summary>
 
-Initializes the distributed backend via `ezpz.setup_torch()`, optionally sets up W&B on rank 0, builds a `SequentialLinearNet` with env-var-driven dimensions, and wraps the model for DDP when running multi-GPU.
+Initializes the distributed backend via `ezpz.setup_torch()`, builds a `SequentialLinearNet` with env-var-driven dimensions, and wraps the model for DDP when running multi-GPU.
 
-```python title="src/ezpz/examples/minimal.py" linenums="93"
-@ezpz.timeitlogit(rank=ezpz.get_rank())
-def setup():
-    """Initialize distributed runtime, model, and optimizer."""
-    rank = ezpz.setup_torch(seed=int(os.environ.get("SEED", 0)))
-    if os.environ.get("WANDB_DISABLED", False):
-        logger.info("WANDB_DISABLED is set, not initializing wandb")
-    elif rank == 0:
-        try:
-            _ = ezpz.setup_wandb(
-                project_name=os.environ.get("PROJECT_NAME", "ezpz.examples.minimal")
-            )
-        except Exception:
-            logger.exception("Failed to initialize wandb, continuing without it")
-    device_type = ezpz.get_torch_device_type()
-    from ezpz.models.minimal import SequentialLinearNet
-
-    model = SequentialLinearNet(
-        input_dim=int((os.environ.get("INPUT_SIZE", 128))),
-        output_dim=int(os.environ.get("OUTPUT_SIZE", 128)),
-        sizes=[
-            int(x)
-            for x in os.environ.get(
-                "LAYER_SIZES", "256,512,1024,2048,1024,512,256,128"
-            ).split(",")
-        ],
-    )
-    model.to(device_type)
-    model.to((os.environ.get("DTYPE", torch.bfloat16)))
-    try:
-        from ezpz.utils import model_summary
-
-        model_summary(model)
-    except Exception:
-        logger.exception("Failed to summarize model")
-    logger.info(f"{model=}")
-    optimizer = torch.optim.Adam(model.parameters())
-    if ezpz.get_world_size() > 1:
-        model = ezpz.distributed.wrap_model_for_ddp(model)
-        # from torch.nn.parallel import DistributedDataParallel as DDP
-        #
-        # model = DDP(model, device_ids=[ezpz.get_local_rank()])
-
-    return model, optimizer
+```python title="src/ezpz/examples/minimal.py"
+--8<-- "src/ezpz/examples/minimal.py:setup"
 ```
 
 </details>
@@ -122,48 +80,8 @@ def setup():
 
 Orchestrates the full run: calls `setup()`, runs `train()`, then finalizes the history on rank 0 to persist metrics. Timing breakdowns are logged and optionally sent to W&B.
 
-```python title="src/ezpz/examples/minimal.py" linenums="138"
-@ezpz.timeitlogit(rank=ezpz.get_rank())
-def main():
-    """Entrypoint for launching the minimal synthetic training example."""
-    t0 = time.perf_counter()
-    model, optimizer = setup()
-    t_setup = time.perf_counter()
-    module_name = "ezpz.examples.minimal"
-    outdir = get_example_outdir(module_name)
-    logger.info("Outputs will be saved to %s", outdir)
-    train_start = time.perf_counter()
-    history = train(model, optimizer, outdir)
-    train_end = time.perf_counter()
-    if ezpz.get_rank() == 0:
-        dataset = history.finalize(
-            outdir=outdir,
-            run_name=module_name,
-            dataset_fname="train",
-            verbose=False,
-        )
-        logger.info(f"{dataset=}")
-    timings = {
-        "main/setup": t_setup - t0,
-        "main/train": train_end - train_start,
-        "main/total": train_end - t0,
-        "timings/training_start": train_start - t0,
-        "timings/train_duration": train_end - train_start,
-        "timings/end-to-end": train_end - t0,
-    }
-    logger.info("Timings: %s", timings)
-    try:
-        import wandb
-
-        if getattr(wandb, "run", None) is not None:
-            wandb.log(
-                {
-                    (f"timings/{k}" if not k.startswith("timings/") else k): v
-                    for k, v in timings.items()
-                }
-            )
-    except Exception:
-        logger.debug("Skipping wandb timings log")
+```python title="src/ezpz/examples/minimal.py"
+--8<-- "src/ezpz/examples/minimal.py:main"
 ```
 
 </details>
@@ -172,8 +90,8 @@ def main():
 
 Prints a usage message on `--help`, otherwise calls `main()`.
 
-```python title="src/ezpz/examples/minimal.py:179:203"
---8<-- "src/ezpz/examples/minimal.py:179:203"
+```python title="src/ezpz/examples/minimal.py"
+--8<-- "src/ezpz/examples/minimal.py:main_guard"
 ```
 
 </details>

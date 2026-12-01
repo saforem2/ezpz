@@ -6,9 +6,9 @@ the command line.
 ## Environment setup
 
 Choose the environment explicitly before submitting. `--env PATH` selects an
-existing venv, conda prefix, Python installation, **or a `tar-env` tarball**
-(`*.tar.gz`/`*.tgz`/`*.tar` — extracts to `.ezpz-env-$PBS_JOBID` in the job
-workdir and activates from there; see [`ezpz yeet`](./yeet.md) and [`ezpz tar-env`](./tar-env.md)).
+existing venv, conda prefix, Python installation, **or a tarball of an
+environment** (`*.tar.gz`/`*.tgz`/`*.tar` — extracts to
+`.ezpz-env-$PBS_JOBID` in the job workdir and activates from there).
 `--env` is smart: a `venv/` path activates that venv, a `bin/python3` path
 selects that executable, and a `setup.sh` path is auto-routed as a shell
 script (`--env ./setup.sh` ⇢ `--env-setup-script ./setup.sh`). `--env-setup-script PATH`
@@ -35,7 +35,7 @@ ezpz submit aurora --dry-run -N 2 -q debug -A ACCOUNT \
     -- python3 -m ezpz.examples.test --model debug
 ```
 
-For a pre-built tarball (from `ezpz tar-env`), pass the tarball itself:
+For a pre-built tarball, pass the tarball itself:
 `--env /shared/PROJECT/USER/venvs/train.tar.gz` — the job script extracts it to
 `.ezpz-env-<jobid>` inside the job workdir (`$PBS_JOBID` / `$SLURM_JOB_ID`) and
 activates from there. The workdir is on shared storage, so ranks on every node
@@ -105,8 +105,10 @@ any knob the script reads needs an in-script default.
 
 Script mode therefore rejects `--nodes`, `--time`, `--queue`, `--account`,
 `--filesystems`, `--job-name`, `--gpus-per-node`, `--ntasks-per-node` and
-`--constraint` (as well as `--env` / `--env-setup-script`) with a usage error
-instead of silently dropping them.
+`--constraint`, the environment flags (`--env`, `--env-setup-script`,
+`--module-load` / `--ml` / `--module`) and every `--copper*` flag with a usage
+error instead of silently dropping them. Put module loads and
+`ezpz launch --copper ...` inside the script instead.
 
 With `--remote`, the local file is piped to `~/.ezpz-remote-job.sh` on the
 host and submitted from `--workdir` (which becomes `PBS_O_WORKDIR`). Script
@@ -126,7 +128,7 @@ script that would be sent.
 | `--filesystems` | PBS filesystems directive (default: `home`) |
 | `--job-name` | Job name (auto-derived from command if omitted) |
 | `--scheduler` | Force `PBS` or `SLURM` (auto-detected by default) |
-| `--env PATH` | Existing target-side venv/conda/Python prefix, or a Python executable under its `bin/` directory |
+| `--env PATH` | Existing target-side venv/conda/Python prefix, a Python executable under its `bin/` directory, or an environment tarball (`*.tar.gz`/`*.tgz`/`*.tar`, extracted to `.ezpz-env-$PBS_JOBID` in the job workdir); a `*.sh` path is auto-routed to `--env-setup-script` |
 | `--env-setup-script PATH` | Target-side shell script to source before selecting `--env` |
 | `--module-load` / `--ml` / `--module MOD` | `module load MOD` in the job shell (repeatable); composable with `--env`, mutually exclusive with `--env-setup-script` |
 | `--dry-run` | Print the script without submitting |

@@ -16,6 +16,8 @@ Explicitly, these are `ezpz <command>`:
       automatically
 - 📊 [`ezpz status`](./status.md):
   Inspect job status locally or over SSH/IRI (fanout, filters, JSON)
+- 👀 [`ezpz watch`](./watch.md):
+  Poll a remote queue and notify on `Q -> R` / `R -> F` transitions
 - 🚫 [`ezpz cancel`](./cancel.md):
   Cancel a queued or running job (local or remote)
 - ⏱️ [`ezpz extend`](./extend.md) / [`ezpz update-job`](./extend.md):
@@ -55,32 +57,33 @@ Explicitly, these are `ezpz <command>`:
         $ ezpz --help
         Usage: ezpz [OPTIONS] COMMAND [ARGS]...
 
-        ezpz distributed utilities.
+          ezpz distributed utilities.
 
         Options:
-        --version   Show the version and exit.
-        -h, --help  Show this message and exit.
+          --version   Show the version and exit.
+          -h, --help  Show this message and exit.
 
         Commands:
-        benchmark    Run all ezpz examples sequentially and generate a report.
-        cancel       Cancel a queued or running job.
-        completion   Emit shell completion for bash/zsh/fish.
-        doctor       Inspect the environment for ezpz launch readiness.
-        export-amsc  Export a finished run as one AmSC at-scale benchmarks row.
-        extend       Extend or retarget a queued job (IRI PUT / SSH qalter).
-        fetch        Read a job's stdout without opening an interactive SSH session.
-        incidents    List IRI incidents — maintenance windows, outages, facility events.
-        kill         Kill ezpz-launched python processes (or any matching pattern).
-        launch       Launch a command across the active scheduler.
-        logs         Browse per-example benchmark logs.
-        resources    List IRI compute resources.
-        status       Show job status (local or remote).
-        submit       Submit a job to the active scheduler (PBS/SLURM).
-        tar-env      Create (or locate) a tarball for the current environment.
-        test         Run the distributed smoke test.
-        update       Upgrade ezpz in the active environment and refresh utils.sh.
-        update-job   Alias for extend.
-        yeet         Distribute files (envs, models, datasets, etc.) to worker nodes.
+          benchmark    Run ezpz examples sequentially and generate a benchmark...
+          cancel       Cancel a queued or running job.
+          completion   Emit (or install) shell completion for ezpz.
+          doctor       Inspect the environment for ezpz launch readiness.
+          export-amsc  Export a finished run as one AmSC at-scale benchmarks CSV...
+          extend       Extend or retarget a queued job (IRI PUT / SSH qalter).
+          fetch        Fetch stdout/stderr for a job.
+          incidents    List IRI incidents (maintenance/outages).
+          kill         Kill ezpz-launched python processes (or any matching...
+          launch       Launch a command across the active scheduler.
+          logs         Fetch per-example benchmark logs (not the spool).
+          resources    List IRI resources (Aurora/Polaris/Crux/...).
+          status       Show job status (local or remote).
+          submit       Submit a job to the active scheduler (PBS/SLURM).
+          tar-env      Create (or locate) a tarball for the current environment.
+          test         Run the distributed smoke test.
+          update       Upgrade ezpz in the active environment and refresh...
+          update-job   Alias for extend.
+          watch        Poll job status and notify on Q->R / R->F transitions.
+          yeet         Distribute files (envs, models, datasets, etc.) to worker...
         ```
 
 [^wrapper]: This is really just a wrapper around:

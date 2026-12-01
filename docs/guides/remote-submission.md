@@ -68,6 +68,34 @@ put setup inside that script instead. The Python API's `env_setup` remains raw
 shell. For local default setup, `EZPZ_SETUP_ENV` retains its script/inline-shell
 behavior; it is not an environment-prefix option.
 
+### Modules and tarball environments
+
+`--module-load MOD` (aliases `--module`, `--ml`; repeatable) adds a
+`module load MOD` line to the job shell, after `cd` into the workdir and
+before `--env` is activated. It composes with `--env` and is mutually
+exclusive with `--env-setup-script`; put module loads in the script when you
+use one. With `--ml` and no `--env`, the job checks that `ezpz` is on `PATH`
+after the modules load and exits with a clear error if not.
+
+```bash
+ezpz submit aurora --dry-run -N 2 -q debug -A ACCOUNT \
+    --workdir /shared/PROJECT/USER/runs/example \
+    --ml frameworks \
+    --env /shared/PROJECT/USER/venvs/train.tar.gz \
+    -- python3 -m ezpz.examples.test --model debug
+```
+
+`--env` also accepts a tarball (`*.tar.gz`, `*.tgz`, `*.tar`). The job
+extracts it to `.ezpz-env-$PBS_JOBID` (`$SLURM_JOB_ID` on Slurm) inside the
+job workdir, descends into a single top-level directory such as `.venv/` if
+there is one, and activates the result like any other prefix. The workdir is
+shared, so every node sees the same copy. The extracted directory is not
+cleaned up, and ezpz does not upload the tarball: stage it on target-side
+shared storage.
+
+Both options are generated-command features; `ezpz submit job.pbs` rejects
+them along with `--env` and `--env-setup-script`.
+
 !!! warning "Migrating the old `--env`"
 
     `--env` no longer accepts inline shell. A `*.sh`/`*.bash` value passed to

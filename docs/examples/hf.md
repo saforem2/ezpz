@@ -97,8 +97,8 @@ Standard library, HuggingFace, and ezpz imports. The `Accelerator` and
 `FullyShardedDataParallelPlugin` from `accelerate` are loaded in a
 try/except so the error message is clear if the package is missing.
 
-```python title="src/ezpz/examples/hf.py:1:59"
---8<-- "src/ezpz/examples/hf.py:1:59"
+```python title="src/ezpz/examples/hf.py"
+--8<-- "src/ezpz/examples/hf.py:imports"
 ```
 
 </details>
@@ -109,8 +109,8 @@ Uses HuggingFace's `HfArgumentParser` to parse three dataclass groups in
 one pass. Supports loading arguments from a JSON file when the sole CLI
 argument is a `.json` path. Logging verbosity is restricted to rank 0.
 
-```python title="src/ezpz/examples/hf.py:62:98"
---8<-- "src/ezpz/examples/hf.py:62:98"
+```python title="src/ezpz/examples/hf.py"
+--8<-- "src/ezpz/examples/hf.py:parse_args"
 ```
 
 </details>
@@ -121,8 +121,8 @@ Loads a named dataset from the HuggingFace Hub, splitting it into
 train/validation by percentage. Falls back gracefully when the requested
 split syntax is not supported by the dataset.
 
-```python title="src/ezpz/examples/hf.py:101:181"
---8<-- "src/ezpz/examples/hf.py:101:181"
+```python title="src/ezpz/examples/hf.py"
+--8<-- "src/ezpz/examples/hf.py:split_dataset"
 ```
 
 </details>
@@ -132,8 +132,8 @@ split syntax is not supported by the dataset.
 `setup_torch()` initializes the process group and returns the local rank.
 Arguments are parsed, and the output directory is established.
 
-```python title="src/ezpz/examples/hf.py:184:196"
---8<-- "src/ezpz/examples/hf.py:184:196"
+```python title="src/ezpz/examples/hf.py"
+--8<-- "src/ezpz/examples/hf.py:main_setup"
 ```
 
 </details>
@@ -144,8 +144,8 @@ When `ACCELERATE_USE_FSDP=true`, an explicit `FullyShardedDataParallelPlugin`
 is constructed with a bf16 mixed-precision policy, bypassing Accelerate's
 env-var machinery which can pick up stale defaults.
 
-```python title="src/ezpz/examples/hf.py:200:223"
---8<-- "src/ezpz/examples/hf.py:200:223"
+```python title="src/ezpz/examples/hf.py"
+--8<-- "src/ezpz/examples/hf.py:fsdp_plugin"
 ```
 
 </details>
@@ -172,8 +172,8 @@ so it is not passed to Accelerate.
 Datasets are loaded from the Hub via `split_dataset` (or from local
 files), then the text column is identified for tokenization.
 
-```python title="src/ezpz/examples/hf.py:294:342"
---8<-- "src/ezpz/examples/hf.py:294:342"
+```python title="src/ezpz/examples/hf.py"
+--8<-- "src/ezpz/examples/hf.py:dataset_loading"
 ```
 
 </details>
@@ -185,8 +185,8 @@ Config, tokenizer, and model are resolved from `AutoConfig`,
 resized if the tokenizer vocabulary is larger than the model's embedding
 matrix.
 
-```python title="src/ezpz/examples/hf.py:344:413"
---8<-- "src/ezpz/examples/hf.py:344:413"
+```python title="src/ezpz/examples/hf.py"
+--8<-- "src/ezpz/examples/hf.py:model_tokenizer"
 ```
 
 </details>
@@ -240,8 +240,8 @@ config is uploaded to the run.
 Raw text is tokenized with `dataset.map()`. The main process runs the map
 first (via `main_process_first`) so other ranks can reuse the cache.
 
-```python title="src/ezpz/examples/hf.py:417:443"
---8<-- "src/ezpz/examples/hf.py:417:443"
+```python title="src/ezpz/examples/hf.py"
+--8<-- "src/ezpz/examples/hf.py:tokenization"
 ```
 
 </details>
@@ -253,8 +253,8 @@ fixed-length `block_size` chunks. This maximizes token utilization by
 avoiding padding. Labels are a copy of `input_ids` (standard causal LM
 objective).
 
-```python title="src/ezpz/examples/hf.py:478:512"
---8<-- "src/ezpz/examples/hf.py:478:512"
+```python title="src/ezpz/examples/hf.py"
+--8<-- "src/ezpz/examples/hf.py:group_texts"
 ```
 
 </details>
@@ -264,8 +264,8 @@ objective).
 Train and eval `DataLoader`s are built from the processed datasets. The
 train loader shuffles when not streaming.
 
-```python title="src/ezpz/examples/hf.py:541:556"
---8<-- "src/ezpz/examples/hf.py:541:556"
+```python title="src/ezpz/examples/hf.py"
+--8<-- "src/ezpz/examples/hf.py:dataloaders"
 ```
 
 </details>
@@ -276,12 +276,12 @@ AdamW is used with separate weight-decay groups (bias and LayerNorm
 weights are excluded). The LR scheduler is created from the HuggingFace
 `get_scheduler` helper.
 
-```python title="src/ezpz/examples/hf.py:558:579"
---8<-- "src/ezpz/examples/hf.py:558:579"
+```python title="src/ezpz/examples/hf.py"
+--8<-- "src/ezpz/examples/hf.py:optimizer"
 ```
 
-```python title="src/ezpz/examples/hf.py:600:608"
---8<-- "src/ezpz/examples/hf.py:600:608"
+```python title="src/ezpz/examples/hf.py"
+--8<-- "src/ezpz/examples/hf.py:lr_scheduler"
 ```
 
 </details>
@@ -291,8 +291,8 @@ weights are excluded). The LR scheduler is created from the HuggingFace
 All training objects are wrapped by Accelerate in one call. This handles
 DDP/FSDP wrapping, optimizer state sharding, and dataloader distribution.
 
-```python title="src/ezpz/examples/hf.py:614:624"
---8<-- "src/ezpz/examples/hf.py:614:624"
+```python title="src/ezpz/examples/hf.py"
+--8<-- "src/ezpz/examples/hf.py:accelerator_prepare"
 ```
 
 </details>
@@ -303,8 +303,8 @@ An `ezpz.history.History` object is created for metric tracking.
 Checkpoint resumption is handled by detecting `step_*` or `epoch_*`
 directories and calling `accelerator.load_state`.
 
-```python title="src/ezpz/examples/hf.py:685:703"
---8<-- "src/ezpz/examples/hf.py:685:703"
+```python title="src/ezpz/examples/hf.py"
+--8<-- "src/ezpz/examples/hf.py:history_setup"
 ```
 
 </details>
@@ -316,8 +316,8 @@ which handles gradient accumulation transparently. After each optimizer
 step, per-step metrics (loss, perplexity, tokens/sec) are recorded via
 `history.update`.
 
-```python title="src/ezpz/examples/hf.py:745:816"
---8<-- "src/ezpz/examples/hf.py:745:816"
+```python title="src/ezpz/examples/hf.py"
+--8<-- "src/ezpz/examples/hf.py:train_loop"
 ```
 
 </details>
@@ -369,8 +369,8 @@ If `push_to_hub` is enabled, the model and tokenizer are saved and
 uploaded after each epoch. Per-epoch state can also be saved locally when
 `save_strategy="epoch"`.
 
-```python title="src/ezpz/examples/hf.py:850:871"
---8<-- "src/ezpz/examples/hf.py:850:871"
+```python title="src/ezpz/examples/hf.py"
+--8<-- "src/ezpz/examples/hf.py:epoch_checkpointing"
 ```
 
 </details>
@@ -444,8 +444,8 @@ plots and writes final metrics. W&B timings are logged as a last step.
 
 <details closed markdown><summary><strong><code>__main__</code> guard</strong></summary>
 
-```python title="src/ezpz/examples/hf.py:941:942"
---8<-- "src/ezpz/examples/hf.py:941:942"
+```python title="src/ezpz/examples/hf.py"
+--8<-- "src/ezpz/examples/hf.py:main_guard"
 ```
 
 </details>
