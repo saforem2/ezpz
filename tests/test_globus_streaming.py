@@ -12,7 +12,6 @@ import itertools
 import json
 import sys
 import types
-from contextlib import contextmanager
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -82,7 +81,6 @@ def _ensure_torch_stubs():
 _ensure_torch_stubs()
 
 from ezpz.configs import HfDataTrainingArguments
-import ezpz.data.hf as hf_module
 from ezpz.data.hf import get_hf_datasets, split_dataset
 
 
@@ -176,11 +174,6 @@ def test_split_dataset_storage_options_none_by_default():
 # Helpers for get_hf_datasets data_files branch tests (6,7,8)
 # ---------------------------------------------------------------------------
 
-@contextmanager
-def _dummy_main_process_first(*_a, **_kw):
-    yield
-
-
 def _make_mock_raw_datasets():
     mock_ds = MagicMock()
     mock_ds.features = ["text"]
@@ -207,22 +200,6 @@ def _make_mock_tokenizer():
     return tok
 
 
-def _patch_missing_globals():
-    import itertools as _it
-    patches = []
-    mock_training_args = MagicMock()
-    mock_training_args.main_process_first = _dummy_main_process_first
-    mock_training_args.do_train = False
-    mock_training_args.do_eval = False
-    patches.append(patch.object(hf_module, "training_args", mock_training_args, create=True))
-    mock_config = MagicMock()
-    mock_config.max_position_embeddings = 1024
-    patches.append(patch.object(hf_module, "config", mock_config, create=True))
-    patches.append(patch.object(hf_module, "chain", _it.chain, create=True))
-    patches.append(patch.object(hf_module, "evaluate", MagicMock(), create=True))
-    return patches
-
-
 # ---------------------------------------------------------------------------
 # 6: get_hf_datasets data_files branch forwards streaming + storage_options
 # ---------------------------------------------------------------------------
@@ -237,32 +214,21 @@ def test_get_hf_datasets_data_files_forwards_streaming_and_storage_options():
     assert args.dataset_name is None
 
     mock_raw = _make_mock_raw_datasets()
-    patches = _patch_missing_globals()
-    for p in patches:
-        p.start()
+    with patch("ezpz.data.hf.datasets.load_dataset", return_value=mock_raw) as mock_load, \
+         patch("ezpz.data.hf.AutoTokenizer.from_pretrained", return_value=_make_mock_tokenizer()):
+        get_hf_datasets(
+            args,
+            tokenizer_name="dummy-tokenizer",
+            model_name_or_path=None,
+        )
 
-    try:
-        with patch("ezpz.data.hf.datasets.load_dataset", return_value=mock_raw) as mock_load, \
-             patch("ezpz.data.hf.AutoTokenizer.from_pretrained", return_value=_make_mock_tokenizer()):
-            try:
-                get_hf_datasets(
-                    args,
-                    tokenizer_name="dummy-tokenizer",
-                    model_name_or_path=None,
-                )
-            except Exception:
-                pass
-
-            assert mock_load.call_count >= 1, "expected at least one load_dataset call for data_files branch"
-            first_kwargs = mock_load.call_args_list[0].kwargs
-            assert first_kwargs.get("streaming") is True, f"streaming not forwarded: {first_kwargs}"
-            assert first_kwargs.get("storage_options") == storage_options, f"storage_options not forwarded: {first_kwargs}"
-            for c in mock_load.call_args_list:
-                assert c.kwargs.get("streaming") is True
-                assert c.kwargs.get("storage_options") == storage_options
-    finally:
-        for p in patches:
-            p.stop()
+        assert mock_load.call_count >= 1, "expected at least one load_dataset call for data_files branch"
+        first_kwargs = mock_load.call_args_list[0].kwargs
+        assert first_kwargs.get("streaming") is True, f"streaming not forwarded: {first_kwargs}"
+        assert first_kwargs.get("storage_options") == storage_options, f"storage_options not forwarded: {first_kwargs}"
+        for c in mock_load.call_args_list:
+            assert c.kwargs.get("streaming") is True
+            assert c.kwargs.get("storage_options") == storage_options
 
 
 # ---------------------------------------------------------------------------
@@ -278,32 +244,21 @@ def test_globus_url_passthrough_in_data_files():
     )
 
     mock_raw = _make_mock_raw_datasets()
-    patches = _patch_missing_globals()
-    for p in patches:
-        p.start()
+    with patch("ezpz.data.hf.datasets.load_dataset", return_value=mock_raw) as mock_load, \
+         patch("ezpz.data.hf.AutoTokenizer.from_pretrained", return_value=_make_mock_tokenizer()):
+        get_hf_datasets(
+            args,
+            tokenizer_name="dummy-tokenizer",
+            model_name_or_path=None,
+        )
 
-    try:
-        with patch("ezpz.data.hf.datasets.load_dataset", return_value=mock_raw) as mock_load, \
-             patch("ezpz.data.hf.AutoTokenizer.from_pretrained", return_value=_make_mock_tokenizer()):
-            try:
-                get_hf_datasets(
-                    args,
-                    tokenizer_name="dummy-tokenizer",
-                    model_name_or_path=None,
-                )
-            except Exception:
-                pass
-
-            assert mock_load.call_count >= 1
-            first_kwargs = mock_load.call_args_list[0].kwargs
-            data_files = first_kwargs.get("data_files")
-            if data_files is None:
-                assert False, f"data_files not in kwargs: {first_kwargs}, args: {mock_load.call_args_list[0].args}"
-            assert isinstance(data_files, dict), f"data_files should be dict, got {data_files}"
-            assert data_files.get("train") == globus_url, f"globus URL not passed through: {data_files}"
-    finally:
-        for p in patches:
-            p.stop()
+        assert mock_load.call_count >= 1
+        first_kwargs = mock_load.call_args_list[0].kwargs
+        data_files = first_kwargs.get("data_files")
+        if data_files is None:
+            assert False, f"data_files not in kwargs: {first_kwargs}, args: {mock_load.call_args_list[0].args}"
+        assert isinstance(data_files, dict), f"data_files should be dict, got {data_files}"
+        assert data_files.get("train") == globus_url, f"globus URL not passed through: {data_files}"
 
 
 # ---------------------------------------------------------------------------

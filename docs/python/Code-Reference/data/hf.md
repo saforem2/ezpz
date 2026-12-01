@@ -24,7 +24,9 @@ args = HfDataTrainingArguments(
         "https_url": "https://g-05a4b6.2d513.8443.data.globus.org",
     },
 )
-datasets = get_hf_datasets(args, tokenizer_name="gpt2", model_name_or_path="gpt2")
+train_ds, eval_ds, tokenizer = get_hf_datasets(
+    args, tokenizer_name="gpt2", model_name_or_path="gpt2", do_train=True
+)
 
 # Authenticated (Eagle) — log in once, share token_path
 # python -c "import globusfs; globusfs.login('alcf#dtn_eagle', token_path='/eagle/projects/MyProj/.globus-tokens.json')"

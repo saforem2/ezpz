@@ -6,7 +6,8 @@ HuggingFace Datasets loading and tokenization.
 
 import os
 from contextlib import contextmanager
-from typing import List, Optional, Iterable, Iterator, Tuple, Dict
+from itertools import chain
+from typing import Any, List, Optional, Iterable, Iterator, Tuple, Dict
 import ezpz
 
 import torch
@@ -388,7 +389,36 @@ def get_hf_datasets(
     do_train: bool = False,
     use_fast_tokenizer: bool = True,
     revision: str = "main",
-):
+    do_eval: bool = False,
+    config: Optional[Any] = None,
+) -> tuple[
+    Optional[datasets.Dataset | datasets.IterableDataset],
+    Optional[datasets.Dataset | datasets.IterableDataset],
+    Any,
+]:
+    """Load, tokenize, and group a causal-LM dataset into ``block_size`` chunks.
+
+    Args:
+        data_args: An ``HfDataTrainingArguments``-like object (dataset name or
+            train/validation files, split names, ``block_size``, streaming,
+            sample limits, ...).
+        tokenizer_name: Tokenizer to load; takes precedence over
+            ``model_name_or_path``.
+        model_name_or_path: Fallback source for the tokenizer.
+        cache_dir: HF datasets / tokenizer cache directory.
+        token: HF Hub token.
+        trust_remote_code: Forwarded to dataset and tokenizer loading.
+        do_train: Build the train split.
+        use_fast_tokenizer: Load a fast tokenizer.
+        revision: Tokenizer revision.
+        do_eval: Build the validation split.
+        config: Optional model config; its ``max_position_embeddings`` caps
+            the default ``block_size`` (1024 when absent).
+
+    Returns:
+        ``(train_dataset, eval_dataset, tokenizer)``. A split that was not
+        requested via ``do_train`` / ``do_eval`` is ``None``.
+    """
     # from datasets import datasets.load_dataset
 
     # Get the datasets: you can either provide your own CSV/JSON/TXT training and evaluation files (see below)
@@ -529,7 +559,7 @@ def get_hf_datasets(
         #     )
         return output
 
-    with training_args.main_process_first(desc="dataset map tokenization"):
+    with _main_process_first():  # dataset map tokenization
         if not data_args.streaming:
             tokenized_datasets = raw_datasets.map(
                 tokenize_function,
@@ -545,7 +575,7 @@ def get_hf_datasets(
                 batched=True,
                 remove_columns=column_names,
             )
-    if hasattr(config, "max_position_embeddings"):
+    if config is not None and hasattr(config, "max_position_embeddings"):
         max_pos_embeddings = config.max_position_embeddings
     else:
         # Define a default value if the attribute is missing in the config.
@@ -606,7 +636,7 @@ def get_hf_datasets(
     # the map method for more information:
     # https://huggingface.co/docs/datasets/process#map
 
-    with training_args.main_process_first(desc="grouping texts together"):
+    with _main_process_first():  # grouping texts together
         if not data_args.streaming:
             lm_datasets = tokenized_datasets.map(
                 group_texts,
@@ -622,7 +652,7 @@ def get_hf_datasets(
             )
 
     train_dataset = None
-    if training_args.do_train:
+    if do_train:
         if "train" not in tokenized_datasets:
             raise ValueError("--do_train requires a train dataset")
         train_dataset = lm_datasets["train"]  # type:ignore
@@ -672,8 +702,7 @@ def get_hf_datasets(
     #         return metric.compute(predictions=preds, references=labels)
 
     eval_dataset = None
-    if training_args.do_eval:
-        assert evaluate is not None
+    if do_eval:
         if validation_split_name not in tokenized_datasets:
             raise ValueError("--do_eval requires a validation dataset")
         eval_dataset = lm_datasets[validation_split_name]  # type: ignore
@@ -690,12 +719,7 @@ def get_hf_datasets(
                     range(data_args.max_eval_samples)
                 )  # type:ignore
 
-        def preprocess_logits_for_metrics(logits, labels):
-            if isinstance(logits, tuple):
-                # Depending on the model and config, logits may contain extra tensors,
-                # like past_key_values, but logits always come first
-                logits = logits[0]
-            return logits.argmax(dim=-1)
+    return train_dataset, eval_dataset, tokenizer
 
 
 def _get_storage_options(data_args) -> Optional[dict]:
