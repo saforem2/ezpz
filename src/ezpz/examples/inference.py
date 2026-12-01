@@ -203,6 +203,7 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+# --8<-- [start:shard_indices]
 def shard_indices(total: int, rank: int, world_size: int) -> list[int]:
     """Return the subset of indices [0, total) assigned to *rank*.
 
@@ -216,6 +217,7 @@ def shard_indices(total: int, rank: int, world_size: int) -> list[int]:
     start = rank * chunk
     end = min(start + chunk, total)
     return list(range(start, end))
+    # --8<-- [end:shard_indices]
 
 
 def _torch_dtype(name: str) -> torch.dtype:
@@ -233,6 +235,7 @@ def _normalize(text: str) -> str:
     return " ".join(str(text).lower().split())
 
 
+# --8<-- [start:run_with_optional_flops]
 def _run_with_optional_flops(
     fn,
     *args,
@@ -256,6 +259,7 @@ def _run_with_optional_flops(
         return result, int(fc.get_total_flops())
     except Exception:
         return result, 0
+    # --8<-- [end:run_with_optional_flops]
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:

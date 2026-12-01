@@ -117,6 +117,7 @@ Help output (``python3 -m ezpz.examples.fsdp_tp --help``):
 The remaining comments outline the parallel layout used to combine TP/SP with FSDP.
 """
 
+# --8<-- [start:imports]
 import os
 import sys
 import argparse
@@ -164,7 +165,9 @@ from torch.distributed.tensor.parallel import (
     PrepareModuleInput,
     SequenceParallel,
 )
+# --8<-- [end:imports]
 
+# --8<-- [start:logger_wandb]
 logging.getLogger("datasets").setLevel(logging.ERROR)
 
 logger = ezpz.get_logger(__name__)
@@ -173,10 +176,12 @@ try:
     import wandb
 except ImportError:
     wandb = None  # type: ignore
+    # --8<-- [end:logger_wandb]
 
 fp = Path(__file__)
 WBPROJ_NAME = f"ezpz.{fp.parent.stem}.{fp.stem}"
 
+# --8<-- [start:model_presets]
 MODEL_PRESETS = {
     "debug": {
         "dim": 128,
@@ -305,6 +310,7 @@ MODEL_ALIASES = {
     "agpt_20b": "agpt-20b",
     "AGPT-20B": "agpt-20b",
 }
+# --8<-- [end:model_presets]
 MODEL_PRESET_FLAGS = {
     "dim": ["--dim"],
     "n_layers": ["--n-layers"],
@@ -320,6 +326,7 @@ MODEL_PRESET_FLAGS = {
 }
 
 
+# --8<-- [start:reshard_policy]
 # FSDP2 (`fully_shard`) has no `sharding_strategy` enum — sharding behavior
 # is a single knob, `reshard_after_forward` (bool). The CLI surface is
 # `--reshard-after-forward {always,never}` (+ `--no-reshard-after-forward`),
@@ -409,6 +416,7 @@ def _resolve_reshard_after_forward(args: argparse.Namespace) -> None:
                 "truly replicated parameters."
             )
     args.reshard_after_forward = mapped
+    # --8<-- [end:reshard_policy]
 
 
 def _resolve_dp_degrees(
@@ -451,6 +459,7 @@ def _resolve_dp_degrees(
     return dp_replicate, dp_shard
 
 
+# --8<-- [start:sp_label_slicing]
 def _slice_for_sequence_parallel(
     labels: torch.Tensor, local_seq_len: int
 ) -> torch.Tensor:
@@ -507,6 +516,7 @@ def _slice_for_sequence_parallel(
     if copy_len > 0:
         shard[:, :copy_len] = labels.narrow(1, start, copy_len)
     return shard
+    # --8<-- [end:sp_label_slicing]
 
 
 # ---------------------------------------------------------------------------
@@ -1163,6 +1173,7 @@ def _wandb_log_histograms(
 # automatically applies to fsdp.py / vit.py / diffusion.py / test.py.
 
 
+# --8<-- [start:parse_args]
 def apply_model_preset(args: argparse.Namespace, argv: list[str]) -> None:
     if args.model is None:
         return
@@ -1813,6 +1824,7 @@ def parse_args(argv: Optional[list[str]] = None):
     _resolve_reshard_after_forward(args)
     _maybe_enable_cpu_backend_for_async_ckpt(args)
     return args
+    # --8<-- [end:parse_args]
 
 
 def _maybe_enable_cpu_backend_for_async_ckpt(args: argparse.Namespace) -> None:
@@ -2050,6 +2062,7 @@ def frozen_unit_kwargs(mods, fsdp_kwargs: dict) -> dict:
     return {**fsdp_kwargs, "reshard_after_forward": False}
 
 
+# --8<-- [start:parallelize_setup]
 def parallelize(
     model: nn.Module,
     device_mesh: DeviceMesh,
@@ -2099,6 +2112,7 @@ def parallelize(
     # init_weights(buffer_device=device) below.
     if not meta_init:
         model.init_weights()  # type: ignore
+        # --8<-- [end:parallelize_setup]
 
     # Only apply tensor/sequence parallelism when the tp mesh dim is > 1.
     # At tp=1 (FSDP-only) the TP plan is pure overhead: SequenceParallel
@@ -2108,6 +2122,7 @@ def parallelize(
     # all_reduce ... suboptimal" warning every step, for zero benefit
     # (there's nothing to shard across a 1-rank tp group). torchtitan
     # guards the same way (`if parallel_dims.tp_enabled`).
+    # --8<-- [start:parallelize_root_tp]
     if tp_mesh.size() > 1:
         # `parallelize_module` dispatches on the module CLASS, so any plan
         # key naming a LoRA-wrapped Linear raises `NotImplementedError:
@@ -2145,7 +2160,9 @@ def parallelize(
         if _has_lora:
             root_tp_plan = _lora.lora_tp_plan(root_tp_plan, model)
         model = parallelize_module(model, tp_mesh, root_tp_plan)
+        # --8<-- [end:parallelize_root_tp]
 
+        # --8<-- [start:parallelize_layer_tp]
         assert isinstance(model.layers, Iterable)
         for _, transformer_block in enumerate(model.layers):
             layer_tp_plan = {
@@ -2183,6 +2200,7 @@ def parallelize(
                 device_mesh=tp_mesh,
                 parallelize_plan=block_tp_plan,
             )
+            # --8<-- [end:parallelize_layer_tp]
 
     # Activation checkpointing must wrap each block BEFORE fully_shard so the
     # checkpoint envelope lives inside the FSDP2 unit (torchtitan ordering;
@@ -2192,6 +2210,7 @@ def parallelize(
     if activation_checkpoint != "none":
         _apply_activation_checkpointing(model, activation_checkpoint)
 
+    # --8<-- [start:parallelize_fsdp]
     # FSDP2: shard each module group on the dp sub-mesh. Per-module sharding
     # (vs FSDP1's one flat param) is what keeps backward memory bounded.
     fsdp_kwargs = {"mesh": fsdp_dp_mesh, "reshard_after_forward": reshard}
@@ -2241,6 +2260,7 @@ def parallelize(
 
     logger.info(f"Model after parallelization (FSDP2):\n{model=}\n")
     return model
+    # --8<-- [end:parallelize_fsdp]
 
 
 def _apply_activation_checkpointing(model: nn.Module, mode: str) -> nn.Module:
@@ -2743,6 +2763,7 @@ def train(
     # LATER (after the HF branch may force args.tp=1), so an HF model launched
     # with --tp>1 --loss-impl=loss-parallel doesn't enter vocab-parallel CE
     # with a stale TP group. See the resolution just before parallelize().
+    # --8<-- [start:train_device_mesh]
     # 3D mesh: (dp_replicate, dp_shard, tp). We then flatten the two DP dims
     # into a single named "dp" dim so all existing dp consumers
     # (DistributedSampler num_replicas/rank, loss dp_group) keep working with
@@ -2761,7 +2782,9 @@ def train(
         device_mesh[("dp_replicate", "dp_shard")], "dp"
     )
     logger.info(f"Device mesh created:\n{device_mesh=}")
+    # --8<-- [end:train_device_mesh]
 
+    # --8<-- [start:train_hf_dataset]
     hf_dataset = None
     hf_tokenizer = None
     if (
@@ -2788,7 +2811,9 @@ def train(
                 hf_tokenizer.vocab_size,
             )
             args.vocab_size = hf_tokenizer.vocab_size
+            # --8<-- [end:train_hf_dataset]
 
+    # --8<-- [start:train_model_build]
     # HF repo IDs are forced to the HF code path; the ezpz Transformer
     # construction below would silently produce a randomly-initialized model
     # with the wrong architecture for the requested repo.
@@ -2884,6 +2909,7 @@ def train(
                 model = Transformer.from_model_args(config)
         else:
             model = Transformer.from_model_args(config)
+            # --8<-- [end:train_model_build]
     # LoRA must be applied BEFORE parallelize()/fully_shard(): both need to
     # see the final module tree. Under meta-init the adapters are built on
     # `meta` too and materialized by the same to_empty()/init_weights()
@@ -3128,6 +3154,7 @@ def train(
         fully_shard(model, **hf_fsdp_kwargs)
         _configure_fsdp_gradient_division(model)
     else:
+        # --8<-- [start:train_parallelize_call]
         # TP + FSDP2. parallelize() applies activation checkpointing per
         # block BEFORE fully_shard (correct FSDP2 ordering), so we do NOT
         # re-apply it afterwards.
@@ -3144,6 +3171,7 @@ def train(
             meta_init=meta_init,
             device=device,
         )
+        # --8<-- [end:train_parallelize_call]
     if args.compile:
         # Activation-memory budget for the inductor min-cut partitioner.
         # Default 1.0 = save every activation (no recompute); < 1.0 lets the
@@ -3354,6 +3382,7 @@ def train(
 
     # reuse device for input placement
 
+    # --8<-- [start:train_dataloader]
     tp_group = device_mesh.get_group("tp")
     if args.dataset.lower() == "mnist":
         data_prefix = Path(os.getcwd()).joinpath(
@@ -3453,6 +3482,7 @@ def train(
         )
         if args.tp > 1:
             dataloader = TPBroadcastDataLoader(dataloader, tp_group)
+            # --8<-- [end:train_dataloader]
 
     # ezpz.breakpoint(0)
 
@@ -3460,6 +3490,7 @@ def train(
     model.train()
 
     # outdir = Path(args.outdir).joinpath(ezpz.utils.get_timestamp())
+    # --8<-- [start:train_history]
     metrics_path = Path(outdir).joinpath(
         f"metrics-{ezpz.distributed.get_rank()}.jsonl"
     )
@@ -3481,6 +3512,7 @@ def train(
             and not getattr(args, "pyinstrument_profiler", False)
         ),
     )
+    # --8<-- [end:train_history]
 
     # Re-push the precision summary now that History has created the W&B run.
     # The initial push (at optimizer-build time, above) runs BEFORE this and so
@@ -3586,6 +3618,7 @@ def train(
     ):
         # allow_val_change since some keys may already be present from main().
         wandb.config.update(vars(args), allow_val_change=True)  # type:ignore
+    # --8<-- [start:train_loop]
     for epoch in range(start_epoch, args.epochs):
         if sampler is not None:
             sampler.set_epoch(epoch)
@@ -3705,11 +3738,14 @@ def train(
                         valid_labels,
                     )
 
+            # --8<-- [start:train_forward_backward]
             _fb = _tinker_step.forward_backward(
                 train_state, batch, on_forward_done=_at_forward_done
             )
             t1 = _t1_holder[0] if _t1_holder else perf_counter()
             loss = torch.as_tensor(_fb.loss)
+            # --8<-- [end:train_forward_backward]
+            # --8<-- [start:train_optim_step]
             _opt_resp = _tinker_step.optim_step(train_state)
             grad_norm_preclip = _opt_resp.grad_norm
             # AdamW state (exp_avg/exp_avg_sq) is allocated by the first step on
@@ -3721,11 +3757,13 @@ def train(
                 _optim_dtype_logged = True
             ezpz.distributed.synchronize()
             t2 = perf_counter()
+            # --8<-- [end:train_optim_step]
             # global_step and profiler.step() are advanced inside
             # _tinker_step.optim_step (once per OPTIMIZER step, which is
             # what the profiler schedule wants). Mirror the counter back
             # into the loop's local so the metrics below are unchanged.
             global_step = train_state.global_step
+            # --8<-- [start:train_metrics]
             metrics: dict[str, object] = {
                 "train/iter": global_step,
                 "train/epoch": epoch,
@@ -3892,6 +3930,7 @@ def train(
                 include_summary=True,
                 rank0_only_summary=True,
             )
+            # --8<-- [end:train_metrics]
             if epoch == 0 and idx == 0:
                 logger.info(f"{x.shape}")
             # Save a checkpoint every --save-interval optimizer steps.
@@ -3988,6 +4027,8 @@ def train(
         # Step-based stop breaks the inner loop; also break the epoch loop.
         if args.train_iters and global_step >= args.train_iters:
             break
+            # --8<-- [end:train_loop]
+    # --8<-- [start:train_finalize]
     # Finish any in-flight async checkpoint so a run that ends right after a
     # save doesn't lose it (the background fan-out may still be running), then
     # tear down the fan-out worker. drain() joins the background copy if one is
@@ -4003,8 +4044,10 @@ def train(
     ezpz.distributed.barrier()
     logger.info("Finished 2D training")
     return history
+    # --8<-- [end:train_finalize]
 
 
+# --8<-- [start:main]
 @ezpz.timeitlogit(rank=ezpz.get_rank())
 def main(args: argparse.Namespace) -> int:
     """Entrypoint to set up distributed context and dispatch training."""
@@ -4080,10 +4123,13 @@ def main(args: argparse.Namespace) -> int:
         )
         del dataset  # logged by finalize()
     return 0
+    # --8<-- [end:main]
 
 
+# --8<-- [start:entrypoint]
 if __name__ == "__main__":
     args = parse_args()
     main(args)
     ezpz.distributed.cleanup()
     sys.exit(0)
+    # --8<-- [end:entrypoint]

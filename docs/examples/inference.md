@@ -27,8 +27,8 @@ approximated (see [MFU Tracking (opt-in)](#mfu-tracking-opt-in)).
 Each rank computes its slice of the input array; the helper handles
 uneven splits and the "more ranks than samples" edge case.
 
-```python title="src/ezpz/examples/inference.py:202:215"
---8<-- "src/ezpz/examples/inference.py:202:215"
+```python title="src/ezpz/examples/inference.py"
+--8<-- "src/ezpz/examples/inference.py:shard_indices"
 ```
 
 </details>
@@ -40,8 +40,8 @@ this wrapper.  When `measure=False` (the default — no `--flops`),
 the call is a passthrough; otherwise it runs inside `FlopCounterMode`
 and returns the measured FLOP count alongside the result.
 
-```python title="src/ezpz/examples/inference.py:232:254"
---8<-- "src/ezpz/examples/inference.py:232:254"
+```python title="src/ezpz/examples/inference.py"
+--8<-- "src/ezpz/examples/inference.py:run_with_optional_flops"
 ```
 
 </details>

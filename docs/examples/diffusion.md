@@ -113,8 +113,8 @@ profiling is disabled. `ezpz.distributed` handles backend detection and
 process group setup so the same script runs on CUDA, XPU, and CPU
 clusters.
 
-```python title="src/ezpz/examples/diffusion.py:61:87"
---8<-- "src/ezpz/examples/diffusion.py:61:87"
+```python title="src/ezpz/examples/diffusion.py"
+--8<-- "src/ezpz/examples/diffusion.py:imports"
 ```
 
 </details>
@@ -133,12 +133,12 @@ Predefined hyperparameter bundles selectable via `--model`:
 CLI flags that the user passes explicitly take priority over preset
 values.
 
-```python title="src/ezpz/examples/diffusion.py:89:170"
---8<-- "src/ezpz/examples/diffusion.py:89:170"
+```python title="src/ezpz/examples/diffusion.py"
+--8<-- "src/ezpz/examples/diffusion.py:model_presets"
 ```
 
-```python title="src/ezpz/examples/diffusion.py:133:144"
---8<-- "src/ezpz/examples/diffusion.py:133:144"
+```python title="src/ezpz/examples/diffusion.py"
+--8<-- "src/ezpz/examples/diffusion.py:apply_model_preset"
 ```
 
 </details>
@@ -148,8 +148,8 @@ values.
 Builds a minimal word-level vocabulary from the training corpus, with
 `<pad>` and `<unk>` as special tokens.
 
-```python title="src/ezpz/examples/diffusion.py:147:153"
---8<-- "src/ezpz/examples/diffusion.py:147:153"
+```python title="src/ezpz/examples/diffusion.py"
+--8<-- "src/ezpz/examples/diffusion.py:build_vocab"
 ```
 
 </details>
@@ -159,8 +159,8 @@ Builds a minimal word-level vocabulary from the training corpus, with
 A `Dataset` that encodes sentences to fixed-length token-id tensors,
 padding or truncating to `seq_len`.
 
-```python title="src/ezpz/examples/diffusion.py:156:190"
---8<-- "src/ezpz/examples/diffusion.py:156:190"
+```python title="src/ezpz/examples/diffusion.py"
+--8<-- "src/ezpz/examples/diffusion.py:toy_text_dataset"
 ```
 
 </details>
@@ -170,8 +170,8 @@ padding or truncating to `seq_len`.
 A dataclass that precomputes the linear beta schedule and cumulative
 alpha products used by the DDPM forward/reverse processes.
 
-```python title="src/ezpz/examples/diffusion.py:193:207"
---8<-- "src/ezpz/examples/diffusion.py:193:207"
+```python title="src/ezpz/examples/diffusion.py"
+--8<-- "src/ezpz/examples/diffusion.py:diffusion_schedule"
 ```
 
 </details>
@@ -187,8 +187,8 @@ back to the embedding dimension.
 Sets up token, position, and timestep embeddings plus a multi-layer
 transformer encoder and a linear projection head.
 
-```python title="src/ezpz/examples/diffusion.py:210:246"
---8<-- "src/ezpz/examples/diffusion.py:210:246"
+```python title="src/ezpz/examples/diffusion.py"
+--8<-- "src/ezpz/examples/diffusion.py:model_init"
 ```
 
 #### `embed_tokens`
@@ -197,8 +197,8 @@ Looks up token embeddings and scales by `sqrt(hidden_size)`, matching
 standard transformer scaling. The `.clone()` avoids autograd issues with
 FSDP-sharded parameters.
 
-```python title="src/ezpz/examples/diffusion.py:248:251"
---8<-- "src/ezpz/examples/diffusion.py:248:251"
+```python title="src/ezpz/examples/diffusion.py"
+--8<-- "src/ezpz/examples/diffusion.py:embed_tokens"
 ```
 
 #### `forward`
@@ -206,8 +206,8 @@ FSDP-sharded parameters.
 Adds positional and timestep embeddings to the noisy input, runs the
 transformer encoder, and projects the result to predict noise residuals.
 
-```python title="src/ezpz/examples/diffusion.py:253:262"
---8<-- "src/ezpz/examples/diffusion.py:253:262"
+```python title="src/ezpz/examples/diffusion.py"
+--8<-- "src/ezpz/examples/diffusion.py:forward"
 ```
 
 #### `decode_tokens`
@@ -215,8 +215,8 @@ transformer encoder, and projects the result to predict noise residuals.
 Projects continuous embeddings back to discrete token ids using tied
 weights from the token embedding layer.
 
-```python title="src/ezpz/examples/diffusion.py:264:268"
---8<-- "src/ezpz/examples/diffusion.py:264:268"
+```python title="src/ezpz/examples/diffusion.py"
+--8<-- "src/ezpz/examples/diffusion.py:decode_tokens"
 ```
 
 </details>
@@ -227,8 +227,8 @@ weights from the token embedding layer.
 
 Draws uniform random timestep indices for each item in the batch.
 
-```python title="src/ezpz/examples/diffusion.py:271:275"
---8<-- "src/ezpz/examples/diffusion.py:271:275"
+```python title="src/ezpz/examples/diffusion.py"
+--8<-- "src/ezpz/examples/diffusion.py:sample_timesteps"
 ```
 
 #### `add_noise`
@@ -236,8 +236,8 @@ Draws uniform random timestep indices for each item in the batch.
 Applies the DDPM forward process: mixes clean embeddings `x0` with
 Gaussian noise according to the cumulative alpha schedule at timestep `t`.
 
-```python title="src/ezpz/examples/diffusion.py:278:285"
---8<-- "src/ezpz/examples/diffusion.py:278:285"
+```python title="src/ezpz/examples/diffusion.py"
+--8<-- "src/ezpz/examples/diffusion.py:add_noise"
 ```
 
 </details>
@@ -249,8 +249,8 @@ Gaussian noise according to the cumulative alpha schedule at timestep `t`.
 Performs a single reverse-diffusion step: predicts the noise with the
 model, computes the posterior mean, and (for `t > 0`) adds scaled noise.
 
-```python title="src/ezpz/examples/diffusion.py:288:304"
---8<-- "src/ezpz/examples/diffusion.py:288:304"
+```python title="src/ezpz/examples/diffusion.py"
+--8<-- "src/ezpz/examples/diffusion.py:p_sample"
 ```
 
 #### `generate_text`
@@ -260,8 +260,8 @@ pure Gaussian noise down to `t=0`, then decoding the resulting
 embeddings to token ids. Only rank 0 generates; FSDP parameters are
 gathered via `summon_full_params` when needed.
 
-```python title="src/ezpz/examples/diffusion.py:307:358"
---8<-- "src/ezpz/examples/diffusion.py:307:358"
+```python title="src/ezpz/examples/diffusion.py"
+--8<-- "src/ezpz/examples/diffusion.py:generate_text"
 ```
 
 </details>
@@ -273,15 +273,15 @@ creates an `ezpz.History` for metric tracking, and runs a fixed number
 of gradient steps. Each step embeds a token batch, adds noise at a
 random timestep, predicts the noise, and minimizes MSE loss.
 
-```python title="src/ezpz/examples/diffusion.py:392:420"
---8<-- "src/ezpz/examples/diffusion.py:392:420"
+```python title="src/ezpz/examples/diffusion.py"
+--8<-- "src/ezpz/examples/diffusion.py:train_setup"
 ```
 
 The inner loop fetches batches (cycling the iterator when exhausted),
 embeds tokens, adds noise, and computes the denoising loss:
 
-```python title="src/ezpz/examples/diffusion.py:458:485"
---8<-- "src/ezpz/examples/diffusion.py:458:485"
+```python title="src/ezpz/examples/diffusion.py"
+--8<-- "src/ezpz/examples/diffusion.py:train_step"
 ```
 
 </details>
@@ -291,12 +291,12 @@ embeds tokens, adds noise, and computes the denoising loss:
 The default corpus is a handful of hard-coded sentences.
 Alternatively, `--hf-dataset` pulls text from a Hugging Face dataset.
 
-```python title="src/ezpz/examples/diffusion.py:531:542"
---8<-- "src/ezpz/examples/diffusion.py:531:542"
+```python title="src/ezpz/examples/diffusion.py"
+--8<-- "src/ezpz/examples/diffusion.py:get_default_texts"
 ```
 
-```python title="src/ezpz/examples/diffusion.py:545:578"
---8<-- "src/ezpz/examples/diffusion.py:545:578"
+```python title="src/ezpz/examples/diffusion.py"
+--8<-- "src/ezpz/examples/diffusion.py:load_hf_texts"
 ```
 
 </details>
@@ -308,62 +308,21 @@ Entry point decorated with `@ezpz.timeitlogit`. Calls
 dataset, constructs the model and schedule, runs `train`, finalizes the
 `History`, generates sample text, and logs timing breakdowns to W&B.
 
-```python title="src/ezpz/examples/diffusion.py" linenums="667"
-@ezpz.timeitlogit(rank=ezpz.get_rank())
-def main(args: argparse.Namespace) -> None:
-    """Set up distributed training, fit the model, and log samples."""
-    t0 = time.perf_counter()
-    rank = ezpz.setup_torch(seed=args.seed)
-    t_setup = time.perf_counter()
-    base_dir = args.outdir if args.outdir else None
-    outdir = get_example_outdir(WBPROJ_NAME, base_dir=base_dir)
-    logger.info("Outputs will be saved to %s", outdir)
-    if ezpz.get_rank() == 0:
-        run = ezpz.distributed.setup_wandb(
-            project_name=WBPROJ_NAME,
-        )
-        assert run is not None and run is wandb.run
-        wandb.config.update({"outdir": str(outdir), "args": {**vars(args)}})
+```python title="src/ezpz/examples/diffusion.py"
+--8<-- "src/ezpz/examples/diffusion.py:main_setup"
 ```
 
 Corpus selection, vocabulary construction, data loader setup, and model
 instantiation:
 
-```python title="src/ezpz/examples/diffusion.py:702:738"
---8<-- "src/ezpz/examples/diffusion.py:702:738"
+```python title="src/ezpz/examples/diffusion.py"
+--8<-- "src/ezpz/examples/diffusion.py:main_data_model"
 ```
 
 Training, history finalization, sample generation, and timing summary:
 
-```python title="src/ezpz/examples/diffusion.py" linenums="725"
-    train_start = time.perf_counter()
-    history, wrapped_model = train(
-        model=model,
-        loader=loader,
-        schedule=schedule,
-        args=args,
-        steps=args.train_steps,
-        lr=args.lr,
-        outdir=outdir,
-    )
-    train_end = time.perf_counter()
-
-    if ezpz.get_rank() == 0:
-        dataset = history.finalize(
-            run_name=WBPROJ_NAME,
-            dataset_fname="train",
-            warmup=0.1,
-        )
-    samples = generate_text(
-        wrapped_model,
-        schedule,
-        inv_vocab,
-        seq_len=args.seq_len,
-        num_samples=args.samples,
-    )
-    if ezpz.get_rank() == 0:
-        for idx, text in enumerate(samples):
-            logger.info("sample %s: %s", idx, text)
+```python title="src/ezpz/examples/diffusion.py"
+--8<-- "src/ezpz/examples/diffusion.py:main_train"
 ```
 
 </details>
@@ -372,8 +331,8 @@ Training, history finalization, sample generation, and timing summary:
 
 Parses CLI args, runs `main`, and tears down the process group.
 
-```python title="src/ezpz/examples/diffusion.py:786:789"
---8<-- "src/ezpz/examples/diffusion.py:786:789"
+```python title="src/ezpz/examples/diffusion.py"
+--8<-- "src/ezpz/examples/diffusion.py:entrypoint"
 ```
 
 </details>

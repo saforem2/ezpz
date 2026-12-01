@@ -53,10 +53,16 @@ Guidance for AI coding assistants (and humans) working in this repo.
 - Update docs in the **same change** as the code they describe — don't
   leave doc updates for a follow-up. Each example page has a
   "Common modifications" section; new CLI flags / presets belong there.
-- Doc code is often pulled from source via `--8<-- "path:start:end"`
-  snippet includes. When you add lines to a `MODEL_PRESETS` dict (or any
-  snippet-referenced block), bump the snippet's `end` line so the
-  rendered code doesn't truncate.
+- Doc code is pulled from source via pymdownx snippet includes that
+  reference **named sections**, not line ranges: the source carries
+  `# --8<-- [start:name]` / `# --8<-- [end:name]` comment markers and the
+  page uses `--8<-- "src/ezpz/examples/fsdp.py:name"`. Editing inside a
+  marked block (e.g. adding a `MODEL_PRESETS` entry) needs no doc change;
+  moving, renaming, or deleting a block means moving its markers too.
+  Don't add `path:start:end` includes of `src/ezpz/examples` —
+  `tests/test_docs_snippets.py` rejects them and checks every section
+  exists. Example-page command lines are checked against each module's
+  parser by `tests/test_docs_example_flags.py`.
 
 ## Commits & PRs
 

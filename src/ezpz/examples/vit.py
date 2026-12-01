@@ -67,6 +67,7 @@ Help output (``python3 -m ezpz.examples.vit --help``):
       --fsdp                Use FSDP
 """
 
+# --8<-- [start:imports]
 import argparse
 from ezpz.cli.help_format import DefaultsFormatter
 import functools
@@ -96,7 +97,9 @@ logger = ezpz.get_logger(__name__)
 
 fp = Path(__file__)
 WBPROJ_NAME = f"ezpz.{fp.parent.stem}.{fp.stem}"
+# --8<-- [end:imports]
 
+# --8<-- [start:model_presets]
 # Unified size ladder shared across all ezpz example modules:
 #     s (~100M) -> m (~250M) -> l (~500M) -> xl (~1B) -> xxl (~5B) -> xxxl (~10B)
 # For ViT (224x224 RGB, 1000 classes) the analytic param counts are:
@@ -197,8 +200,10 @@ MNIST_DEFAULT_FLAGS = {
     "depth": ["--depth"],
     "max_iters": ["--max_iters", "--max-iters"],
 }
+# --8<-- [end:model_presets]
 
 
+# --8<-- [start:patch_embed]
 class PatchEmbed(torch.nn.Module):
     """Convert images into patch embeddings."""
 
@@ -226,8 +231,10 @@ class PatchEmbed(torch.nn.Module):
         x = self.proj(x)
         x = x.flatten(2).transpose(1, 2)
         return x
+# --8<-- [end:patch_embed]
 
 
+# --8<-- [start:vit_init]
 class SimpleVisionTransformer(torch.nn.Module):
     """Minimal Vision Transformer implementation without timm."""
 
@@ -277,7 +284,9 @@ class SimpleVisionTransformer(torch.nn.Module):
             else torch.nn.Identity()
         )
         self._init_weights()
+    # --8<-- [end:vit_init]
 
+    # --8<-- [start:vit_init_weights]
     def _init_weights(self) -> None:
         # Standard ViT init recipe (per the original An Image is Worth 16x16
         # Words paper and timm's vision_transformer.py):
@@ -305,7 +314,9 @@ class SimpleVisionTransformer(torch.nn.Module):
             elif isinstance(m, torch.nn.LayerNorm):
                 torch.nn.init.ones_(m.weight)
                 torch.nn.init.zeros_(m.bias)
+    # --8<-- [end:vit_init_weights]
 
+    # --8<-- [start:vit_forward]
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         x = self.patch_embed(x)
         if self.cls_token is not None:
@@ -324,6 +335,7 @@ class SimpleVisionTransformer(torch.nn.Module):
         else:
             x = x.mean(dim=1)
         return self.head(x)
+    # --8<-- [end:vit_forward]
 
 
 # `_arg_provided` is imported from `ezpz.examples._presets` — single
@@ -331,6 +343,7 @@ class SimpleVisionTransformer(torch.nn.Module):
 # original drift-prevention rationale.
 
 
+# --8<-- [start:apply_presets]
 def apply_model_preset(args: argparse.Namespace, argv: list[str]) -> None:
     if args.model is None:
         return
@@ -374,6 +387,7 @@ def apply_dataset_overrides(args: argparse.Namespace, argv: list[str]) -> None:
         if field_name in preset_fields:
             continue  # model preset already set it
         setattr(args, field_name, value)
+# --8<-- [end:apply_presets]
 
 
 def _compute_lr_warmup_iters(max_iters: int, lr_warmup_iters: float) -> int:
@@ -642,6 +656,7 @@ def parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
 #     return ezpz.get_torch_device_type()
 
 
+# --8<-- [start:train_fn_setup]
 @ezpz.timeitlogit(rank=ezpz.get_rank())
 def train_fn(
     block_fn: Any,
@@ -689,6 +704,7 @@ def train_fn(
         raise ValueError(
             f"Unknown dataset: {dataset}. Expected 'fake' or 'mnist'."
         )
+    # --8<-- [end:train_fn_setup]
 
     # data = get
 
@@ -702,6 +718,7 @@ def train_fn(
     #     drop_last=True,
     # )
 
+    # --8<-- [start:train_fn_model]
     in_chans = 1 if dataset == "mnist" else 3
     model = SimpleVisionTransformer(
         img_size=args.img_size,
@@ -733,6 +750,7 @@ def train_fn(
     model_size_in_billions = num_params / 1e9
     logger.info(f"\n{mstr}")
     logger.info(f"Model size: nparams={model_size_in_billions:.2f} B")
+    # --8<-- [end:train_fn_model]
 
     # model = ezpz.distributed.wrap_model(
     #     model=model,
@@ -740,10 +758,13 @@ def train_fn(
     #     dtype=args.dtype,
     #     # device_id=int(ezpz.get_local_rank())
     # )
+    # --8<-- [start:train_fn_flops]
     _model_flops = try_estimate(
         model, (args.batch_size, in_chans, args.img_size, args.img_size),
     )
+    # --8<-- [end:train_fn_flops]
 
+    # --8<-- [start:train_fn_wrap]
     if world_size > 1:
         reshard = ezpz.distributed.resolve_fsdp_strategy(
             args.fsdp_sharding_strategy
@@ -785,6 +806,7 @@ def train_fn(
     if args.compile:
         logger.info("Compiling model with torch.compile(mode=%s)", args.compile_mode)
         model = torch.compile(model, mode=args.compile_mode)
+    # --8<-- [end:train_fn_wrap]
 
     torch_dtype = ezpz.distributed.TORCH_DTYPES_MAP[args.dtype]
     criterion = torch.nn.CrossEntropyLoss()
@@ -851,6 +873,7 @@ def train_fn(
     logger.info(
         f"Training with {world_size} x {device_type} (s), using {torch_dtype=}"
     )
+    # --8<-- [start:train_fn_warmup]
     warmup_iters = (
         int(args.warmup)
         if args.warmup >= 1.0
@@ -863,7 +886,9 @@ def train_fn(
             )
         )
     )
+    # --8<-- [end:train_fn_warmup]
     # data["train"].to(ezpz.distributed.get_torch_device_type())
+    # --8<-- [start:train_fn_loop]
     last_step = -1
     for step, batch in enumerate(dataset_dict["train"]["loader"]):
         last_step = step
@@ -900,6 +925,8 @@ def train_fn(
         # No-op when not profiling (profiler is None).
         if profiler is not None:
             profiler.step()
+        # --8<-- [end:train_fn_loop]
+        # --8<-- [start:train_fn_metrics]
         if step >= warmup_iters:
             loss_value = float(loss.detach().item())
             acc_value = float(acc.detach().item())
@@ -930,7 +957,9 @@ def train_fn(
             train_metrics |= ezpz.get_memory_metrics(device, prefix="train/")
             train_msg = history.update(train_metrics).replace("train/", "")
             logger.info("[train] %s", train_msg)
+        # --8<-- [end:train_fn_metrics]
 
+    # --8<-- [start:train_fn_eval]
     if "test" in dataset_dict:
         model.eval()  # type:ignore
         eval_loss = 0.0
@@ -996,6 +1025,7 @@ def train_fn(
             )
             logger.info("\n".join(f"[eval] {line}" for line in summary_table))
         model.train()  # type:ignore
+    # --8<-- [end:train_fn_eval]
 
     return history, outdir
 
@@ -1010,6 +1040,7 @@ def main(args: argparse.Namespace):
         jstr = json.dumps(vars(args), indent=2, sort_keys=True, default=str)
         logger.info(f"config:\n{jstr}")
 
+    # --8<-- [start:main_attn]
     def attn_fn(
         q: torch.Tensor, k: torch.Tensor, v: torch.Tensor
     ) -> torch.Tensor:
@@ -1060,6 +1091,8 @@ def main(args: argparse.Namespace):
         )
     else:
         raise ValueError(f"Unknown attention type: {args.attn_type}")
+    # --8<-- [end:main_attn]
+    # --8<-- [start:main_timings]
     logger.info(f"Using AttentionBlock Attention with {args.compile=}")
     train_start = time.perf_counter()
     # nullcontext (prof=None) unless --profile / --pyinstrument-profiler set.
@@ -1081,6 +1114,7 @@ def main(args: argparse.Namespace):
             for k, v in timings.items()
         }
     )
+    # --8<-- [end:main_timings]
     if ezpz.distributed.get_rank() == 0:
         if history.history and any(len(v) for v in history.history.values()):
             dataset = history.finalize(
@@ -1093,7 +1127,9 @@ def main(args: argparse.Namespace):
             logger.warning("No metrics recorded; skipping dataset save")
 
 
+# --8<-- [start:entry_point]
 if __name__ == "__main__":
     args = parse_args()
     main(args)
     ezpz.distributed.cleanup()
+# --8<-- [end:entry_point]

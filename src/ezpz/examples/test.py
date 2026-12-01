@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# --8<-- [start:imports]
 """
 examples/test.py
 """
@@ -35,7 +36,9 @@ warnings.filterwarnings("ignore")
 ModelOptimizerPair = tuple[torch.nn.Module, torch.optim.Optimizer]
 
 logger = ezpz.get_logger(__name__)
+# --8<-- [end:imports]
 
+# --8<-- [start:model_presets]
 # Size ladder shared across all five example modules
 # (test, fsdp, vit, diffusion, fsdp-tp, hf, minimal):
 #
@@ -130,8 +133,10 @@ MODEL_PRESET_FLAGS = {
     "print_freq": ["--print-freq", "--print_freq"],
     "layer_sizes": ["--layer-sizes"],
 }
+# --8<-- [end:model_presets]
 
 
+# --8<-- [start:train_config]
 @dataclass
 class TrainConfig:
     """Runtime configuration for the `ezpz.examples.test` distributed smoke test."""
@@ -198,7 +203,9 @@ class TrainConfig:
         # default `with self.ctx as c` path yields c=None (no profiling).
         self.ctx = profiling_context_from_args(self, outdir=self.outdir)
         logger.info(f"Outputs will be saved to {self.outdir}")
+        # --8<-- [end:train_config]
 
+    # --8<-- [start:get_torch_dtype]
     def get_torch_dtype(self) -> torch.dtype:
         """Return the torch dtype requested by this configuration."""
         if self.dtype is None:
@@ -223,8 +230,10 @@ class TrainConfig:
             return torch.float32
         logger.warning(f"Unknown dtype: {self.dtype=}, using float32")
         return torch.float32
+        # --8<-- [end:get_torch_dtype]
 
 
+# --8<-- [start:trainer_init]
 @dataclass
 class Trainer:
     """Co-ordinate training loops, logging, and profiling for the test model."""
@@ -290,7 +299,9 @@ class Trainer:
             ezpz.distributed.barrier()
         self._train_loader, self._train_iterator = self._build_dataloader()
         self._feature_dim = self.config.input_size
+        # --8<-- [end:trainer_init]
 
+    # --8<-- [start:build_dataloader]
     @ezpz.timeitlogit(rank=ezpz.get_rank())
     def _build_dataloader(
         self,
@@ -322,7 +333,9 @@ class Trainer:
             train_loader = bundle["train"]["loader"]
             return train_loader, iter(train_loader)
         raise ValueError(f"Unknown dataset: {dataset_name!r}")
+        # --8<-- [end:build_dataloader]
 
+    # --8<-- [start:forward_step]
     @ezpz.timeitlogit(rank=ezpz.get_rank())
     def _next_batch(self) -> tuple[torch.Tensor, torch.Tensor]:
         """Return the next batch from the training dataloader."""
@@ -365,7 +378,9 @@ class Trainer:
         # Device memory: empty dict on CPU/MPS, 4 keys on CUDA/XPU.
         metrics |= ezpz.get_memory_metrics(self.device_id)
         return metrics, loss
+        # --8<-- [end:forward_step]
 
+    # --8<-- [start:backward_step]
     @ezpz.timeitlogit(rank=ezpz.get_rank())
     def _backward_step(self, loss: torch.Tensor) -> float:
         """Perform the backwards/optimiser step and return elapsed seconds."""
@@ -378,7 +393,9 @@ class Trainer:
             self.optimizer.step()
         ezpz.distributed.synchronize()
         return time.perf_counter() - t0
+        # --8<-- [end:backward_step]
 
+    # --8<-- [start:train_step]
     @ezpz.timeitlogit(rank=ezpz.get_rank())
     def train_step(self) -> dict:
         """Run one optimiser step, emitting periodic logs/metrics."""
@@ -402,7 +419,9 @@ class Trainer:
             if self.train_iter % self.config.print_freq == 0:
                 logger.info(f"{summary}")
         return metrics
+        # --8<-- [end:train_step]
 
+    # --8<-- [start:finalize]
     @ezpz.timeitlogit(rank=ezpz.get_rank())
     def finalize(
         self, outdir: Optional[str | Path | os.PathLike] = None
@@ -424,7 +443,9 @@ class Trainer:
             env_info=env_info,
         )
         return dataset  # logged by finalize()
+        # --8<-- [end:finalize]
 
+    # --8<-- [start:trainer_train]
     @ezpz.timeitlogit(rank=ezpz.get_rank())
     def train(self, profiler: Optional[torch.profiler.profile] = None) -> None:
         """Loop over all training iterations and return the final dataset."""
@@ -434,6 +455,7 @@ class Trainer:
             _ = self.train_step()
             if profiler is not None:
                 profiler.step()
+        # --8<-- [end:trainer_train]
 
     def _gather_environment_snapshot(self) -> dict[str, dict[str, str]]:
         """Collect key runtime environment details for reporting."""
@@ -500,6 +522,7 @@ class Trainer:
         return snapshot
 
 
+# --8<-- [start:train]
 @ezpz.timeitlogit(rank=ezpz.get_rank())
 def train(
     config: TrainConfig, profiler: Optional[torch.profiler.profile] = None
@@ -588,6 +611,7 @@ def train(
     if ezpz.get_world_size() > 1:
         ezpz.barrier()
     return trainer
+    # --8<-- [end:train]
 
 
 # `_arg_provided` is imported from `ezpz.examples._presets` — single
@@ -667,12 +691,15 @@ def get_config_from_args(args: argparse.Namespace) -> TrainConfig:
     return config
 
 
+# --8<-- [start:calc_loss]
 @ezpz.timeitlogit(rank=ezpz.get_rank())
 def calc_loss(logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
     """Return the cross entropy loss for the classification dataset."""
     return torch.nn.functional.cross_entropy(logits.float(), targets)
+    # --8<-- [end:calc_loss]
 
 
+# --8<-- [start:build_model_and_optimizer]
 @ezpz.timeitlogit(rank=ezpz.get_rank())
 def build_model_and_optimizer(
     model: torch.nn.Module,
@@ -758,8 +785,10 @@ def build_model_and_optimizer(
     #     )
     #     logger.info(f"{cmd_args=}")
     return model, optimizer
+    # --8<-- [end:build_model_and_optimizer]
 
 
+# --8<-- [start:main]
 @ezpz.timeitlogit(rank=ezpz.get_rank())
 def main() -> Trainer:
     """Entry point used by ``python -m ezpz.examples.test``."""
@@ -790,11 +819,14 @@ def main() -> Trainer:
 
     logger.info(f"Took: {time.perf_counter() - START_TIME:.2f} seconds")
     return trainer
+    # --8<-- [end:main]
 
 
+# --8<-- [start:main_guard]
 if __name__ == "__main__":
     import sys
 
     trainer = main()
     ezpz.cleanup()
     sys.exit(0)
+# --8<-- [end:main_guard]
