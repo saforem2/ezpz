@@ -93,21 +93,6 @@ shared, so every node sees the same copy. The extracted directory is not
 cleaned up, and ezpz does not upload the tarball: stage it on target-side
 shared storage.
 
-!!! warning "The archived environment must be relocatable"
-
-    Nothing is rewritten after extraction. A stock venv, including one
-    archived by [`ezpz tar-env`](../cli/tar-env.md), hardcodes its original
-    path in `bin/activate`, so activation resolves to the old prefix and the
-    job stops with `--env activation selected another prefix` before the
-    payload runs. Console-script shebangs (`ezpz`, `torchrun`, ...) also
-    point at the original path. Archive a prefix that does not depend on
-    where it lives, for example a standalone Python install with no
-    `bin/activate`. A conda-pack archive needs `conda-unpack`, which the job
-    does not run, so put that step in `--env-setup-script` or unpack it
-    yourself. To ship a stock `tar-env` venv to compute nodes, use
-    [`ezpz yeet`](../cli/yeet.md), which patches activate scripts and
-    shebangs after extracting.
-
 Both options are generated-command features; `ezpz submit job.pbs` rejects
 them along with `--env` and `--env-setup-script`.
 
