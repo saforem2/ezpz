@@ -95,3 +95,36 @@ def test_get_hf_datasets_skips_unrequested_splits(tmp_path):
     train_ds, eval_ds, _ = _call(args, tmp_path)
     assert train_ds is None
     assert eval_ds is None
+
+
+def test_get_hf_datasets_honours_custom_split_names(tmp_path):
+    # Loading/tokenizing used train_split_name, but the train branch
+    # indexed the literal "train" -> ValueError for any other name.
+    train, valid = _write_corpus(tmp_path)
+    args = HfDataTrainingArguments(
+        train_file=str(train),
+        validation_file=str(valid),
+        train_split_name="training",
+        validation_split_name="dev",
+        block_size=8,
+    )
+    train_ds, eval_ds, _ = _call(args, tmp_path, do_train=True, do_eval=True)
+    assert len(train_ds) == 25
+    # 20 lines x 4 words = 80 tokens -> 10 blocks of 8.
+    assert len(eval_ds) == 10
+
+
+def test_get_hf_datasets_clamps_max_samples_to_available_rows(tmp_path):
+    # Grouping shrinks row counts, so a max_*_samples above the grouped
+    # size must clamp rather than select out of range.
+    train, valid = _write_corpus(tmp_path)
+    args = HfDataTrainingArguments(
+        train_file=str(train),
+        validation_file=str(valid),
+        block_size=8,
+        max_train_samples=1000,
+        max_eval_samples=1000,
+    )
+    train_ds, eval_ds, _ = _call(args, tmp_path, do_train=True, do_eval=True)
+    assert len(train_ds) == 25
+    assert len(eval_ds) == 10

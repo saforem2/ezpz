@@ -653,9 +653,9 @@ def get_hf_datasets(
 
     train_dataset = None
     if do_train:
-        if "train" not in tokenized_datasets:
+        if train_split_name not in tokenized_datasets:
             raise ValueError("--do_train requires a train dataset")
-        train_dataset = lm_datasets["train"]  # type:ignore
+        train_dataset = lm_datasets[train_split_name]  # type:ignore
         assert isinstance(
             train_dataset, (datasets.Dataset, datasets.IterableDataset)
         )
@@ -707,16 +707,14 @@ def get_hf_datasets(
             raise ValueError("--do_eval requires a validation dataset")
         eval_dataset = lm_datasets[validation_split_name]  # type: ignore
         if data_args.max_eval_samples is not None:
-            # max_eval_samples = min(
-            #     # len(eval_dataset),
-            #     # eval_dataset.info.splits["train"].num_examples,  # type:ignore
-            #     data_args.max_eval_samples,
-            # )
             if isinstance(eval_dataset, datasets.IterableDataset):
                 eval_dataset = eval_dataset.take(data_args.max_eval_samples)
             else:
+                max_eval_samples = min(
+                    eval_dataset.num_rows, data_args.max_eval_samples
+                )
                 eval_dataset = eval_dataset.select(
-                    range(data_args.max_eval_samples)
+                    range(max_eval_samples)
                 )  # type:ignore
 
     return train_dataset, eval_dataset, tokenizer
