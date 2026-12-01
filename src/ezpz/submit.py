@@ -388,6 +388,14 @@ def submit(
 
     # ── Mode 2: submit existing script ───────────────────────────────────
     if script is not None:
+        if launch_args:
+            print(
+                "launch_args apply only to generated commands; an existing "
+                "script is submitted as-is. Put the flags on the "
+                "`ezpz launch` line inside the script.",
+                file=sys.stderr,
+            )
+            return None
         script_path = Path(script)
         if not script_path.is_file():
             print(f"Script not found: {script_path}", file=sys.stderr)
