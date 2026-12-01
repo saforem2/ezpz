@@ -22,7 +22,9 @@ permissions:
 # would have shipped no release at all.
 #
 # cancel-in-progress is false on purpose: cancelling would abandon a release
-# midway between tag and push. Queue them instead.
+# midway between tag and push. Queue them instead. Note GitHub keeps only ONE
+# pending run per group: a third merge cancels the second's pending run. The
+# release model below makes that harmless (see "Plan, bump, commit, push").
 concurrency:
   group: release-on-merge
   cancel-in-progress: false
@@ -34,24 +36,11 @@ jobs:
     env:
       ACT: ${{ github.actor == 'nektos/act' }}
     steps:
-      # Build the release on the LATEST main, not on the event's SHA. The
-      # concurrency group queues release runs, so by the time this one
-      # starts, main may already hold another PR's merge and the previous
-      # run's release commit. Committing on top of a stale checkout gets
-      # `! [rejected] HEAD -> main (fetch first)`.
       - name: Checkout
         uses: actions/checkout@v4
         with:
           ref: main
           fetch-depth: 0
-
-      - name: Sync to latest main
-        shell: bash
-        run: |
-          set -euo pipefail
-          git fetch --tags origin main
-          git checkout -B main origin/main
-          echo "Building release on origin/main @ $(git rev-parse --short HEAD)"
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -61,108 +50,162 @@ jobs:
       - name: Install uv
         uses: astral-sh/setup-uv@v6
 
-      - name: Determine bump level
-        id: bump_level
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          set -euo pipefail
-
-          # AGENTS.md: every PR carries exactly one release label and there
-          # is NO default-to-patch. A missing or ambiguous label fails this
-          # run before anything is committed, tagged or pushed.
-          #
-          # Labels are read live from the API, not from the event payload,
-          # so the recovery path works: add the label to the merged PR,
-          # then re-run this job. (A re-run replays the original payload,
-          # which would still show no label.)
-          if labels_raw="$(gh pr view "${PR_NUMBER}" --repo "${GITHUB_REPOSITORY}" \
-              --json labels --jq '.labels[].name' 2>/dev/null)"; then
-            source="api"
-          else
-            echo "::warning::Could not read PR labels from the API; falling back to the event payload."
-            labels_raw="$(python - <<'PY'
-          import json, os
-
-          path = os.environ.get("GITHUB_EVENT_PATH", "")
-          event = {}
-          if path:
-              with open(path, "r", encoding="utf-8") as fh:
-                  event = json.load(fh)
-          pr = event.get("pull_request", {}) or {}
-          for label in pr.get("labels", []) or []:
-              name = (label.get("name", "") or "").strip()
-              if name:
-                  print(name)
-          PY
-          )"
-            source="event payload"
-          fi
-
-          # Lower-case, comma-joined (safe for bash substring checks).
-          labels="$(printf '%s\n' "${labels_raw}" | tr '[:upper:]' '[:lower:]' | sed '/^$/d' | paste -sd, -)"
-          echo "PR #${PR_NUMBER} labels (${source}): ${labels:-<none>}"
-
-          has() { [[ ",${labels}," == *",$1,"* ]]; }
-
-          # Skip labels (support multiple aliases)
-          if has release:skip || has skip-release || has no-release || has skip-version-bump; then
-            echo "Release/version bump skipped due to label."
-            echo "skip_release=true" >> "$GITHUB_OUTPUT"
-            echo "bump=none" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          levels=()
-          if has release:major || has semver:major; then levels+=(major); fi
-          if has release:minor || has semver:minor; then levels+=(minor); fi
-          if has release:patch || has semver:patch; then levels+=(patch); fi
-
-          if [[ ${#levels[@]} -eq 0 ]]; then
-            echo "::error::PR #${PR_NUMBER} has no release label. Add one of release:patch, release:minor, release:major or release:skip to the PR, then re-run this job. There is no default bump (see AGENTS.md)."
-            exit 1
-          fi
-          if [[ ${#levels[@]} -gt 1 ]]; then
-            echo "::error::PR #${PR_NUMBER} has conflicting release labels (${levels[*]}). Keep exactly one, then re-run this job."
-            exit 1
-          fi
-
-          bump="${levels[0]}"
-          echo "Using bump level: ${bump}"
-          echo "skip_release=false" >> "$GITHUB_OUTPUT"
-          echo "bump=${bump}" >> "$GITHUB_OUTPUT"
-
       - name: Install hatch
         run: uv tool install --upgrade hatch
 
-      - name: Bump version
-        id: bump
-        if: steps.bump_level.outputs.skip_release != 'true'
-        run: |
-          set -euo pipefail
-          old_version="$(hatch version)"
-          bump="${{ steps.bump_level.outputs.bump }}"
-          echo "Bumping version (${bump}) from ${old_version}"
-          hatch version "${bump}"
-          new_version="$(hatch version)"
-          echo "NEW_VERSION=${new_version}" >> "$GITHUB_ENV"
-          echo "new_version=${new_version}" >> "$GITHUB_OUTPUT"
-
-      - name: Generate changelog entry
-        id: changelog
-        if: steps.bump_level.outputs.skip_release != 'true'
+      # Release model: a run releases EVERYTHING merged since the last v* tag,
+      # with the HIGHEST bump among those PRs' labels -- not just the PR that
+      # triggered it. So:
+      #
+      #   * patch PR then major PR merged before the first run starts: the
+      #     first run sees both and cuts a MAJOR release. The second run finds
+      #     its merge commit already inside that tag and only checks that the
+      #     GitHub release exists.
+      #   * a pending run cancelled by the concurrency group loses nothing:
+      #     the next run picks up its PR.
+      #   * a rerun after a partial failure (main + tag pushed, GitHub release
+      #     not published) finds the merge commit inside the tag and resumes:
+      #     it publishes the missing release instead of bumping again.
+      #
+      # AGENTS.md: every PR carries exactly one release label and there is NO
+      # default-to-patch. Any PR in the range with a missing or conflicting
+      # label fails the run before anything is committed or pushed. Labels are
+      # read live from the API, so "add the label, re-run the job" recovers (a
+      # re-run replays the original event payload).
+      #
+      # main + tag are pushed with `git push --atomic`, so main never holds a
+      # release commit without its tag. If the push is rejected because main
+      # moved, the whole plan is redone from the new origin/main (bounded, 3
+      # attempts): bump level and changelog always match the commits the tag
+      # actually contains.
+      - name: Plan, bump, commit, push
+        id: release
+        shell: bash
         env:
-          NEW_VERSION: ${{ steps.bump.outputs.new_version }}
+          GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
         run: |
           set -euo pipefail
-          PREV_TAG=$(git describe --tags --abbrev=0 --match "v*" 2>/dev/null || true)
-          export PREV_TAG
-          python - <<'PY'
-          import datetime
+          git config user.name "Sam Foreman"
+          git config user.email "saforem2@gmail.com"
+          body_file="${RUNNER_TEMP:-/tmp}/release-body.md"
+
+          # Print the bump level (skip/patch/minor/major) for one PR, or fail.
+          bump_for_pr() {
+            local n="$1" labels levels=()
+            if ! labels="$(gh pr view "${n}" --repo "${REPO}" --json labels \
+                --jq '.labels[].name' | tr '[:upper:]' '[:lower:]')"; then
+              echo "::error::Could not read labels for PR #${n}." >&2
+              return 1
+            fi
+            echo "PR #${n} labels: $(echo "${labels}" | paste -sd, -)" >&2
+            has() { grep -qxF "$1" <<<"${labels}"; }
+            if has release:skip || has skip-release || has no-release || has skip-version-bump; then
+              echo skip
+              return 0
+            fi
+            if has release:major || has semver:major; then levels+=(major); fi
+            if has release:minor || has semver:minor; then levels+=(minor); fi
+            if has release:patch || has semver:patch; then levels+=(patch); fi
+            if [[ ${#levels[@]} -eq 0 ]]; then
+              echo "::error::PR #${n} has no release label. Add one of release:patch, release:minor, release:major or release:skip, then re-run this job. There is no default bump (see AGENTS.md)." >&2
+              return 1
+            fi
+            if [[ ${#levels[@]} -gt 1 ]]; then
+              echo "::error::PR #${n} has conflicting release labels (${levels[*]}). Keep exactly one, then re-run this job." >&2
+              return 1
+            fi
+            echo "${levels[0]}"
+          }
+
+          rank() { case "$1" in patch) echo 1 ;; minor) echo 2 ;; major) echo 3 ;; *) echo 0 ;; esac; }
+
+          for attempt in 1 2 3; do
+            git fetch --tags --force origin main
+            git checkout -q -B main origin/main
+            echo "Attempt ${attempt}: origin/main @ $(git rev-parse --short HEAD), PR #${PR_NUMBER} merged as ${MERGE_SHA:0:7}"
+
+            if ! git merge-base --is-ancestor "${MERGE_SHA}" HEAD; then
+              echo "::error::Merge commit ${MERGE_SHA} is not on origin/main."
+              exit 1
+            fi
+
+            # Already released (by an earlier run, or by this run before a
+            # partial failure)? Resume: make sure the GitHub release exists.
+            released="$(git tag --contains "${MERGE_SHA}" --list 'v*' --sort=v:refname | head -n1)"
+            if [[ -n "${released}" ]]; then
+              echo "PR #${PR_NUMBER} is already released in ${released}; resuming."
+              python - "${released}" "${body_file}" <<'PY'
           import sys
+          from pathlib import Path
+
+          tag, out = sys.argv[1], sys.argv[2]
+          lines = Path("CHANGELOG.md").read_text().splitlines()
+          body, inside = [], False
+          for line in lines:
+              if line.startswith("#### ["):
+                  if inside:
+                      break
+                  inside = line.startswith(f"#### [{tag}]")
+              if inside:
+                  body.append(line)
+          Path(out).write_text("\n".join(body).strip() + "\n" if body else f"Release {tag}\n")
+          PY
+              if gh release view "${released}" --repo "${REPO}" >/dev/null 2>&1; then
+                echo "GitHub release ${released} already exists; nothing to do."
+                publish=false
+              else
+                echo "::warning::GitHub release ${released} is missing; publishing it."
+                publish=true
+              fi
+              {
+                echo "mode=resume"
+                echo "tag=${released}"
+                echo "publish=${publish}"
+                echo "body_path=${body_file}"
+              } >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+
+            prev_tag="$(git describe --tags --abbrev=0 --match 'v*' HEAD 2>/dev/null || true)"
+            if [[ -n "${prev_tag}" ]]; then
+              # First-parent subjects since the last tag: merge commits
+              # ("Merge pull request #N ...") and squash merges ("... (#N)").
+              prs="$( { git log --first-parent --pretty=%s "${prev_tag}..HEAD" \
+                | sed -nE -e 's/^Merge pull request #([0-9]+) .*/\1/p' -e 's/.*\(#([0-9]+)\)$/\1/p'
+                echo "${PR_NUMBER}"; } | sort -un)"
+            else
+              prs="${PR_NUMBER}"
+            fi
+            echo "Unreleased PRs since ${prev_tag:-<no tag>}: $(echo "${prs}" | paste -sd' ' -)"
+
+            bump=skip
+            for n in ${prs}; do
+              level="$(bump_for_pr "${n}")"
+              if (( $(rank "${level}") > $(rank "${bump}") )); then bump="${level}"; fi
+            done
+
+            if [[ "${bump}" == "skip" ]]; then
+              echo "Every unreleased PR is labelled release:skip; no release."
+              echo "mode=skip" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+
+            old_version="$(hatch version)"
+            hatch version "${bump}"
+            new_version="$(hatch version)"
+            tag="v${new_version}"
+            echo "Bumping ${bump}: ${old_version} -> ${new_version}"
+
+            if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1; then
+              echo "::error::Tag ${tag} already exists on origin but does not contain ${MERGE_SHA:0:7}; refusing to release it twice."
+              exit 1
+            fi
+
+            NEW_VERSION="${new_version}" PREV_TAG="${prev_tag}" BODY_FILE="${body_file}" python - <<'PY'
+          import datetime
           import os
           import subprocess
           from pathlib import Path
@@ -189,7 +232,7 @@ jobs:
           if not commits:
               commits.append("- No notable changes recorded.")
 
-          released_on = datetime.datetime.utcnow().strftime("%-d %B %Y")
+          released_on = datetime.datetime.now(datetime.timezone.utc).strftime("%-d %B %Y")
 
           tag = f"v{new_version}"
           entry = (
@@ -211,76 +254,47 @@ jobs:
 
           new_content = content[:insert_at] + ["", entry.rstrip(), ""] + content[insert_at:]
           changelog.write_text("\n".join(new_content).rstrip() + "\n")
-
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
-              fh.write("body<<EOF\n")
-              fh.write(entry)
-              fh.write("\nEOF\n")
+          Path(os.environ["BODY_FILE"]).write_text(entry)
           PY
 
-      - name: Commit, push and tag
-        if: steps.bump_level.outputs.skip_release != 'true'
-        env:
-          NEW_VERSION: ${{ steps.bump.outputs.new_version }}
-        run: |
-          set -euo pipefail
-          tag="v${NEW_VERSION}"
-          git config user.name "Sam Foreman"
-          git config user.email "saforem2@gmail.com"
+            git add src/ezpz/__about__.py CHANGELOG.md
+            git commit -q -m "chore: release ${tag}"
+            git tag -f "${tag}"
 
-          if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1; then
-            echo "::error::Tag ${tag} already exists on origin; refusing to release it twice."
-            exit 1
-          fi
-
-          git add src/ezpz/__about__.py CHANGELOG.md
-          git commit -m "chore: release ${tag}"
-
-          if [ "${ACT}" = "true" ]; then
-            echo "ACT run detected; skipping pushes."
-            git tag "${tag}"
-            exit 0
-          fi
-
-          # main can still move between "Sync to latest main" and here (a
-          # merge or direct push outside this concurrency group). On
-          # rejection, replay the release commit on top of the new main and
-          # try again. The tag is created only after main accepts the
-          # commit, so it always points at the commit that actually landed.
-          pushed=false
-          for attempt in 1 2 3; do
-            if git push origin HEAD:main; then
-              pushed=true
-              break
+            if [[ "${ACT}" == "true" ]]; then
+              echo "ACT run detected; skipping pushes."
+              {
+                echo "mode=release"
+                echo "tag=${tag}"
+                echo "publish=false"
+                echo "body_path=${body_file}"
+              } >> "$GITHUB_OUTPUT"
+              exit 0
             fi
-            echo "::warning::Push to main rejected (attempt ${attempt}/3); rebasing onto origin/main."
-            before="$(git rev-parse HEAD~1)"
-            if ! git pull --rebase origin main; then
-              git rebase --abort || true
-              echo "::error::Rebasing the release commit onto origin/main conflicted; release ${tag} was not pushed."
-              exit 1
+
+            # Atomic: main and the tag land together or not at all.
+            if git push --atomic origin HEAD:main "refs/tags/${tag}"; then
+              {
+                echo "mode=release"
+                echo "tag=${tag}"
+                echo "publish=true"
+                echo "body_path=${body_file}"
+              } >> "$GITHUB_OUTPUT"
+              exit 0
             fi
-            # Commits that landed underneath are now inside ${tag} but are
-            # not listed in its changelog entry. Surface them.
-            missed="$(git log --pretty='%h %s' "${before}..HEAD~1" || true)"
-            if [ -n "${missed}" ]; then
-              echo "::warning::Commits included in ${tag} but missing from its CHANGELOG entry:"
-              echo "${missed}"
-            fi
+
+            echo "::warning::Push rejected (attempt ${attempt}/3); main moved. Re-planning from the new origin/main."
+            git tag -d "${tag}" >/dev/null
           done
-          if [ "${pushed}" != "true" ]; then
-            echo "::error::Push to main still rejected after 3 attempts; release ${tag} was not pushed."
-            exit 1
-          fi
 
-          git tag "${tag}"
-          git push origin "refs/tags/${tag}"
+          echo "::error::Push to main still rejected after 3 attempts; nothing was released."
+          exit 1
 
       - name: Publish GitHub release
-        if: env.ACT != 'true' && steps.bump_level.outputs.skip_release != 'true'
+        if: env.ACT != 'true' && steps.release.outputs.publish == 'true'
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: v${{ steps.bump.outputs.new_version }}
-          name: v${{ steps.bump.outputs.new_version }}
-          body: ${{ steps.changelog.outputs.body }}
+          tag_name: ${{ steps.release.outputs.tag }}
+          name: ${{ steps.release.outputs.tag }}
+          body_path: ${{ steps.release.outputs.body_path }}
           token: ${{ secrets.GITHUB_TOKEN }}
