@@ -2369,8 +2369,15 @@ def _expand_slurm_nodelist(nodelist_str: str) -> list[str]:
                 continue
             if "-" in part:
                 lo, hi = part.split("-", 1)
-                width = max(len(lo), len(hi))
-                lo_i, hi_i = int(lo), int(hi)
+                # Pad to the *lower* endpoint's width, as SLURM does:
+                # node[9-11] -> node9..node11, node[09-11] -> node09..node11.
+                width = len(lo.strip())
+                try:
+                    lo_i, hi_i = int(lo), int(hi)
+                except ValueError:
+                    # Malformed range: skip it (the old doctor copy did)
+                    # rather than crash `ezpz doctor`.
+                    continue
                 if hi_i < lo_i:
                     # Reversed range is not meaningful; skip rather than
                     # silently producing nothing (the old doctor copy did
