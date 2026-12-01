@@ -14,6 +14,8 @@ import json
 import os
 import re
 import subprocess
+import sys
+from pathlib import Path
 
 import pytest
 
@@ -60,17 +62,18 @@ def _submit(command: str) -> None:
 def test_arguments_are_graphql_and_newline_safe(captured):
     _submit(SCRIPT)
     args = captured["payload"]["arguments"]
-    assert args[0] == "-lc"
+    # Non-login outer shell: the inner `bash --login` sources login files.
+    assert args[0] == "-c"
     wire = args[1]
     assert "\n" not in wire
     assert not set(wire) & set("\"'`\\"), wire
-    assert re.fullmatch(r"[A-Za-z0-9+/=$?|&;>._ -]+", wire), wire
+    assert re.fullmatch(r"[A-Za-z0-9+/=$()|&;<>._ -]+", wire), wire
 
 
 def test_wire_command_runs_the_original_script(captured, tmp_path):
     _submit(SCRIPT)
     wire = captured["payload"]["arguments"][1]
-    env = {**os.environ, "HOME": str(tmp_path), "PBS_JOBID": "42.pbs"}
+    env = {**os.environ, "PBS_JOBID": "42.pbs"}
     proc = subprocess.run(
         ["bash", "-c", wire], env=env, capture_output=True, text=True,
         timeout=30,
@@ -81,5 +84,24 @@ def test_wire_command_runs_the_original_script(captured, tmp_path):
         "single",
         "subst=a b backslash=\\ dollar=$HOME",
     ]
-    # The decoded copy is removed afterwards.
-    assert list(tmp_path.glob(".ezpz-iri-*")) == []
+
+
+def test_decoded_script_is_private_and_unlinked_while_running(captured, tmp_path):
+    """No readable copy of the script exists while (or after) it runs."""
+    probe = (
+        "#!/bin/bash\n"
+        "ls /tmp/ezpz-iri.* 2>/dev/null | wc -l | tr -d ' '\n"
+        f"{sys.executable} -c 'import os; print(oct(os.fstat(3).st_mode & 0o777)[2:])'\n"
+    )
+    before = set(Path("/tmp").glob("ezpz-iri.*"))
+    _submit(probe)
+    wire = captured["payload"]["arguments"][1]
+    proc = subprocess.run(
+        ["bash", "-c", wire], capture_output=True, text=True, timeout=30,
+        env={**os.environ, "PBS_JOBID": "123[].pbs"},
+    )
+    assert proc.returncode == 0, proc.stderr
+    lines = proc.stdout.split()
+    assert lines[0] == str(len(before))  # our copy is already unlinked
+    assert lines[1] == "600", lines
+    assert set(Path("/tmp").glob("ezpz-iri.*")) == before
