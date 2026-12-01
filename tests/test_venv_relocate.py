@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 
 from ezpz import venv_relocate
+from ezpz.remote_env import build_env_setup
 from ezpz.utils.yeet_env import _patch_venv_paths_local
 
 
@@ -137,6 +138,15 @@ def test_yeet_consumer_relocates_copied_venv(moved_venv):
     _patch_venv_paths_local(moved, original)
     assert _activated(moved) == str(moved)
     assert Path(_tool_prefix(moved, "tramp-tool")) == moved
+
+
+def test_tarball_script_embeds_the_helper_verbatim():
+    """`--env <tarball>` must run exactly this module's source."""
+    script = build_env_setup("/x/env.tar.gz")
+    source = Path(venv_relocate.__file__).read_text()
+    assert shlex.quote(source) in script
+    # Non-tarball --env paths never run the relocation.
+    assert shlex.quote(source) not in build_env_setup("/x/env")
 
 
 def test_embedded_helper_runs_as_a_script(moved_venv):
