@@ -66,8 +66,9 @@ That will:
 3. Launch ranks with a `bash -c 'PYTHONPATH=<mount><site-packages>:$PYTHONPATH …'`
    shim in place of the user command, so each rank imports from the
    Copper mount instead of Lustre.
-4. Stop Copper with the matching `stop_copper*.sh` after the launch exits
-   (including on failure).
+4. Stop Copper with the matching `stop_copper*.sh` after the launch exits:
+   on success, on failure, on Ctrl-C, on SIGTERM (`qdel`, walltime
+   expiry), and when the launcher itself fails part-way through startup.
 
 Verify the import path from inside the job:
 
@@ -107,7 +108,7 @@ for import resolution), ahead of any pre-existing `PYTHONPATH`.
 │  2. launch_copper_*.sh -d <log-dir> -v <mount> [-a discover]       │
 │  3. mpiexec … bash -c 'PYTHONPATH=<mount><p1>:<mount><p2>:$PYTHONPATH │
 │               exec "$@"' ezpz-copper <your command> <args>           │
-│  4. stop_copper_*.sh -d <log-dir> -v <mount> (always, even on error) │
+│  4. stop_copper_*.sh -d <log-dir> -v <mount> (always, incl. SIGTERM)│
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -148,6 +149,9 @@ visible on `PATH` (after `module load copper`). Common failures:
 - **`--copper requires an active PBS allocation`** — you ran outside PBS.
 - **`Copper launcher scripts not found`** — `module load copper` failed or
   the module is named differently; pass `--copper-module <name>`.
+- **`launch_copper*.sh did not finish within 1800s`** — the launcher hung
+  (often address-book generation on a bad node). Raise the limit with
+  `EZPZ_COPPER_START_TIMEOUT=<seconds>`; Copper is stopped before exiting.
 - **`prepared address book generation failed`** — the allocated nodes
   are not in the facility address book (this is the case on Sunspot).
   Re-run with `--copper-address-book discover`.

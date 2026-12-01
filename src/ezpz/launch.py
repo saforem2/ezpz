@@ -959,11 +959,26 @@ def launch(
         except Exception as exc:  # never mask the launch result
             logger.warning("Failed to stop Copper cleanly: %s", exc)
 
+    restore_sigterm = None
     if copper_config is not None:
         from ezpz.copper import start_copper
 
-        start_copper(copper_config)
+        # qdel / walltime expiry deliver SIGTERM, which Python does not turn
+        # into an exception by default, so the BaseException cleanup below
+        # would never run and the FUSE mount + daemons would outlive the
+        # job. Convert it to SystemExit for the lifetime of the mount.
+        restore_sigterm = _sigterm_as_system_exit()
+        # Mark started *before* launching: a launcher that fails or times
+        # out part-way may have brought daemons up on some nodes, and
+        # stop_copper is safe to run against a partial start.
         copper_started = True
+        try:
+            start_copper(copper_config)
+        except BaseException:
+            _stop_copper_once()
+            if restore_sigterm is not None:
+                restore_sigterm()
+            raise
     copper_prefix: list[str] = []
     if copper_config is not None:
         from ezpz.copper import copper_prefix as _copper_prefix
@@ -984,6 +999,8 @@ def launch(
         )
     except Exception:
         _stop_copper_once()
+        if restore_sigterm is not None:
+            restore_sigterm()
         raise
     cmd_str = shlex.join([f"{i}" for i in cmd_list])
     cmd = shlex.split(cmd_str)
@@ -1029,6 +1046,9 @@ def launch(
     except BaseException:
         _stop_copper_once()
         raise
+    finally:
+        if restore_sigterm is not None:
+            restore_sigterm()
     _stop_copper_once()
     cmd_finish = time.perf_counter()
     _log_json_log_file(logger)
@@ -1039,6 +1059,40 @@ def launch(
         f"Took {time.perf_counter() - t0:.2f} seconds to run. Exiting."
     )
     return retcode
+
+
+def _sigterm_as_system_exit():
+    """Raise ``SystemExit(143)`` on SIGTERM until the returned undo is called.
+
+    Only installed from the main thread and only over the default handler,
+    so an embedding application's own SIGTERM handling is left alone.
+
+    Returns:
+        A zero-argument callable restoring the previous handler, or ``None``
+        when nothing was installed.
+    """
+    import signal
+    import threading
+
+    if threading.current_thread() is not threading.main_thread():
+        return None
+    try:
+        previous = signal.getsignal(signal.SIGTERM)
+    except (ValueError, AttributeError):
+        return None
+    if previous not in (signal.SIG_DFL, None):
+        return None
+
+    def _handler(signum, frame):  # noqa: ARG001
+        logger.warning("Received SIGTERM; stopping Copper before exit.")
+        raise SystemExit(128 + signal.SIGTERM)
+
+    signal.signal(signal.SIGTERM, _handler)
+
+    def _restore() -> None:
+        signal.signal(signal.SIGTERM, previous)
+
+    return _restore
 
 
 def run(argv: Sequence[str] | None = None) -> int:

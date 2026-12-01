@@ -266,6 +266,7 @@ def prepare_copper_config(
         paths=tuple(resolved),
         launch_script=launch_script,
         stop_script=stop_script,
+        module=module,
         address_book=address_book,
     )
 
@@ -285,10 +286,24 @@ def _sh(script: str, module: str, args: Sequence[str]) -> list[str]:
     return ["bash", "-lc", inner]
 
 
+DEFAULT_START_TIMEOUT_S = 1800.0
+
+
+def _start_timeout() -> float:
+    """Seconds to wait for the Copper launcher (``EZPZ_COPPER_START_TIMEOUT``)."""
+    raw = os.environ.get("EZPZ_COPPER_START_TIMEOUT", "")
+    try:
+        val = float(raw)
+    except ValueError:
+        return DEFAULT_START_TIMEOUT_S
+    return val if val > 0 else DEFAULT_START_TIMEOUT_S
+
+
 def start_copper(config: CopperConfig) -> float:
     """Start the Copper service; return elapsed seconds.
 
-    Raises :class:`CopperError` if the launcher exits non-zero.
+    Raises :class:`CopperError` if the launcher exits non-zero or does not
+    finish within ``EZPZ_COPPER_START_TIMEOUT`` seconds (default 1800).
     """
     os.makedirs(config.log_dir, exist_ok=True)
     args = ["-d", config.log_dir, "-v", config.mount]
@@ -297,8 +312,16 @@ def start_copper(config: CopperConfig) -> float:
     argv = _sh(config.launch_script, config.module, args)
     logger.info("Starting Copper: %s", shlex.join(argv))
     t0 = time.perf_counter()
+    timeout = _start_timeout()
     try:
-        proc = subprocess.run(argv, capture_output=True, text=True, check=False)
+        proc = subprocess.run(
+            argv, capture_output=True, text=True, check=False, timeout=timeout
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise CopperError(
+            f"{config.launch_script} did not finish within {timeout:.0f}s "
+            "(set EZPZ_COPPER_START_TIMEOUT to raise the limit)"
+        ) from exc
     except FileNotFoundError as exc:
         raise CopperError(
             f"could not execute bash to launch {config.launch_script}: {exc}"
