@@ -33,12 +33,25 @@ jobs:
     runs-on: ubuntu-latest
     env:
       ACT: ${{ github.actor == 'nektos/act' }}
-      VERSION_BUMP: patch
     steps:
+      # Build the release on the LATEST main, not on the event's SHA. The
+      # concurrency group queues release runs, so by the time this one
+      # starts, main may already hold another PR's merge and the previous
+      # run's release commit. Committing on top of a stale checkout gets
+      # `! [rejected] HEAD -> main (fetch first)`.
       - name: Checkout
         uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
+
+      - name: Sync to latest main
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --tags origin main
+          git checkout -B main origin/main
+          echo "Building release on origin/main @ $(git rev-parse --short HEAD)"
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -51,14 +64,26 @@ jobs:
       - name: Determine bump level
         id: bump_level
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
 
-          # Default bump if nothing is specified via labels.
-          bump="${VERSION_BUMP:-patch}"
-
-          # Read labels from the event payload (works on pull_request events).
-          labels="$(python - <<'PY'
+          # AGENTS.md: every PR carries exactly one release label and there
+          # is NO default-to-patch. A missing or ambiguous label fails this
+          # run before anything is committed, tagged or pushed.
+          #
+          # Labels are read live from the API, not from the event payload,
+          # so the recovery path works: add the label to the merged PR,
+          # then re-run this job. (A re-run replays the original payload,
+          # which would still show no label.)
+          if labels_raw="$(gh pr view "${PR_NUMBER}" --repo "${GITHUB_REPOSITORY}" \
+              --json labels --jq '.labels[].name' 2>/dev/null)"; then
+            source="api"
+          else
+            echo "::warning::Could not read PR labels from the API; falling back to the event payload."
+            labels_raw="$(python - <<'PY'
           import json, os
 
           path = os.environ.get("GITHUB_EVENT_PATH", "")
@@ -66,39 +91,45 @@ jobs:
           if path:
               with open(path, "r", encoding="utf-8") as fh:
                   event = json.load(fh)
-
           pr = event.get("pull_request", {}) or {}
-          labels = pr.get("labels", []) or []
-          names = [ (l.get("name","") or "").strip().lower() for l in labels ]
-          # Emit comma-separated list (safe for bash substring checks)
-          print(",".join([n for n in names if n]))
+          for label in pr.get("labels", []) or []:
+              name = (label.get("name", "") or "").strip()
+              if name:
+                  print(name)
           PY
           )"
+            source="event payload"
+          fi
 
-          echo "PR labels: ${labels:-<none>}"
+          # Lower-case, comma-joined (safe for bash substring checks).
+          labels="$(printf '%s\n' "${labels_raw}" | tr '[:upper:]' '[:lower:]' | sed '/^$/d' | paste -sd, -)"
+          echo "PR #${PR_NUMBER} labels (${source}): ${labels:-<none>}"
+
+          has() { [[ ",${labels}," == *",$1,"* ]]; }
 
           # Skip labels (support multiple aliases)
-          if [[ ",${labels}," == *",release:skip,"* ]] || \
-            [[ ",${labels}," == *",skip-release,"* ]] || \
-            [[ ",${labels}," == *",no-release,"* ]] || \
-            [[ ",${labels}," == *",skip-version-bump,"* ]]; then
+          if has release:skip || has skip-release || has no-release || has skip-version-bump; then
             echo "Release/version bump skipped due to label."
             echo "skip_release=true" >> "$GITHUB_OUTPUT"
             echo "bump=none" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          # Bump labels (last one wins if multiple)
-          if [[ ",${labels}," == *",release:major,"* ]] || [[ ",${labels}," == *",semver:major,"* ]]; then
-            bump="major"
+          levels=()
+          if has release:major || has semver:major; then levels+=(major); fi
+          if has release:minor || has semver:minor; then levels+=(minor); fi
+          if has release:patch || has semver:patch; then levels+=(patch); fi
+
+          if [[ ${#levels[@]} -eq 0 ]]; then
+            echo "::error::PR #${PR_NUMBER} has no release label. Add one of release:patch, release:minor, release:major or release:skip to the PR, then re-run this job. There is no default bump (see AGENTS.md)."
+            exit 1
           fi
-          if [[ ",${labels}," == *",release:minor,"* ]] || [[ ",${labels}," == *",semver:minor,"* ]]; then
-            bump="minor"
-          fi
-          if [[ ",${labels}," == *",release:patch,"* ]] || [[ ",${labels}," == *",semver:patch,"* ]]; then
-            bump="patch"
+          if [[ ${#levels[@]} -gt 1 ]]; then
+            echo "::error::PR #${PR_NUMBER} has conflicting release labels (${levels[*]}). Keep exactly one, then re-run this job."
+            exit 1
           fi
 
+          bump="${levels[0]}"
           echo "Using bump level: ${bump}"
           echo "skip_release=false" >> "$GITHUB_OUTPUT"
           echo "bump=${bump}" >> "$GITHUB_OUTPUT"
@@ -187,32 +218,69 @@ jobs:
               fh.write("\nEOF\n")
           PY
 
-      - name: Commit version and changelog
+      - name: Commit, push and tag
         if: steps.bump_level.outputs.skip_release != 'true'
         env:
           NEW_VERSION: ${{ steps.bump.outputs.new_version }}
         run: |
           set -euo pipefail
+          tag="v${NEW_VERSION}"
           git config user.name "Sam Foreman"
           git config user.email "saforem2@gmail.com"
+
+          if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1; then
+            echo "::error::Tag ${tag} already exists on origin; refusing to release it twice."
+            exit 1
+          fi
+
           git add src/ezpz/__about__.py CHANGELOG.md
-          git commit -m "chore: release v${NEW_VERSION}"
-          git tag "v${NEW_VERSION}"
+          git commit -m "chore: release ${tag}"
 
           if [ "${ACT}" = "true" ]; then
             echo "ACT run detected; skipping pushes."
-          else
-            git push origin HEAD:main
-            # git push origin "v${NEW_VERSION}"     # <- FIX
-            git push origin --tags
+            git tag "${tag}"
+            exit 0
           fi
+
+          # main can still move between "Sync to latest main" and here (a
+          # merge or direct push outside this concurrency group). On
+          # rejection, replay the release commit on top of the new main and
+          # try again. The tag is created only after main accepts the
+          # commit, so it always points at the commit that actually landed.
+          pushed=false
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then
+              pushed=true
+              break
+            fi
+            echo "::warning::Push to main rejected (attempt ${attempt}/3); rebasing onto origin/main."
+            before="$(git rev-parse HEAD~1)"
+            if ! git pull --rebase origin main; then
+              git rebase --abort || true
+              echo "::error::Rebasing the release commit onto origin/main conflicted; release ${tag} was not pushed."
+              exit 1
+            fi
+            # Commits that landed underneath are now inside ${tag} but are
+            # not listed in its changelog entry. Surface them.
+            missed="$(git log --pretty='%h %s' "${before}..HEAD~1" || true)"
+            if [ -n "${missed}" ]; then
+              echo "::warning::Commits included in ${tag} but missing from its CHANGELOG entry:"
+              echo "${missed}"
+            fi
+          done
+          if [ "${pushed}" != "true" ]; then
+            echo "::error::Push to main still rejected after 3 attempts; release ${tag} was not pushed."
+            exit 1
+          fi
+
+          git tag "${tag}"
+          git push origin "refs/tags/${tag}"
 
       - name: Publish GitHub release
         if: env.ACT != 'true' && steps.bump_level.outputs.skip_release != 'true'
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ steps.bump.outputs.new_version }}
           name: v${{ steps.bump.outputs.new_version }}
           body: ${{ steps.changelog.outputs.body }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          token: ${{ secrets.GITHUB_TOKEN }}
