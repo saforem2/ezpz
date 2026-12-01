@@ -134,6 +134,22 @@ Or for a persistent install: `uv tool install alcf-tokens` then `alcf-tokens log
 
 `ALCF_IRI_TOKEN` is honoured if you would rather supply one directly.
 
+**Where IRI job output goes.** IRI submits from its own API host, so ezpz
+picks the output path:
+
+- with `--workdir DIR`: `DIR/ezpz-iri.out` and `DIR/ezpz-iri.err`;
+- without it: `/home/<user>/ezpz-iri-<YYYYmmdd-HHMMSS>-<rand>.out` and `.err`.
+  `<user>` must be configured: `EZPZ_REMOTE_USER`, or an explicit `User` for
+  that host in `~/.ssh/config`. It is never guessed from your local login,
+  since the IRI token does not reveal your facility username. If neither is
+  set, `--backend iri` refuses and asks for `--workdir`, and `auto` falls back
+  to SSH. The path is printed after the job id (`# stdout: ...`), and
+  `ezpz fetch JOB_ID --remote HOST` finds it.
+
+Before v0.38.1 the default was `/tmp/ezpz-iri.out` on the IRI API host, which
+no one can read, and the job was always named `ezpz`. Now it gets the same
+name as the SSH path (`--job-name`, or the one derived from the command).
+
 ## Backend choice and retry safety
 
 On Aurora, Polaris, and Crux, `auto` tries IRI first. Other targets go directly

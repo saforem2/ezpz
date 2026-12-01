@@ -664,6 +664,8 @@ def _submit_remote(
         "account": account or "",
         "workdir": workdir,
         "filesystems": filesystems,
+        # Same name the ssh path would get from the generated script.
+        "job_name": _script_job_name(script_text, sched),
     }
     try:
         result = submit_remote(
@@ -680,6 +682,8 @@ def _submit_remote(
 
     if result.job_id:
         click.echo(f"{result.job_id}  (via {result.backend})")
+        if result.stdout_path:
+            click.echo(f"# stdout: {result.stdout_path}")
         return
     click.echo(
         f"error: submission to {remote} failed via {result.backend} "
@@ -687,6 +691,15 @@ def _submit_remote(
         err=True,
     )
     sys.exit(result.returncode or 1)
+
+
+def _script_job_name(script_text: str, sched: str) -> str | None:
+    """Return the job name from a generated script's ``#PBS -N``/``-J`` line."""
+    import re
+
+    pat = r"^#PBS -N (\S+)" if sched == "PBS" else r"^#SBATCH (?:-J|--job-name[ =])\s*(\S+)"
+    m = re.search(pat, script_text, flags=re.MULTILINE)
+    return m.group(1) if m else None
 
 
 def _walltime_seconds(walltime: str) -> int:
