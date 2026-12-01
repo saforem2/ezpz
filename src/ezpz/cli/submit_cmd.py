@@ -448,8 +448,18 @@ def submit_cmd(
         ]
         # --ml alone replaces managed setup that set CCL_OP_SYNC=1 on
         # Aurora/Sunspot (see utils.sh:1175-1195). Without it FSDP2+TP
-        # can hang. Preserve the default when no explicit env is given.
-        if env_path is None and _mod_lines:
+        # can hang. Preserve the default when no explicit env is given,
+        # but only for PBS (ALCF) targets: it is a oneCCL knob, and SLURM
+        # machines (Perlmutter, Frontier) have no business inheriting it.
+        if remote:
+            from ezpz.remote import scheduler_for
+
+            _ml_target = (scheduler or scheduler_for(remote)).upper()
+        else:
+            from ezpz.configs import get_scheduler
+
+            _ml_target = (scheduler or get_scheduler()).upper()
+        if env_path is None and _mod_lines and _ml_target == "PBS":
             _mod_lines.append(
                 'export CCL_OP_SYNC="${CCL_OP_SYNC:-1}"  # Aurora/Sunspot default; override if needed'
             )
@@ -664,6 +674,8 @@ def _submit_remote(
         "account": account or "",
         "workdir": workdir,
         "filesystems": filesystems,
+        # Same name the ssh path would get from the generated script.
+        "job_name": _script_job_name(script_text, sched),
     }
     try:
         result = submit_remote(
@@ -680,6 +692,8 @@ def _submit_remote(
 
     if result.job_id:
         click.echo(f"{result.job_id}  (via {result.backend})")
+        if result.stdout_path:
+            click.echo(f"# stdout: {result.stdout_path}")
         return
     click.echo(
         f"error: submission to {remote} failed via {result.backend} "
@@ -687,6 +701,15 @@ def _submit_remote(
         err=True,
     )
     sys.exit(result.returncode or 1)
+
+
+def _script_job_name(script_text: str, sched: str) -> str | None:
+    """Return the job name from a generated script's ``#PBS -N``/``-J`` line."""
+    import re
+
+    pat = r"^#PBS -N (\S+)" if sched == "PBS" else r"^#SBATCH (?:-J|--job-name[ =])\s*(\S+)"
+    m = re.search(pat, script_text, flags=re.MULTILINE)
+    return m.group(1) if m else None
 
 
 def _walltime_seconds(walltime: str) -> int:

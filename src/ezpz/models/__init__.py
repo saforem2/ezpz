@@ -4,8 +4,9 @@ Submodules expose Llama-style transformers, vision transformers, attention
 primitives, and a minimal MLP used by smoke tests.
 """
 
+from typing import TYPE_CHECKING, Optional, Sequence
+
 import ezpz
-from typing import Optional, Sequence
 from ezpz.models import (
     attention,
     llama,
@@ -19,6 +20,9 @@ from ezpz.models import (
 #         build_attention,
 #     init_attention_mask,
 # )
+
+if TYPE_CHECKING:
+    import torch
 
 logger = ezpz.get_logger(__name__)
 

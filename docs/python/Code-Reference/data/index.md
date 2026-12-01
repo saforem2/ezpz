@@ -111,12 +111,18 @@ Full HuggingFace dataset pipeline with tokenization and grouping:
 ```python
 from ezpz.data.hf import get_hf_datasets
 
-datasets = get_hf_datasets(
+train_ds, eval_ds, tokenizer = get_hf_datasets(
     data_args=data_args,
     tokenizer_name="gpt2",
     model_name_or_path="gpt2",
+    do_train=True,
+    do_eval=True,
 )
 ```
+
+Returns `(train_dataset, eval_dataset, tokenizer)`; a split not requested
+via `do_train` / `do_eval` comes back as `None`. Pass a model `config=` to
+cap the default `block_size` at its `max_position_embeddings`.
 
 ### `load_hf_texts()`
 

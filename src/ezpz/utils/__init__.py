@@ -1109,8 +1109,7 @@ def check_for_tarball(
 
     target = candidates[0]
     logger.info(f"Creating tarball {target} from {env_prefix}")
-    make_tarfile(str(target), str(env_prefix))
-    return target
+    return Path(make_tarfile(str(target), str(env_prefix)))
 
 
 def make_tarfile(
@@ -1124,9 +1123,14 @@ def make_tarfile(
     os.system + f-string) so paths with spaces or shell-meta characters
     don't break or get reinterpreted.
     """
-    output_filename = (
-        output_filename.replace(".tar", "").replace(".gz", "") + ".tar.gz"
-    )
+    # Normalize only the archive suffix at the very end of the path; a
+    # global replace would also rewrite directory and env names
+    # (``/scratch/project.gz/env`` -> ``/scratch/project/env.tar.gz``).
+    for suffix in (".tar.gz", ".tar", ".gz"):
+        if output_filename.endswith(suffix):
+            output_filename = output_filename[: -len(suffix)]
+            break
+    output_filename = f"{output_filename}.tar.gz"
     srcfp = Path(source_dir).absolute().resolve()
     dirname = srcfp.name
     cmd = [

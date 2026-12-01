@@ -30,7 +30,7 @@ ezpz launch python3 -m ezpz.examples.vit --compile # --fsdp
   produces logits.
 - Wrapping with `ezpz.distributed.wrap_model(model, use_fsdp=...)` so the same
   call picks DDP or FSDP based on the `--fsdp` flag (and honors
-  `--fsdp_sharding_strategy`).
+  `--fsdp-sharding-strategy`).
 - Mixing in `torch.compile()` for kernel fusion when `--compile` is passed —
   the first iteration eats the compile cost, every iteration after that benefits.
 - Selecting from pre-baked model presets via `--model`. Sizes climb from
@@ -95,8 +95,10 @@ specializes kernels — subsequent steps drop to the steady-state `dt`. See the
   `src/ezpz/examples/vit.py`; tweak the dict to add your own.
 
 - **Tune individual architecture knobs** — `--img_size`, `--patch_size`,
-  `--num_heads`, `--head_dim`, `--depth`, `--embed_dim` all override the preset.
-- **Enable FSDP** — pass `--fsdp` (and optionally `--fsdp_sharding_strategy`)
+  `--num_heads`, `--head_dim`, `--depth` all override the preset (the
+  embedding width is `num_heads * head_dim`).
+- **Enable FSDP** — pass `--fsdp` (and optionally
+  `--fsdp-sharding-strategy {full-shard,shard-grad-op,no-shard,hybrid-shard}`)
   to switch from DDP. The call to `ezpz.distributed.wrap_model(..., use_fsdp=...)`
   in `main()` handles both cases.
 - **Compile with torch.compile** — pass `--compile` to wrap the model with
@@ -121,8 +123,8 @@ works with randomly generated tensors (for quick smoke tests) or real MNIST
 data. `summarize_model` prints a parameter-count breakdown useful for
 verifying FSDP sharding.
 
-```python title="src/ezpz/examples/vit.py:72:95"
---8<-- "src/ezpz/examples/vit.py:72:95"
+```python title="src/ezpz/examples/vit.py"
+--8<-- "src/ezpz/examples/vit.py:imports"
 ```
 
 </details>
@@ -139,8 +141,8 @@ configurations and each have multiple aliases via `MODEL_ALIASES`
 override `img_size`, `num_classes`, and `patch_size` when `--dataset
 mnist` is used.
 
-```python title="src/ezpz/examples/vit.py:97:164"
---8<-- "src/ezpz/examples/vit.py:97:164"
+```python title="src/ezpz/examples/vit.py"
+--8<-- "src/ezpz/examples/vit.py:model_presets"
 ```
 
 </details>
@@ -150,8 +152,8 @@ mnist` is used.
 Converts an image into a sequence of patch embeddings using a strided
 `Conv2d`. The kernel size and stride both equal `patch_size`.
 
-```python title="src/ezpz/examples/vit.py:142:168"
---8<-- "src/ezpz/examples/vit.py:142:168"
+```python title="src/ezpz/examples/vit.py"
+--8<-- "src/ezpz/examples/vit.py:patch_embed"
 ```
 
 </details>
@@ -162,22 +164,22 @@ Standard ViT: patch embedding, optional class token, learnable positional
 embeddings, a stack of `AttentionBlock` layers, layer norm, and a linear
 classification head.
 
-```python title="src/ezpz/examples/vit.py:171:219"
---8<-- "src/ezpz/examples/vit.py:171:219"
+```python title="src/ezpz/examples/vit.py"
+--8<-- "src/ezpz/examples/vit.py:vit_init"
 ```
 
 Weight initialization uses truncated normal for positional and class-token
 embeddings.
 
-```python title="src/ezpz/examples/vit.py:221:224"
---8<-- "src/ezpz/examples/vit.py:221:224"
+```python title="src/ezpz/examples/vit.py"
+--8<-- "src/ezpz/examples/vit.py:vit_init_weights"
 ```
 
 The forward pass embeds patches, adds positional encodings, runs through
 transformer blocks, and pools to a single vector for classification.
 
-```python title="src/ezpz/examples/vit.py:226:243"
---8<-- "src/ezpz/examples/vit.py:226:243"
+```python title="src/ezpz/examples/vit.py"
+--8<-- "src/ezpz/examples/vit.py:vit_forward"
 ```
 
 </details>
@@ -188,8 +190,8 @@ transformer blocks, and pools to a single vector for classification.
 MNIST-specific defaults for any flags that were not explicitly provided by
 the user.
 
-```python title="src/ezpz/examples/vit.py:246:270"
---8<-- "src/ezpz/examples/vit.py:246:270"
+```python title="src/ezpz/examples/vit.py"
+--8<-- "src/ezpz/examples/vit.py:apply_presets"
 ```
 
 </details>
@@ -200,8 +202,8 @@ the user.
 distributed environment for `world_size`, `local_rank`, and device, then
 loads either fake or MNIST data.
 
-```python title="src/ezpz/examples/vit.py:437:469"
---8<-- "src/ezpz/examples/vit.py:437:469"
+```python title="src/ezpz/examples/vit.py"
+--8<-- "src/ezpz/examples/vit.py:train_fn_setup"
 ```
 
 </details>
@@ -212,16 +214,16 @@ The `SimpleVisionTransformer` is instantiated, moved to the target device,
 then wrapped with DDP or FSDP via `ezpz.distributed.wrap_model` when
 running multi-GPU. Optional `torch.compile` follows.
 
-```python title="src/ezpz/examples/vit.py:493:506"
---8<-- "src/ezpz/examples/vit.py:493:506"
+```python title="src/ezpz/examples/vit.py"
+--8<-- "src/ezpz/examples/vit.py:train_fn_model"
 ```
 
-```python title="src/ezpz/examples/vit.py:519:519"
---8<-- "src/ezpz/examples/vit.py:519:519"
+```python title="src/ezpz/examples/vit.py"
+--8<-- "src/ezpz/examples/vit.py:train_fn_flops"
 ```
 
-```python title="src/ezpz/examples/vit.py:535:575"
---8<-- "src/ezpz/examples/vit.py:535:575"
+```python title="src/ezpz/examples/vit.py"
+--8<-- "src/ezpz/examples/vit.py:train_fn_wrap"
 ```
 
 </details>
@@ -233,12 +235,12 @@ period. Each step runs a forward pass under `torch.autocast`, computes
 cross-entropy loss and accuracy, then backpropagates. Timing is recorded
 for data-transfer, forward, backward, and optimizer phases.
 
-```python title="src/ezpz/examples/vit.py:577:581"
---8<-- "src/ezpz/examples/vit.py:577:581"
+```python title="src/ezpz/examples/vit.py"
+--8<-- "src/ezpz/examples/vit.py:train_fn_warmup"
 ```
 
-```python title="src/ezpz/examples/vit.py:620:643"
---8<-- "src/ezpz/examples/vit.py:620:643"
+```python title="src/ezpz/examples/vit.py"
+--8<-- "src/ezpz/examples/vit.py:train_fn_loop"
 ```
 
 </details>
@@ -250,12 +252,12 @@ to an `ezpz.History` object. After training, if a test split exists, the
 model is evaluated and per-batch eval metrics are accumulated and
 all-reduced across ranks.
 
-```python title="src/ezpz/examples/vit.py:644:668"
---8<-- "src/ezpz/examples/vit.py:644:668"
+```python title="src/ezpz/examples/vit.py"
+--8<-- "src/ezpz/examples/vit.py:train_fn_metrics"
 ```
 
-```python title="src/ezpz/examples/vit.py:670:687"
---8<-- "src/ezpz/examples/vit.py:670:687"
+```python title="src/ezpz/examples/vit.py"
+--8<-- "src/ezpz/examples/vit.py:train_fn_eval"
 ```
 
 On rank 0, `history.finalize()` persists training and eval metrics to disk
@@ -306,15 +308,15 @@ The attention function closure is defined inline and injected into
 `AttentionBlock` via `functools.partial`. When `--attn_type sdpa` is used,
 CUDA SDPA backends are selectively enabled.
 
-```python title="src/ezpz/examples/vit.py:746:765"
---8<-- "src/ezpz/examples/vit.py:746:765"
+```python title="src/ezpz/examples/vit.py"
+--8<-- "src/ezpz/examples/vit.py:main_attn"
 ```
 
 Finally, `train_fn` is called and wall-clock timings for setup and training
 are logged (and sent to W&B if available).
 
-```python title="src/ezpz/examples/vit.py:797:806"
---8<-- "src/ezpz/examples/vit.py:797:806"
+```python title="src/ezpz/examples/vit.py"
+--8<-- "src/ezpz/examples/vit.py:main_timings"
 ```
 
 </details>
@@ -324,8 +326,8 @@ are logged (and sent to W&B if available).
 When run as a module (`python -m ezpz.examples.vit`), arguments are parsed
 and `main` is called.
 
-```python title="src/ezpz/examples/vit.py:825:827"
---8<-- "src/ezpz/examples/vit.py:825:827"
+```python title="src/ezpz/examples/vit.py"
+--8<-- "src/ezpz/examples/vit.py:entry_point"
 ```
 
 </details>

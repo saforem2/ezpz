@@ -19,6 +19,7 @@ support, use any of the other examples (``test``, ``fsdp_tp``, ``fsdp``,
 
 """
 
+# --8<-- [start:imports]
 import os
 import time
 from pathlib import Path
@@ -30,8 +31,10 @@ from ezpz.examples import get_example_outdir
 from ezpz.flops import compute_mfu, try_estimate
 
 logger = ezpz.get_logger(__name__)
+# --8<-- [end:imports]
 
 
+# --8<-- [start:train_setup]
 @ezpz.timeitlogit(rank=ezpz.get_rank())
 def train(
     model: torch.nn.Module,
@@ -73,6 +76,8 @@ def train(
     print_freq = int(os.environ.get("PRINT_FREQ", 10))
     model.train()
     summary = ""
+    # --8<-- [end:train_setup]
+    # --8<-- [start:train_loop]
     for step in range(int(os.environ.get("TRAIN_ITERS", 500))):
         with torch.autocast(
             device_type=device_type,
@@ -108,8 +113,10 @@ def train(
             if step % print_freq == 0 and step > warmup:
                 logger.info(summary)
     return history
+    # --8<-- [end:train_loop]
 
 
+# --8<-- [start:setup]
 @ezpz.timeitlogit(rank=ezpz.get_rank())
 def setup():
     """Initialize distributed runtime, model, and optimizer."""
@@ -144,8 +151,10 @@ def setup():
         # model = DDP(model, device_ids=[ezpz.get_local_rank()])
 
     return model, optimizer
+    # --8<-- [end:setup]
 
 
+# --8<-- [start:main]
 @ezpz.timeitlogit(rank=ezpz.get_rank())
 def main():
     """Entrypoint for launching the minimal synthetic training example."""
@@ -181,8 +190,10 @@ def main():
             verbose=False,
         )
         del dataset  # logged by finalize()
+    # --8<-- [end:main]
 
 
+# --8<-- [start:main_guard]
 if __name__ == "__main__":
     import sys
 
@@ -208,3 +219,4 @@ if __name__ == "__main__":
         exit(0)
     else:
         main()
+# --8<-- [end:main_guard]

@@ -58,6 +58,7 @@ Help output (``python3 -m ezpz.examples.diffusion --help``):
       --lr LR
 """
 
+# --8<-- [start:imports]
 import argparse
 from ezpz.cli.help_format import DefaultsFormatter
 import json
@@ -73,10 +74,11 @@ import ezpz
 import ezpz.distributed
 
 import torch
+import torch.distributed as dist
 from torch import nn
 from torch.nn.parallel import DistributedDataParallel
 from torch.utils.data import DataLoader, Dataset, DistributedSampler
-import torch.functional as F
+import torch.nn.functional as F
 from torch.distributed.fsdp import FullyShardedDataParallel as FSDP
 # from torch.distributed.fsdp import MixedPrecision
 
@@ -85,6 +87,7 @@ from ezpz.examples import get_example_outdir
 from ezpz.examples._presets import arg_provided as _arg_provided
 from ezpz.flops import compute_mfu, try_estimate
 from ezpz.profile import profiling_context_from_args
+# --8<-- [end:imports]
 
 logger = ezpz.get_logger(__name__)
 
@@ -104,6 +107,7 @@ WBPROJ_NAME = f"ezpz.{fp.parent.stem}.{fp.stem}"
 # aliased to `s`/`m`/`l` (see MODEL_ALIASES) and have substantially
 # larger parameter counts than before. Previous `xl`/`xxl`/`xxxl`
 # values are also replaced with the new ladder targets.
+# --8<-- [start:model_presets]
 MODEL_PRESETS = {
     "debug": {
         "hidden": 64,
@@ -183,6 +187,7 @@ MODEL_PRESET_FLAGS = {
     "timesteps": ["--timesteps"],
     "batch_size": ["--batch-size"],
 }
+# --8<-- [end:model_presets]
 
 
 # `_arg_provided` is imported from `ezpz.examples._presets` — single
@@ -190,6 +195,7 @@ MODEL_PRESET_FLAGS = {
 # original drift-prevention rationale.
 
 
+# --8<-- [start:apply_model_preset]
 def apply_model_preset(args: argparse.Namespace, argv: list[str]) -> None:
     if args.model is None:
         return
@@ -201,8 +207,10 @@ def apply_model_preset(args: argparse.Namespace, argv: list[str]) -> None:
         flags = MODEL_PRESET_FLAGS.get(field_name, [])
         if not _arg_provided(argv, flags):
             setattr(args, field_name, value)
+    # --8<-- [end:apply_model_preset]
 
 
+# --8<-- [start:build_vocab]
 def build_vocab(texts: Iterable[str]) -> Tuple[Dict[str, int], Dict[int, str]]:
     """Create a tiny vocabulary from a list of strings."""
     specials = ["<pad>", "<unk>"]
@@ -210,8 +218,10 @@ def build_vocab(texts: Iterable[str]) -> Tuple[Dict[str, int], Dict[int, str]]:
     vocab = {tok: idx for idx, tok in enumerate(specials + words)}
     inv_vocab = {idx: tok for tok, idx in vocab.items()}
     return vocab, inv_vocab
+    # --8<-- [end:build_vocab]
 
 
+# --8<-- [start:toy_text_dataset]
 class ToyTextDataset(Dataset):
     """Pads or truncates sentences to a fixed length."""
 
@@ -247,8 +257,10 @@ class ToyTextDataset(Dataset):
     def __getitem__(self, idx: int) -> torch.Tensor:  # type:ignore
         """Return encoded tokens for the indexed sentence."""
         return self._encode(self.texts[idx])
+        # --8<-- [end:toy_text_dataset]
 
 
+# --8<-- [start:diffusion_schedule]
 @dataclass
 class DiffusionSchedule:
     """Precompute alpha/beta schedule values for DDPM style updates."""
@@ -264,11 +276,13 @@ class DiffusionSchedule:
         )
         self.alphas = 1.0 - self.betas
         self.alpha_bars = torch.cumprod(self.alphas, dim=0)
+        # --8<-- [end:diffusion_schedule]
 
 
 class DiffusionTextModel(nn.Module):
     """Simple transformer that predicts noise on token embeddings."""
 
+    # --8<-- [start:model_init]
     def __init__(
         self,
         vocab_size: int,
@@ -303,12 +317,16 @@ class DiffusionTextModel(nn.Module):
             encoder_layer, num_layers=n_layers
         )
         self.proj = nn.Linear(hidden_size, hidden_size)
+        # --8<-- [end:model_init]
 
+    # --8<-- [start:embed_tokens]
     def embed_tokens(self, tokens: torch.Tensor) -> torch.Tensor:
         """Embed token ids and scale them for transformer input."""
         # Clone avoids autograd complaints about views when using sharded params.
         return self.token_emb(tokens).clone() * math.sqrt(self.hidden_size)
+        # --8<-- [end:embed_tokens]
 
+    # --8<-- [start:forward]
     def forward(
         self, noisy_embs: torch.Tensor, t: torch.Tensor
     ) -> torch.Tensor:
@@ -319,21 +337,27 @@ class DiffusionTextModel(nn.Module):
         h = noisy_embs + pos.unsqueeze(0) + temb
         h = self.encoder(h)
         return self.proj(h)
+        # --8<-- [end:forward]
 
+    # --8<-- [start:decode_tokens]
     def decode_tokens(self, embs: torch.Tensor) -> torch.Tensor:
         """Project embeddings back to token ids via tied embeddings."""
         weights = self.token_emb.weight  # (vocab, hidden)
         logits = torch.einsum("bld,vd->blv", embs, weights)
         return logits.argmax(dim=-1)
+        # --8<-- [end:decode_tokens]
 
 
+# --8<-- [start:sample_timesteps]
 def sample_timesteps(
     batch_size: int, schedule: DiffusionSchedule, device: torch.device
 ) -> torch.Tensor:
     """Uniformly sample diffusion steps for a batch."""
     return torch.randint(0, schedule.timesteps, (batch_size,), device=device)
+    # --8<-- [end:sample_timesteps]
 
 
+# --8<-- [start:add_noise]
 def add_noise(
     x0: torch.Tensor, t: torch.Tensor, schedule: DiffusionSchedule
 ) -> Tuple[torch.Tensor, torch.Tensor]:
@@ -342,8 +366,10 @@ def add_noise(
     alpha_bar = schedule.alpha_bars.to(x0.device)[t].view(-1, 1, 1)
     noisy = torch.sqrt(alpha_bar) * x0 + torch.sqrt(1 - alpha_bar) * noise
     return noisy, noise
+    # --8<-- [end:add_noise]
 
 
+# --8<-- [start:p_sample]
 def p_sample(
     model: DiffusionTextModel,
     xt: torch.Tensor,
@@ -361,8 +387,10 @@ def p_sample(
         return mean
     noise = torch.randn_like(xt)
     return mean + torch.sqrt(beta) * noise
+    # --8<-- [end:p_sample]
 
 
+# --8<-- [start:generate_text]
 def generate_text(
     model: DiffusionTextModel,
     schedule: DiffusionSchedule,
@@ -415,6 +443,7 @@ def generate_text(
                 words = [w for w in words if w not in skip_tokens]
                 samples.append(" ".join(words))
     return samples
+    # --8<-- [end:generate_text]
 
 
 @ezpz.timeitlogit(rank=ezpz.get_rank())
@@ -438,7 +467,8 @@ def test(model, test_loader):
             ddp_loss[1] += pred.eq(target.view_as(pred)).sum().item()
             ddp_loss[2] += len(batch)
 
-    dist.all_reduce(ddp_loss, op=dist.ReduceOp.SUM)  # type:ignore
+    if dist.is_available() and dist.is_initialized():
+        dist.all_reduce(ddp_loss, op=dist.ReduceOp.SUM)
 
     test_loss = ddp_loss[0] / ddp_loss[2]
 
@@ -448,6 +478,7 @@ def test(model, test_loader):
     }
 
 
+# --8<-- [start:train_setup]
 @ezpz.timeitlogit(rank=ezpz.get_rank())
 def train(
     model: DiffusionTextModel,
@@ -516,6 +547,7 @@ def train(
             and not getattr(args, "pyinstrument_profiler", False)
         ),
     )
+    # --8<-- [end:train_setup]
 
     # log_freq = max(1, steps // 100)
     assert isinstance(
@@ -530,6 +562,7 @@ def train(
         "Model should have embed_tokens method."
     )
     is_fsdp = isinstance(wrapped_model, FSDP)
+    # --8<-- [start:train_step]
     loader_iter = iter(loader)
     for step in range(steps):
         t0 = time.perf_counter()
@@ -558,6 +591,7 @@ def train(
         loss.backward()
         optim.step()
         optim.zero_grad(set_to_none=True)
+        # --8<-- [end:train_step]
         t3 = time.perf_counter()
         ezpz.distributed.synchronize()
         # Advance the torch.profiler schedule once per optimizer step.
@@ -608,6 +642,7 @@ def train(
     return history, wrapped_model
 
 
+# --8<-- [start:get_default_texts]
 def get_default_texts() -> List[str]:
     """Return a small corpus of seed sentences for toy training."""
     return [
@@ -620,8 +655,10 @@ def get_default_texts() -> List[str]:
         "edge devices sync logs during quiet hours",
         "dashboards show live metrics for incidents",
     ]
+    # --8<-- [end:get_default_texts]
 
 
+# --8<-- [start:load_hf_texts]
 def load_hf_texts(
     dataset_name: str,
     split: str,
@@ -666,6 +703,7 @@ def load_hf_texts(
     if not texts:
         raise ValueError("No text rows found from HF dataset.")
     return texts
+    # --8<-- [end:load_hf_texts]
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -801,6 +839,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
+# --8<-- [start:main_setup]
 @ezpz.timeitlogit(rank=ezpz.get_rank())
 def main(args: argparse.Namespace) -> None:
     """Set up distributed training, fit the model, and log samples."""
@@ -813,10 +852,12 @@ def main(args: argparse.Namespace) -> None:
     base_dir = args.outdir if args.outdir else None
     outdir = get_example_outdir(WBPROJ_NAME, base_dir=base_dir)
     logger.info("Outputs will be saved to %s", outdir)
+    # --8<-- [end:main_setup]
     # self._created_at = ezpz.distributed.broadcast(self._created_at, root=0)
     # Tracker setup is handled by History constructor above (via train_fn)
         # wandb.config.update({"args": {**vars(args)}})
 
+    # --8<-- [start:main_data_model]
     base_texts: List[str]
     if args.hf_dataset:
         base_texts = load_hf_texts(
@@ -854,7 +895,9 @@ def main(args: argparse.Namespace) -> None:
     )
     device = ezpz.get_torch_device(as_torch_device=True)
     model.to(device)
+    # --8<-- [end:main_data_model]
 
+    # --8<-- [start:main_train]
     train_start = time.perf_counter()
     # nullcontext (prof=None) unless --profile / --pyinstrument-profiler set.
     with profiling_context_from_args(args, outdir) as prof:
@@ -902,9 +945,12 @@ def main(args: argparse.Namespace) -> None:
             dataset_fname="train",
             warmup=0.0,
         )
+    # --8<-- [end:main_train]
 
 
+# --8<-- [start:entrypoint]
 if __name__ == "__main__":
     args = parse_args()
     main(args)
     ezpz.distributed.cleanup()
+# --8<-- [end:entrypoint]

@@ -27,8 +27,8 @@ approximated (see [MFU Tracking (opt-in)](#mfu-tracking-opt-in)).
 Each rank computes its slice of the input array; the helper handles
 uneven splits and the "more ranks than samples" edge case.
 
-```python title="src/ezpz/examples/inference.py:202:215"
---8<-- "src/ezpz/examples/inference.py:202:215"
+```python title="src/ezpz/examples/inference.py"
+--8<-- "src/ezpz/examples/inference.py:shard_indices"
 ```
 
 </details>
@@ -40,8 +40,8 @@ this wrapper.  When `measure=False` (the default — no `--flops`),
 the call is a passthrough; otherwise it runs inside `FlopCounterMode`
 and returns the measured FLOP count alongside the result.
 
-```python title="src/ezpz/examples/inference.py:232:254"
---8<-- "src/ezpz/examples/inference.py:232:254"
+```python title="src/ezpz/examples/inference.py"
+--8<-- "src/ezpz/examples/inference.py:run_with_optional_flops"
 ```
 
 </details>
@@ -197,6 +197,27 @@ inference framework (vLLM, DeepSpeed-Inference) instead.
 | `--flops` | off | Measure real per-batch FLOPS via `FlopCounterMode`. Without this flag, `tflops` and `mfu` are not reported (rather than reporting approximated values). |
 | `--flops-every-n-steps` | `1` | When `--flops` is set, measure every N steps to amortize the overhead |
 | `--no-save-predictions` | save on | Skip writing per-sample JSONL |
+
+## Common modifications
+
+- **Swap the model** — `--model <hf-id-or-path>` (default
+  `meta-llama/Llama-3.2-1B`); `--dtype {float32,float16,bfloat16}` sets the
+  load dtype.
+- **Point at another dataset** — `--dataset`, `--dataset-config`,
+  `--dataset-split`, and `--text-column` select the prompts; add
+  `--label-column` for `--mode eval`.
+- **Scale the run** — `--max-samples` caps the total across all ranks;
+  `--batch-size` is per rank. Each rank gets a disjoint shard, so adding
+  ranks with `ezpz launch` divides the work.
+- **Control generation length** — `--max-input-tokens` truncates prompts,
+  `--max-new-tokens` caps completions.
+- **Sample instead of greedy decoding** — `--do-sample --temperature 0.7
+  --top-p 0.9 --seed 1234`.
+- **Benchmark longer** — `--mode benchmark --benchmark-iters 100
+  --benchmark-warmup 10`.
+- **Report MFU** — `--flops`, with `--flops-every-n-steps 10` to amortize the
+  counting overhead.
+- **Skip the JSONL dump** — `--no-save-predictions`.
 
 ## Outputs
 

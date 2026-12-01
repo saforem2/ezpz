@@ -1487,7 +1487,7 @@ def cancel_cmd(job_id, maybe_host, remote, backend, scheduler, dry_run):
             # cancel on aurora without job_id — not valid. Fall through to error.
             pass
     if not remote:
-        _cancel_local(job_id, scheduler)
+        _cancel_local(job_id, scheduler, dry_run=dry_run)
         return
     from ezpz.remote import RemoteSubmitError, cancel_remote
 
@@ -1513,7 +1513,7 @@ def cancel_cmd(job_id, maybe_host, remote, backend, scheduler, dry_run):
     sys.exit(result.returncode or 1)
 
 
-def _cancel_local(job_id, scheduler):
+def _cancel_local(job_id, scheduler, *, dry_run=False):
     import shutil
     import subprocess
 
@@ -1522,6 +1522,11 @@ def _cancel_local(job_id, scheduler):
 
     sched = (scheduler or scheduler_for(socket.gethostname())).upper()
     cmd = ["qdel", job_id] if sched == "PBS" else ["scancel", job_id]
+    if dry_run:
+        # Checked before anything runs: a local dry run used to fall
+        # through to qdel/scancel and cancel the real job.
+        click.echo(f"would cancel {job_id} locally: {' '.join(cmd)}")
+        return
     if not shutil.which(cmd[0]):
         click.echo(
             f"error: {cmd[0]} not found — no local scheduler. "

@@ -53,10 +53,16 @@ Guidance for AI coding assistants (and humans) working in this repo.
 - Update docs in the **same change** as the code they describe — don't
   leave doc updates for a follow-up. Each example page has a
   "Common modifications" section; new CLI flags / presets belong there.
-- Doc code is often pulled from source via `--8<-- "path:start:end"`
-  snippet includes. When you add lines to a `MODEL_PRESETS` dict (or any
-  snippet-referenced block), bump the snippet's `end` line so the
-  rendered code doesn't truncate.
+- Doc code is pulled from source via pymdownx snippet includes that
+  reference **named sections**, not line ranges: the source carries
+  `# --8<-- [start:name]` / `# --8<-- [end:name]` comment markers and the
+  page uses `--8<-- "src/ezpz/examples/fsdp.py:name"`. Editing inside a
+  marked block (e.g. adding a `MODEL_PRESETS` entry) needs no doc change;
+  moving, renaming, or deleting a block means moving its markers too.
+  Don't add `path:start:end` includes of `src/ezpz/examples` —
+  `tests/test_docs_snippets.py` rejects them and checks every section
+  exists. Example-page command lines are checked against each module's
+  parser by `tests/test_docs_example_flags.py`.
 
 ## Commits & PRs
 
@@ -68,9 +74,16 @@ Guidance for AI coding assistants (and humans) working in this repo.
 - **Every PR needs a `release:` label before merge**: one of
   `release:patch`, `release:minor`, `release:major`, or `release:skip`.
   There is no default-to-patch — pick deliberately. Merging triggers
-  `.github/workflows/release-on-merge.yml` to bump the version (via
-  `hatch version`), append a `CHANGELOG.md` entry, tag, and cut a GitHub
-  release (except `release:skip`).
+  `.github/workflows/release-on-merge.yml`, which releases **everything
+  merged since the last `v*` tag** at the **highest** bump among those PRs'
+  labels: it bumps the version (via `hatch version`), appends a
+  `CHANGELOG.md` entry, tags, and cuts a GitHub release. A range that is all
+  `release:skip` releases nothing. Any PR in the range with no release
+  label, or with two bump labels, fails the run before anything is pushed —
+  label it and re-run the job. Two PRs merged in quick succession therefore
+  ship as one release; the later PR's run sees its merge commit already
+  tagged and exits (a re-run after a partial failure resumes instead of
+  bumping again).
 - **Merge with a merge commit, not squash.** `release-on-merge.yml` builds
   the changelog + release notes from `git log --pretty=%s {prev_tag}..HEAD`
   — i.e. *every* commit in the range. A merge commit preserves each

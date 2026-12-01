@@ -8,6 +8,7 @@ Run ``python3 -m ezpz.examples.fsdp --help`` for the full list of
 flags and their current defaults.
 """
 
+# --8<-- [start:imports]
 # Based on: https://github.com/pytorch/examples/blob/master/mnist/main.py
 from torch.nn.parallel import DistributedDataParallel
 from torch.utils.data import DistributedSampler, DataLoader
@@ -38,6 +39,7 @@ from ezpz.examples._presets import arg_provided as _arg_provided
 from ezpz.profile import profiling_context_from_args
 
 logger = ezpz.get_logger(__name__)
+# --8<-- [end:imports]
 
 
 fp = Path(__file__)
@@ -61,6 +63,7 @@ OUTPUT_DIR = Path(os.getcwd()).joinpath("outputs", fname)
 # FSDP wrapping / sharding stress test, NOT as a sensible production
 # architecture. CNN scaling is also choppy due to integer channel
 # constraints; sizes are within ~±25% of the ideal ladder ratios.
+# --8<-- [start:model_presets]
 MODEL_PRESETS = {
     "debug": {
         "conv1_channels": 8,
@@ -117,8 +120,10 @@ MODEL_PRESET_FLAGS = {
     "conv2_channels": ["--conv2-channels"],
     "fc_dim": ["--fc-dim"],
 }
+# --8<-- [end:model_presets]
 
 
+# --8<-- [start:net]
 class Net(nn.Module):
     """Simple CNN classifier used in the FSDP example."""
 
@@ -170,8 +175,10 @@ class Net(nn.Module):
         x = self.fc2(x)
         output = F.log_softmax(x, dim=1)
         return output
+        # --8<-- [end:net]
 
 
+# --8<-- [start:train]
 @ezpz.timeitlogit(rank=ezpz.get_rank())
 def train(
     model: nn.Module | DistributedDataParallel | FSDP,
@@ -239,8 +246,10 @@ def train(
         "dt_per_step": epoch_dt / max(num_batches, 1),
         "train_loss": (local_loss[0] / local_loss[1]).item(),
     }
+    # --8<-- [end:train]
 
 
+# --8<-- [start:test]
 @ezpz.timeitlogit(rank=ezpz.get_rank())
 def test(model, test_loader):
     """Evaluate model on validation data and gather metrics."""
@@ -271,8 +280,10 @@ def test(model, test_loader):
         "test_loss": (local_stats[0] / local_stats[2]).item(),
         "test_acc": (100.0 * local_stats[1] / local_stats[2]).item(),
     }
+    # --8<-- [end:test]
 
 
+# --8<-- [start:prepare_model_optimizer_and_scheduler]
 def prepare_model_optimizer_and_scheduler(args: argparse.Namespace) -> dict:
     """Create the FSDP-wrapped model, optimizer, and LR scheduler."""
     device_type = ezpz.distributed.get_torch_device_type()
@@ -334,8 +345,10 @@ def prepare_model_optimizer_and_scheduler(args: argparse.Namespace) -> dict:
         "scheduler": scheduler,
         "model_flops": _model_flops,
     }
+    # --8<-- [end:prepare_model_optimizer_and_scheduler]
 
 
+# --8<-- [start:get_data]
 def get_data(args: argparse.Namespace) -> dict:
     """Load train/test datasets according to args.dataset."""
     # data_prefix_fallback = Path(os.getcwd()).joinpath(
@@ -406,8 +419,10 @@ def get_data(args: argparse.Namespace) -> dict:
         raise ValueError(f"Unsupported dataset: {args.dataset}")
 
     return data
+    # --8<-- [end:get_data]
 
 
+# --8<-- [start:fsdp_main_setup]
 @ezpz.timeitlogit(rank=ezpz.get_rank())
 def fsdp_main(args: argparse.Namespace) -> None:
     """Main training loop orchestrating data, model, and logging."""
@@ -427,7 +442,9 @@ def fsdp_main(args: argparse.Namespace) -> None:
     optimizer = tmp["optimizer"]
     scheduler = tmp["scheduler"]
     _model_flops = tmp.get("model_flops", 0)
+    # --8<-- [end:fsdp_main_setup]
 
+    # --8<-- [start:fsdp_main_loop]
     outdir = get_example_outdir(WBPROJ_NAME)
     logger.info("Outputs will be saved to %s", outdir)
     metrics_path = outdir.joinpath(f"metrics-{rank}.jsonl")
@@ -480,7 +497,9 @@ def fsdp_main(args: argparse.Namespace) -> None:
             # across the whole training+eval epoch.
             merged |= ezpz.get_memory_metrics()
             logger.info(history.update(merged))
+    # --8<-- [end:fsdp_main_loop]
 
+    # --8<-- [start:fsdp_main_finalize]
     train_end = time.perf_counter()
     logger.info(
         " ".join(
@@ -514,6 +533,7 @@ def fsdp_main(args: argparse.Namespace) -> None:
             dataset_fname="train",
         )
         del dataset  # logged by finalize()
+    # --8<-- [end:fsdp_main_finalize]
 
 
 # `_arg_provided` is imported from `ezpz.examples._presets` — single
@@ -678,7 +698,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return args
 
 
+# --8<-- [start:entrypoint]
 if __name__ == "__main__":
     args = parse_args()
     fsdp_main(args=args)
     ezpz.cleanup()
+# --8<-- [end:entrypoint]

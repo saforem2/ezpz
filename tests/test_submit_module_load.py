@@ -226,3 +226,34 @@ def test_tarball_env_extracts_to_shared_workdir(tmp_path, suffix, top):
     assert "/tmp/" not in "".join(
         ln for ln in script.splitlines() if ln.startswith("_EZPZ_ENV=")
     )
+
+
+# ── CCL_OP_SYNC default is PBS (ALCF/oneCCL) only ─────────────────────────
+
+
+def _local_dry_run(*options: str) -> str:
+    result = _invoke("--dry-run", "--no-launch", *options, "--", "true")
+    assert result.exit_code == 0, result.output
+    return result.output
+
+
+def test_module_load_ccl_default_skipped_for_slurm():
+    out = _local_dry_run("--scheduler", "SLURM", "--ml", "foo")
+    assert "module load foo" in out
+    assert "CCL_OP_SYNC" not in out
+
+
+def test_module_load_ccl_default_kept_for_pbs():
+    out = _local_dry_run("--scheduler", "PBS", "--ml", "foo")
+    assert "module load foo" in out
+    assert 'export CCL_OP_SYNC="${CCL_OP_SYNC:-1}"' in out
+
+
+def test_module_load_ccl_default_skipped_for_remote_slurm_host():
+    result = _invoke(
+        "--remote", "perlmutter", "--dry-run", "--no-launch",
+        "--ml", "foo", "--", "true",
+    )
+    assert result.exit_code == 0, result.output
+    assert "#SBATCH" in result.output
+    assert "CCL_OP_SYNC" not in result.output

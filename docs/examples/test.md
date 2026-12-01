@@ -77,13 +77,13 @@ ezpz launch python3 -m ezpz.examples.test
 
 `DDP` is imported directly because this example uses vanilla data-parallel
 wrapping (no FSDP). `build_test_parser` from `ezpz.cli.flags` provides a
-shared argument parser so CLI flags like `--epochs`, `--lr`, and `--compile`
+shared argument parser so CLI flags like `--train-iters`, `--batch-size`, and `--compile`
 are consistent across all built-in examples. `get_profiling_context` lets
 the example optionally run under PyTorch Profiler or pyinstrument without
 changing the training loop.
 
-```python title="src/ezpz/examples/test.py:1:36"
---8<-- "src/ezpz/examples/test.py:1:36"
+```python title="src/ezpz/examples/test.py"
+--8<-- "src/ezpz/examples/test.py:imports"
 ```
 
 `START_TIME` is captured at import time so end-to-end wall-clock timings
@@ -102,8 +102,8 @@ mimicking real architectures). `MODEL_ALIASES` makes long-form spellings
 work too — `--model xlarge` or `--model extra-large` both resolve to
 `xl`, and the same pattern applies to `xxl`/`xxxl`.
 
-```python title="src/ezpz/examples/test.py:38:108"
---8<-- "src/ezpz/examples/test.py:38:108"
+```python title="src/ezpz/examples/test.py"
+--8<-- "src/ezpz/examples/test.py:model_presets"
 ```
 
 `MODEL_PRESET_FLAGS` maps each preset field to its CLI flags so that
@@ -117,15 +117,15 @@ All runtime configuration lives in a single dataclass. `__post_init__`
 creates the output directory, broadcasts the timestamp across ranks, and
 builds the profiling context manager.
 
-```python title="src/ezpz/examples/test.py:77:150"
---8<-- "src/ezpz/examples/test.py:77:150"
+```python title="src/ezpz/examples/test.py"
+--8<-- "src/ezpz/examples/test.py:train_config"
 ```
 
 `get_torch_dtype()` converts the string `dtype` field into the
 corresponding `torch.dtype`:
 
-```python title="src/ezpz/examples/test.py:152:175"
---8<-- "src/ezpz/examples/test.py:152:175"
+```python title="src/ezpz/examples/test.py"
+--8<-- "src/ezpz/examples/test.py:get_torch_dtype"
 ```
 
 </details>
@@ -140,8 +140,8 @@ Class-level attributes capture distributed topology at definition time.
 `__post_init__` moves the model to the device, initializes the
 `History` tracker, optionally sets up W&B, and builds the dataloader.
 
-```python title="src/ezpz/examples/test.py:178:240"
---8<-- "src/ezpz/examples/test.py:178:240"
+```python title="src/ezpz/examples/test.py"
+--8<-- "src/ezpz/examples/test.py:trainer_init"
 ```
 
 #### `_build_dataloader`
@@ -149,8 +149,8 @@ Class-level attributes capture distributed topology at definition time.
 Constructs the training `DataLoader`. Currently supports MNIST via
 `ezpz.data.vision.get_mnist`; only rank 0 downloads the data.
 
-```python title="src/ezpz/examples/test.py:242:272"
---8<-- "src/ezpz/examples/test.py:242:272"
+```python title="src/ezpz/examples/test.py"
+--8<-- "src/ezpz/examples/test.py:build_dataloader"
 ```
 
 #### `_forward_step`
@@ -159,8 +159,8 @@ Fetches a batch, reshapes/pads inputs to match the model's expected
 feature dimension, runs the forward pass, and computes cross-entropy
 loss and accuracy. Returns both a metrics dict and the raw loss tensor.
 
-```python title="src/ezpz/examples/test.py:297:313"
---8<-- "src/ezpz/examples/test.py:297:313"
+```python title="src/ezpz/examples/test.py"
+--8<-- "src/ezpz/examples/test.py:forward_step"
 ```
 
 #### `_backward_step`
@@ -169,8 +169,8 @@ Runs backpropagation and the optimizer step. Branches on whether the
 backend is DeepSpeed (which manages its own `.backward()` / `.step()`)
 or standard PyTorch.
 
-```python title="src/ezpz/examples/test.py:315:326"
---8<-- "src/ezpz/examples/test.py:315:326"
+```python title="src/ezpz/examples/test.py"
+--8<-- "src/ezpz/examples/test.py:backward_step"
 ```
 
 #### `train_step`
@@ -178,8 +178,8 @@ or standard PyTorch.
 One full optimizer step: forward, backward, zero-grad. Logs metrics at
 `log_freq` intervals and prints summaries at `print_freq` intervals.
 
-```python title="src/ezpz/examples/test.py:328:352"
---8<-- "src/ezpz/examples/test.py:328:352"
+```python title="src/ezpz/examples/test.py"
+--8<-- "src/ezpz/examples/test.py:train_step"
 ```
 
 #### `train`
@@ -187,8 +187,8 @@ One full optimizer step: forward, backward, zero-grad. Logs metrics at
 The outer training loop. Iterates for `config.train_iters` steps and
 optionally advances the PyTorch profiler each step.
 
-```python title="src/ezpz/examples/test.py:376:384"
---8<-- "src/ezpz/examples/test.py:376:384"
+```python title="src/ezpz/examples/test.py"
+--8<-- "src/ezpz/examples/test.py:trainer_train"
 ```
 
 #### `finalize`
@@ -196,40 +196,8 @@ optionally advances the PyTorch profiler each step.
 Flushes the `History` tracker, generates plots (rank 0 only), and
 optionally logs the final dataset to W&B.
 
-```python title="src/ezpz/examples/test.py" linenums="372"
-    @ezpz.timeitlogit(rank=ezpz.get_rank())
-    def finalize(
-        self, outdir: Optional[str | Path | os.PathLike] = None
-    ) -> Dataset:
-        """Flush profilers and return the aggregated training dataset."""
-        import ambivalent
-        import matplotlib.pyplot as plt
-
-        plt.style.use(ambivalent.STYLES["ambivalent"])
-        outdir = Path(outdir) if outdir is not None else self.config.outdir
-        env_info = self._gather_environment_snapshot()
-        dataset = self.history.finalize(
-            run_name="ezpz.examples.test",
-            dataset_fname="train",
-            warmup=self.config.warmup,
-            save=False,  # XXX: don't bother saving test data
-            plot=(self.rank == 0),
-            outdir=outdir,
-            env_info=env_info,
-        )
-        logger.info(f"{dataset=}")
-        if wandb is not None and ezpz.verify_wandb() and not WANDB_DISABLED:
-            try:
-                wandb.log(
-                    {
-                        "train_metrics": wandb.Table(
-                            dataframe=dataset.to_dataframe()
-                        )
-                    }
-                )
-            except Exception:
-                logger.warning("Failed to log final dataset to wandb")
-        return dataset
+```python title="src/ezpz/examples/test.py"
+--8<-- "src/ezpz/examples/test.py:finalize"
 ```
 
 </details>
@@ -239,8 +207,8 @@ optionally logs the final dataset to W&B.
 Standalone loss function using cross-entropy. Cast to `float32` before
 computing to avoid issues with reduced-precision dtypes.
 
-```python title="src/ezpz/examples/test.py:608:611"
---8<-- "src/ezpz/examples/test.py:608:611"
+```python title="src/ezpz/examples/test.py"
+--8<-- "src/ezpz/examples/test.py:calc_loss"
 ```
 
 </details>
@@ -251,8 +219,8 @@ Moves the model to the appropriate device, creates an Adam optimizer,
 and wraps the model in `DDP` when running multi-rank. Falls back to CPU
 on MPS since MPS does not support `torch.distributed` collectives.
 
-```python title="src/ezpz/examples/test.py:614:690"
---8<-- "src/ezpz/examples/test.py:614:690"
+```python title="src/ezpz/examples/test.py"
+--8<-- "src/ezpz/examples/test.py:build_model_and_optimizer"
 ```
 
 </details>
@@ -263,8 +231,8 @@ Orchestrates the full training run: builds the `SequentialLinearNet`
 model, wraps it with `build_model_and_optimizer`, constructs a `Trainer`,
 runs the training loop, finalizes history, and logs timings.
 
-```python title="src/ezpz/examples/test.py:614:722"
---8<-- "src/ezpz/examples/test.py:614:722"
+```python title="src/ezpz/examples/test.py"
+--8<-- "src/ezpz/examples/test.py:train"
 ```
 
 </details>
@@ -275,8 +243,8 @@ Entry point for `python -m ezpz.examples.test`. Parses CLI args, calls
 `setup_torch` (with optional tensor/pipeline/context parallelism),
 enters the profiling context, and kicks off `train()`.
 
-```python title="src/ezpz/examples/test.py:451:533"
---8<-- "src/ezpz/examples/test.py:451:533"
+```python title="src/ezpz/examples/test.py"
+--8<-- "src/ezpz/examples/test.py:main"
 ```
 
 </details>
@@ -285,8 +253,8 @@ enters the profiling context, and kicks off `train()`.
 
 Calls `main()`, tears down the distributed process group, and exits.
 
-```python title="src/ezpz/examples/test.py:725:730"
---8<-- "src/ezpz/examples/test.py:725:730"
+```python title="src/ezpz/examples/test.py"
+--8<-- "src/ezpz/examples/test.py:main_guard"
 ```
 
 </details>

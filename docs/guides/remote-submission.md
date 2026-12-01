@@ -79,6 +79,34 @@ put setup inside that script instead. The Python API's `env_setup` remains raw
 shell. For local default setup, `EZPZ_SETUP_ENV` retains its script/inline-shell
 behavior; it is not an environment-prefix option.
 
+### Modules and tarball environments
+
+`--module-load MOD` (aliases `--module`, `--ml`; repeatable) adds a
+`module load MOD` line to the job shell, after `cd` into the workdir and
+before `--env` is activated. It composes with `--env` and is mutually
+exclusive with `--env-setup-script`; put module loads in the script when you
+use one. With `--ml` and no `--env`, the job checks that `ezpz` is on `PATH`
+after the modules load and exits with a clear error if not.
+
+```bash
+ezpz submit aurora --dry-run -N 2 -q debug -A ACCOUNT \
+    --workdir /shared/PROJECT/USER/runs/example \
+    --ml frameworks \
+    --env /shared/PROJECT/USER/venvs/train.tar.gz \
+    -- python3 -m ezpz.examples.test --model debug
+```
+
+`--env` also accepts a tarball (`*.tar.gz`, `*.tgz`, `*.tar`). The job
+extracts it to `.ezpz-env-$PBS_JOBID` (`$SLURM_JOB_ID` on Slurm) inside the
+job workdir, descends into a single top-level directory such as `.venv/` if
+there is one, and activates the result like any other prefix. The workdir is
+shared, so every node sees the same copy. The extracted directory is not
+cleaned up, and ezpz does not upload the tarball: stage it on target-side
+shared storage.
+
+Both options are generated-command features; `ezpz submit job.pbs` rejects
+them along with `--env` and `--env-setup-script`.
+
 !!! warning "Migrating the old `--env`"
 
     `--env` no longer accepts inline shell. A `*.sh`/`*.bash` value passed to
@@ -144,6 +172,22 @@ uvx alcf-tokens login iri
 Or for a persistent install: `uv tool install alcf-tokens` then `alcf-tokens login iri`.
 
 `ALCF_IRI_TOKEN` is honoured if you would rather supply one directly.
+
+**Where IRI job output goes.** IRI submits from its own API host, so ezpz
+picks the output path:
+
+- with `--workdir DIR`: `DIR/ezpz-iri.out` and `DIR/ezpz-iri.err`;
+- without it: `/home/<user>/ezpz-iri-<YYYYmmdd-HHMMSS>-<rand>.out` and `.err`.
+  `<user>` must be configured: `EZPZ_REMOTE_USER`, or an explicit `User` for
+  that host in `~/.ssh/config`. It is never guessed from your local login,
+  since the IRI token does not reveal your facility username. If neither is
+  set, `--backend iri` refuses and asks for `--workdir`, and `auto` falls back
+  to SSH. The path is printed after the job id (`# stdout: ...`), and
+  `ezpz fetch JOB_ID --remote HOST` finds it.
+
+Before v0.38.1 the default was `/tmp/ezpz-iri.out` on the IRI API host, which
+no one can read, and the job was always named `ezpz`. Now it gets the same
+name as the SSH path (`--job-name`, or the one derived from the command).
 
 ## Backend choice and retry safety
 
