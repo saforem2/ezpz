@@ -1010,7 +1010,8 @@ ezpz_setup_conda_sirius() {
 		echo "Found existing python at: $(which python3)"
 		# An existing env does not guarantee the Sirius CUDA 13 runtime. Load
 		# only its system modules here; do not replace a caller's Python env.
-		return ezpz_sirius_load_cuda13_modules
+		ezpz_sirius_load_cuda13_modules
+		return $?
 	fi
 	local _module_root="${EZPZ_SIRIUS_MODULE_ROOT:-/soft/modulefiles}"
 	if [[ -d "${_module_root}" ]]; then
@@ -1031,7 +1032,8 @@ ezpz_setup_conda_sirius() {
 		shell_name=$(basename "${SHELL}")
 		eval "$("${MAMBA_ROOT_PREFIX}/bin/micromamba" shell hook --shell "${shell_name}")"
 		if micromamba activate 2024-04-23; then
-			return ezpz_sirius_load_cuda13_modules
+			ezpz_sirius_load_cuda13_modules
+			return $?
 		fi
 		log_message WARN "ezpz_setup_conda_sirius: micromamba activate 2024-04-23 failed; trying remaining sources"
 	fi
