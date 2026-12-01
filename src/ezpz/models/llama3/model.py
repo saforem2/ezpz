@@ -14,7 +14,6 @@ from torch import nn
 from ezpz.models.attention import build_attention
 
 # from torchtitan.models.attention import build_attention
-# from torchtitan.protocols.train_spec import ModelProtocol
 
 from .args import TransformerModelArgs
 
@@ -402,7 +401,7 @@ class TransformerBlock(nn.Module):
         self.feed_forward.init_weights(self.weight_init_std)
 
 
-class Transformer(nn.Module, ModelProtocol):
+class Transformer(nn.Module):
     """
     Transformer Module
 
