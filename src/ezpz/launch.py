@@ -147,6 +147,19 @@ def _run_with_watchdog(
             # Cap sleep so we still notice process exit promptly.
             sleep_for = min(1.0, max(0.1, idle_timeout_s - idle_for))
             time.sleep(sleep_for)
+    except BaseException:
+        # Interrupted (SIGTERM -> SystemExit, Ctrl-C): take the launcher
+        # down before the caller tears down anything it depends on (e.g.
+        # Copper), instead of leaving live ranks behind. subprocess.run on
+        # the no-timeout path already does this.
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=_WATCHDOG_KILL_GRACE_S)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+        raise
     finally:
         # Always give the reader thread a chance to flush remaining
         # buffered output — covers normal exit, watchdog kill, and any
