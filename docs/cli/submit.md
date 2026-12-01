@@ -19,6 +19,9 @@ the job shell (repeatable: `--ml cray-mpich --ml PrgEnv-gnu`), composable with
 With `--ml` alone (no `--env`), the job checks that `ezpz` is on `PATH` after the
 module loads and stops with a clear error if not, rather than failing later with
 `ezpz: command not found`; add `--env` for a venv that has ezpz, or `--no-launch`.
+On PBS targets (Aurora/Sunspot), `--ml` alone also exports
+`CCL_OP_SYNC="${CCL_OP_SYNC:-1}"`, the oneCCL default managed setup would have
+set; SLURM targets get no CCL default.
 Either form replaces managed environment setup; ezpz does not download scripts or
 install packages into your explicit environment.
 

@@ -67,17 +67,25 @@ main.add_command(update_cmd, name="update")
 
 
 @main.command(
-    name="tar-env", context_settings={"ignore_unknown_options": True}
+    name="tar-env",
+    context_settings={"ignore_unknown_options": True},
+    add_help_option=False,
 )
 @click.argument("args", nargs=-1, type=click.UNPROCESSED)
 def tar_env_cmd(args: tuple[str, ...]) -> None:
-    """Create (or locate) a tarball for the current environment."""
+    """Create (or locate) a tarball for the current environment.
+
+    \b
+    Options (parsed by `ezpz tar-env --help`):
+      --overwrite        Re-create the tarball even if one exists
+      --env-prefix PATH  Environment to pack (default: active env)
+    """
     from ezpz.utils import tar_env as tar_env_module
 
-    rc = tar_env_module.main()
-
-    # rc = tar_env_module.main(_ensure_sequence(args))
-    # _handle_exit_code(rc)
+    # Always pass a list so argparse never falls back to sys.argv[1:]
+    # (which would contain "tar-env").
+    rc = tar_env_module.main(list(args))
+    _handle_exit_code(rc)
 
 
 @main.command(name="yeet", context_settings={"ignore_unknown_options": True})
