@@ -9,8 +9,11 @@ XPU). Linked from `../SKILL.md`.
   a bare `mpiexec` supplies no CPU binding, so ranks land wherever the OS
   puts them — a confound for a timing-sensitive, nondeterministic hang,
   and an entire #252 campaign ran that way before anyone noticed.
-  `ezpz launch` also has `--timeout`, so there is no reason to wrap it in
-  `timeout(1)` for the launcher's own sake. Bare `mpiexec` is defensible
+  `ezpz launch --timeout N` is an **idle-output** watchdog (SIGTERM, exit
+  124 after N s with no stdout/stderr), not a wall-clock limit — a run
+  that keeps printing can go forever. It catches silent collective hangs;
+  for a fixed per-arm budget keep `timeout(1)` around the launch, and
+  reap ranks afterwards (below), since `timeout` kills only the launcher. Bare `mpiexec` is defensible
   only for non-training fan-out (unpacking a venv one-per-node, reaping
   ranks — see below) where there is no rank topology to compute; say so
   in a comment.

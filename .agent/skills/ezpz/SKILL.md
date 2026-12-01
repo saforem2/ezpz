@@ -44,7 +44,7 @@ wraps with `ezpz launch` (hostfile + CPU binding). Always prefer it.
 | remote smoke (one node) | `ezpz submit --remote <host> -N 1 -q debug --time 00:30:00 -- python3 -m ezpz.examples.test` | then `ezpz status` / `ezpz fetch` |
 | multi-node training | `ezpz submit -N 2 -q debug -A <acct> --filesystems home,flare -- python3 -m ezpz.examples.fsdp_tp --model large --tp 2` | add `--gpus-per-node`, `-C gpu` on Perlmutter |
 | watch progress | `ezpz status --limit 10` (fanout), `ezpz status --remote <host> --limit 5`, `ezpz fetch $JID --remote <host> --lines 40` | fanout is zero-scrape; see `docs/cli/status.md`, `docs/cli/fetch.md` |
-| cancel / extend | `ezpz cancel $JID --remote <host> --dry-run`, `ezpz extend $JID --remote <host> --time 02:00:00` | both take `--backend [auto\|ssh\|iri]` (SSH = `qdel`/`qalter`); `JOB_ID` is required, even with `--dry-run`; see `docs/cli/cancel.md`, `docs/cli/extend.md` |
+| cancel / extend | `ezpz cancel $JID --remote <host> --dry-run`, `ezpz extend $JID --remote <host> --time 02:00:00` | both take `--backend [auto\|ssh\|iri]` (SSH = `qdel`/`qalter`); `JOB_ID` is required, even with `--dry-run`, and comes **first** (`ezpz extend $JID aurora`, not `ezpz extend aurora $JID`). **Never `ezpz cancel $JID --dry-run` without `--remote`** — until fixed (see PR for cancel `--dry-run`), the local path runs `qdel`/`scancel` before checking `--dry-run`; see `docs/cli/cancel.md`, `docs/cli/extend.md` |
 | local launch | `ezpz launch python3 -m ezpz.examples.fsdp --model small` | computes hostfile + `--cpu-bind`, `--timeout`; see `docs/cli/launch/index.md` |
 | benchmark sweep | `ezpz benchmark --model small` | see `docs/cli/benchmark.md` |
 | CLI from an uninstalled checkout | `python3 -c "from ezpz.cli import main; main()" <cmd>` | `python3 -m ezpz.cli` does **not** work (package, no `__main__`); `python3 -m ezpz.examples.<name>` does |
@@ -84,7 +84,7 @@ ezpz submit --help
 
 Key flags: `--remote` (or positional `ezpz submit aurora …`), `--backend [auto|ssh|iri]`, `-N` nodes, `-q` queue, `-A` account, `-t`/`--time` walltime, `--workdir` (must exist; PBS defaults to `$PBS_O_WORKDIR/ezpz-$PBS_JOBID`, Slurm to `$SLURM_SUBMIT_DIR/ezpz-$SLURM_JOB_ID`), `--filesystems`, `--job-name`, `--no-launch`, `--no-strict`, `--dry-run`, `--gpus-per-node`, `-C` constraint, `--copper` (see "Launch"). Those resource flags apply only to generated commands.
 
-**Environment flags** (all explicit — each replaces the managed `curl … utils.sh` bootstrap; details under "Remote control"):
+**Environment flags** (all explicit — each replaces the managed `curl … utils.sh` bootstrap; details under "Remote control"). Caveat: `--ml` without `--env` still runs an inherited `EZPZ_SETUP_ENV` from the submitting shell (which may download/install), so `unset EZPZ_SETUP_ENV` for module-only setup:
 
 - `--env PREFIX` — existing venv/conda/Python prefix on the target. Shorthands: `--env x.sh|x.bash` is auto-routed to `--env-setup-script`; `--env x.tar.gz|x.tgz|x.tar` is extracted into `.ezpz-env-$PBS_JOBID` in the job workdir (shared FS, so every node sees it — not `/tmp`) and activated.
 - `--env-setup-script PATH` — target-side script sourced before `--env`.
@@ -456,7 +456,9 @@ was documented here); since v0.28.2 (#262) `run_all.py` falls back to
 - **`ls glob | wc -l` kills a strict job script.** With no match, `ls`
   exits 2; under `set -eo pipefail` (which `ezpz submit` emits by
   default) that aborts the job. Count with
-  `compgen -G 'glob' | wc -l` or `find DIR -name 'pat' | wc -l`.
+  `find DIR -maxdepth 1 -name 'pat' | wc -l` (or
+  `(compgen -G 'glob' || true) | wc -l`). Bare `compgen -G 'glob' | wc -l`
+  is **not** a fix: `compgen` also exits 1 on no match and still aborts.
 - **`debug` queues take one queued job per user** on Aurora and Polaris.
   A campaign that submits N jobs at once gets N-1 rejected; use a feeder
   that submits the next job as a slot frees.
@@ -466,16 +468,16 @@ was documented here); since v0.28.2 (#262) `run_all.py` falls back to
 
 Read `docs/guides/remote-submission.md` + the CLI pages under `docs/cli/` for the full contract. Summary for agents (status/fetch/logs: see "Status / fetch / logs" above; no-double-launch: see "Quick dispatch"):
 
-- **Positional sugar:** `ezpz submit aurora ...` ≡ `ezpz submit --remote aurora ...`. Same for `status`/`cancel`/`extend` (`ezpz status aurora --limit 5` lists your jobs on Aurora; job IDs are numeric, hosts alphabetic — no ambiguity).
+- **Positional sugar:** `ezpz submit aurora ...` ≡ `ezpz submit --remote aurora ...`. `ezpz status aurora --limit 5` lists your jobs on Aurora. `cancel`/`extend` take the job ID **first**, host second: `ezpz cancel $JID aurora`, `ezpz extend $JID aurora --time 02:00:00` (`ezpz extend aurora $JID` fails); `--remote <host>` works for all of them.
 - **Auto is IRI-first** on Aurora/Polaris/Crux, SSH elsewhere, for generated commands only; an existing job script always goes over SSH. Run `uvx alcf-tokens login iri` on the machine invoking ezpz, or supply `ALCF_IRI_TOKEN` there. Scheduler rejections must not trigger a retry. Verify ambiguous mutation failures before resubmitting.
 - **IRI before v0.35.2 ran nothing.** The IRI API collapses newlines, so a default `ezpz submit --remote aurora|polaris …` (auto → IRI) became a single comment line that **exited 0 having run nothing** (Polaris job 7904590). v0.35.2+ base64-wraps the script. On older ezpz, upgrade or pass `--backend ssh`.
 - **Where IRI output lands.** With `--workdir`: `WORKDIR/ezpz-iri.{out,err}`. Without it, up to v0.38.0 it went to `/tmp/ezpz-iri.{out,err}` on the IRI API host, which no user can read, so `ezpz fetch` finds nothing — pass `--workdir` (or `--backend ssh`). PR #311 (open as of this writing) changes the default to `/home/<user>/ezpz-iri-<stamp>.{out,err}` and prints the path at submit.
 - **Choose the environment first:** `--env PATH` selects an existing venv/conda/Python prefix (or a Python executable under `PREFIX/bin/`). `--env-setup-script PATH` sources a target-side shell script **before** selecting `--env`; `--ml MOD` emits `module load` lines before `--env`. Use script+env or ml+env for module-dependent environments. None of them uploads files. Scripts/environment paths must be visible to compute nodes; prefer absolute shared paths. Flag details and shorthands: "Submit — flags worth knowing".
-- **Explicit means explicit:** any environment option replaces the managed environment bootstrap, without injecting a curl download or package install. Env-only does not load site modules (add `--ml`); script-only owns all setup. Install ezpz in the selected environment before using the launch wrapper (a tarball/prefix `--env` missing `bin/ezpz` exits 1). Existing scheduler scripts reject these flags; put setup inside the script. Old `--env setup.sh` usage still works (auto-routed to `--env-setup-script`); old **inline-shell** `--env "module load …"` does not — move it to `--ml` or a setup script. The Python API's `env_setup` remains raw shell.
+- **Explicit means explicit:** any environment option replaces the managed environment bootstrap, without injecting a curl download or package install — except that `--ml` without `--env`/`--env-setup-script` still runs an inherited `EZPZ_SETUP_ENV` (`remote_env.py` `build_env_setup`); `unset EZPZ_SETUP_ENV` before a module-only submit. Env-only does not load site modules (add `--ml`); script-only owns all setup. Install ezpz in the selected environment before using the launch wrapper (a tarball/prefix `--env` missing `bin/ezpz` exits 1). Existing scheduler scripts reject these flags; put setup inside the script. Old `--env setup.sh` usage still works (auto-routed to `--env-setup-script`); old **inline-shell** `--env "module load …"` does not — move it to `--ml` or a setup script. The Python API's `env_setup` remains raw shell.
 - **Remote workdir:** choose it before environment setup, even with overrides. PBS defaults to `$PBS_O_WORKDIR/ezpz-$PBS_JOBID`, Slurm to `$SLURM_SUBMIT_DIR/ezpz-$SLURM_JOB_ID`; both use a job-specific `$HOME` fallback. Bases must be shared FS, never assume node-local `/tmp` is shared. Explicit `--workdir` is used exactly (no suffix) and must already exist. `mkdir`/`cd` failures stop the job even with `--no-strict`. Local submissions retain their cwd.
 - **Offline setup:** with no environment option, the remote managed bootstrap still downloads `utils.sh` and may install ezpz. Compute-node internet is not guaranteed; prefer a staged setup script and prebuilt environment. Recognized ALCF targets (Aurora, Sunspot, Polaris, Crux, Sophia, Sirius) get proxy settings before setup; non-ALCF targets do not.
 - **Preflight (hand-written scripts):** `.agent/skills/ezpz/preflight/preflight.sh <worktree> [venv] [machine] [job-script]` — see `/ezpz:preflight`. `ezpz submit` already covers most gates; use preflight for experiment harnesses and worktree/venv staging.
-- **Useful commands:** `ezpz status --json`, `ezpz cancel $JID --dry-run`, `ezpz extend $JID --time`, `ezpz resources`, `ezpz incidents`, `ezpz fetch`, `ezpz logs --example test`, `ezpz completion`.
+- **Useful commands:** `ezpz status --json`, `ezpz cancel $JID --remote <host> --dry-run` (never without `--remote`; see Quick dispatch), `ezpz extend $JID <host> --time`, `ezpz resources`, `ezpz incidents`, `ezpz fetch`, `ezpz logs --example test`, `ezpz completion`.
 
 ## Known open issues
 
