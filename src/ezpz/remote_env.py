@@ -7,6 +7,7 @@ Two modes:
 """
 
 import shlex
+from pathlib import Path
 
 
 REMOTE_PROLOG = """\
@@ -58,6 +59,43 @@ def _strict_setup(commands: list[str]) -> str:
     )
 
 
+def _tarball_relocate() -> str:
+    """Return shell that repairs an extracted env's recorded prefix.
+
+    conda-pack archives ship ``bin/conda-unpack``, which rewrites every
+    prefix reference; run it with the env's own interpreter. Otherwise run
+    :mod:`ezpz.venv_relocate` (embedded as source, since ezpz need not be
+    installed in the archive) with the extracted venv's interpreter, which
+    works before activation because it only needs ``pyvenv.cfg`` beside it
+    and the base interpreter named by ``home``. If no interpreter runs,
+    leave the env untouched: the activation check below still refuses a
+    venv that selects its old prefix.
+
+    Returns:
+        Shell commands that expect ``$_EZPZ_ENV`` to be the resolved prefix.
+    """
+    source = (Path(__file__).with_name("venv_relocate.py")).read_text()
+    return f"""\
+_EZPZ_RELOC_PY=""
+for _EZPZ_CANDIDATE in "$_EZPZ_ENV/bin/python3" "$_EZPZ_ENV/bin/python"; do
+    if [[ -x "$_EZPZ_CANDIDATE" ]] && "$_EZPZ_CANDIDATE" -I -S -c "" 2>/dev/null; then
+        _EZPZ_RELOC_PY="$_EZPZ_CANDIDATE"
+        break
+    fi
+done
+if [[ -f "$_EZPZ_ENV/bin/conda-unpack" ]]; then
+    if [[ -n "$_EZPZ_RELOC_PY" ]]; then
+        "$_EZPZ_RELOC_PY" "$_EZPZ_ENV/bin/conda-unpack"
+    else
+        echo "[ezpz] cannot run conda-unpack: no working python in $_EZPZ_ENV/bin" >&2
+    fi
+elif [[ -n "$_EZPZ_RELOC_PY" ]]; then
+    "$_EZPZ_RELOC_PY" -I -S -c {shlex.quote(source)} "$_EZPZ_ENV" \\
+        || echo "[ezpz] warning: could not relocate $_EZPZ_ENV" >&2
+fi
+"""
+
+
 def build_env_setup(
     env_path: str | None = None,
     setup_script: str | None = None,
@@ -96,6 +134,7 @@ def build_env_setup(
             return _strict_setup([detect_env_setup()])
         return None
     parts = []
+    relocate_part: str | None = None
     if env_path is not None:
         # Tarball shorthand: --env /path/to/env.tar.gz extracts and
         # activates it (complements `ezpz tar-env` + `ezpz yeet`). Extract
@@ -124,7 +163,12 @@ done
 if [[ ! -d "$_EZPZ_ENV/bin" && $_EZPZ_N -eq 1 && -d "$_EZPZ_ONE" ]]; then
     _EZPZ_ENV="$_EZPZ_ONE"
 fi
+_EZPZ_ENV="$(cd "$_EZPZ_ENV" && pwd -P)" || exit 1
 """)
+            # Relocate after --env-setup-script (appended below): it may
+            # supply the modules or library paths the archived interpreter
+            # needs just to start.
+            relocate_part = _tarball_relocate()
         else:
             parts.append(f"""\
 _EZPZ_ENV={shlex.quote(env_path)}
@@ -139,6 +183,8 @@ if [[ "$_EZPZ_ENV" != /* ]]; then _EZPZ_ENV="$PWD/$_EZPZ_ENV"; fi
             else f"./{setup_script}"
         )
         parts.append(f"source {shlex.quote(script_path)}")
+    if relocate_part is not None:
+        parts.append(relocate_part)
     if env_path is None:
         return _strict_setup(parts) if parts else None
     parts.append("""\
