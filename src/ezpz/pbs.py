@@ -399,6 +399,44 @@ def _normalize_cpu_bind_value(cpu_bind: str) -> str:
     return result if result is not None else ""
 
 
+def _mpiexec_is_pals(mpiexec: str = "mpiexec") -> bool:
+    """Return True when *mpiexec* on ``PATH`` is HPE/Cray PALS.
+
+    Detected by the resolved path (``/opt/cray/pals/<ver>/bin/mpiexec`` on
+    Aurora, Polaris and Sirius; ``/opt/cray/pals/bin/mpiexec`` on Sunspot).
+    No subprocess: this runs on every launch.
+    """
+    found = shutil.which(mpiexec)
+    if not found:
+        return False
+    return "/pals/" in os.path.realpath(found)
+
+
+def _pals_no_transfer() -> bool:
+    """Whether to pass ``--no-transfer`` to PALS ``mpiexec``.
+
+    PALS copies the executable to each node by default (``--transfer``).
+    For Python that copy is ``/var/run/palsd/<id>/files/0/python3``, which
+    has no ``pyvenv.cfg`` beside it, so every rank silently runs the BASE
+    interpreter instead of the job's venv: ``sys.prefix`` is the conda
+    base, and imports resolve to whatever the base and user site provide
+    (Polaris job 7905981: ranks imported a stale ``~/.local`` ezpz 0.24.0
+    while the head node used the venv's). ``--no-transfer`` runs the
+    executable in place, which also lets the venv's own ``python3`` find
+    its site-packages.
+
+    ``EZPZ_MPI_TRANSFER`` overrides detection in both directions:
+    1/true/yes keeps PALS' default transfer, 0/false/no forces
+    ``--no-transfer``.
+    """
+    env = os.environ.get("EZPZ_MPI_TRANSFER", "").strip().lower()
+    if env in {"1", "true", "yes"}:
+        return False
+    if env in {"0", "false", "no"}:
+        return True
+    return _mpiexec_is_pals()
+
+
 def get_pbs_launch_cmd(
     ngpus: Optional[int] = None,
     nhosts: Optional[int] = None,
@@ -472,6 +510,10 @@ def get_pbs_launch_cmd(
         f"--ppn={ngpu_per_host}",
         f"--hostfile={hostfile_str}",
     ]
+    if _pals_no_transfer():
+        # Without this every rank runs a copied base interpreter, not the
+        # job's venv. See `_pals_no_transfer`.
+        cmd_list.append("--no-transfer")
 
     # PALS `--label` prefixes every output line with `<fqdn> <rank>: `.
     # Without it, a Python traceback (e.g. a CUDA device fault raised

@@ -339,6 +339,17 @@ was documented here); since v0.28.2 (#262) `run_all.py` falls back to
 
 ## Gotchas that produce silently wrong results
 
+- **PALS `mpiexec` copies the executable unless told not to.** On
+  Aurora, Sunspot, Polaris and Sirius, `--transfer` is PALS' default:
+  `python3` is copied to `/var/run/palsd/<id>/files/0/python3`, which
+  has no `pyvenv.cfg`, so every rank runs the **base** interpreter, not
+  your venv. The head node looks fine; the ranks import whatever the
+  base env and `~/.local` provide (Polaris job 7905981: stale ezpz
+  0.24.0 from `~/.local`). `ezpz launch` now adds `--no-transfer` for
+  PALS (`EZPZ_MPI_TRANSFER=1` restores the copy). Any bare `mpiexec`
+  you write needs `--no-transfer` too. Verify per rank, not on the
+  head node: print `sys.executable` / `sys.prefix` from each rank.
+
 - **Never pipe `module load`.** A pipeline runs its stages in a
   **subshell**, so everything a modulefile exports via `execute{}` —
   including the `conda` shell function — is discarded when the subshell

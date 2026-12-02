@@ -107,6 +107,30 @@ allocated to your job.
                                 from the facility book, e.g. Sunspot).
         ```
 
+## Executable transfer on PALS (`--no-transfer`)
+
+On HPE/Cray PALS systems (Aurora, Sunspot, Polaris, Sirius), `ezpz launch`
+adds `--no-transfer` to `mpiexec`. PALS otherwise copies the executable to
+each node (`--transfer` is its default). For `python3` that copy runs from
+`/var/run/palsd/<id>/files/0/python3`, where there is no `pyvenv.cfg`, so
+every rank silently runs the **base** interpreter instead of your venv:
+`sys.prefix` is the conda base, and imports come from the base env and your
+user site. On Polaris job 7905981 the head node imported the venv's ezpz while
+every rank imported a stale `~/.local` ezpz 0.24.0.
+
+Detection is by the resolved `mpiexec` path (`/opt/cray/pals/...`). Other
+launchers are unchanged. `EZPZ_MPI_TRANSFER` overrides it in both directions:
+
+| `EZPZ_MPI_TRANSFER` | Effect |
+|---|---|
+| unset | `--no-transfer` when `mpiexec` is PALS |
+| `1` / `true` / `yes` | keep PALS' default transfer |
+| `0` / `false` / `no` | always add `--no-transfer` |
+
+The shell helper (`ezpz_get_dist_launch_cmd` in `utils.sh`) follows the same
+rule. To check what your ranks run, print `sys.executable` and `sys.prefix`
+from each rank; a `/var/run/palsd/` path means the executable was transferred.
+
 ## Idle-output watchdog (`--timeout`)
 
 `--timeout SECONDS` arms a watchdog that monitors the launched

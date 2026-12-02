@@ -22,7 +22,11 @@ def patch_topology(monkeypatch, tmp_path):
         num_nodes: int = 4,
         machine: str = "generic",
         hostfile: Path | None = None,
+        pals: bool = False,
     ) -> Path:
+        # Pin PALS detection so results don't depend on the test host's PATH.
+        monkeypatch.setattr(pbs, "_mpiexec_is_pals", lambda mpiexec="mpiexec": pals)
+        monkeypatch.delenv("EZPZ_MPI_TRANSFER", raising=False)
         monkeypatch.setattr(pbs.ezpz, "get_world_size", lambda total=True: world_size)
         monkeypatch.setattr(pbs.ezpz, "get_gpus_per_node", lambda: gpus_per_node)
         monkeypatch.setattr(pbs.ezpz, "get_num_nodes", lambda hostfile=None: num_nodes)
@@ -841,3 +845,74 @@ def test_launch_cmd_does_not_label_sirius(patch_topology, monkeypatch):
     monkeypatch.delenv("EZPZ_MPI_LABEL", raising=False)
 
     assert "--label" not in pbs.get_pbs_launch_cmd(hostfile=hostfile)
+
+
+# ---------------------------------------------------------------------------
+# PALS --no-transfer
+#
+# PALS copies the executable to each node by default. For `python3` that
+# copy (/var/run/palsd/<id>/files/0/python3) has no pyvenv.cfg beside it,
+# so every rank ran the base interpreter instead of the job's venv
+# (Polaris job 7905981: ranks imported a stale ~/.local ezpz 0.24.0).
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("machine", ["polaris", "aurora", "sunspot", "sirius"])
+def test_pals_mpiexec_gets_no_transfer(patch_topology, machine):
+    hostfile = patch_topology(machine=machine, pals=True)
+    cmd = pbs.get_pbs_launch_cmd(hostfile=hostfile).split()
+    assert cmd[0] == "mpiexec"
+    assert "--no-transfer" in cmd
+
+
+def test_non_pals_mpiexec_is_unchanged(patch_topology):
+    """MPICH Hydra and others would reject the PALS-only flag."""
+    hostfile = patch_topology(machine="generic", pals=False)
+    assert "--no-transfer" not in pbs.get_pbs_launch_cmd(hostfile=hostfile)
+
+
+@pytest.mark.parametrize("value", ["1", "true", "YES"])
+def test_env_keeps_pals_transfer(patch_topology, monkeypatch, value):
+    hostfile = patch_topology(machine="polaris", pals=True)
+    monkeypatch.setenv("EZPZ_MPI_TRANSFER", value)
+    assert "--no-transfer" not in pbs.get_pbs_launch_cmd(hostfile=hostfile)
+
+
+@pytest.mark.parametrize("value", ["0", "false", "No"])
+def test_env_forces_no_transfer(patch_topology, monkeypatch, value):
+    hostfile = patch_topology(machine="generic", pals=False)
+    monkeypatch.setenv("EZPZ_MPI_TRANSFER", value)
+    assert "--no-transfer" in pbs.get_pbs_launch_cmd(hostfile=hostfile)
+
+
+def test_unrecognized_env_falls_back_to_detection(patch_topology, monkeypatch):
+    hostfile = patch_topology(machine="polaris", pals=True)
+    monkeypatch.setenv("EZPZ_MPI_TRANSFER", "bogus")
+    assert "--no-transfer" in pbs.get_pbs_launch_cmd(hostfile=hostfile)
+
+
+@pytest.mark.parametrize(
+    "layout, expect",
+    [
+        ("opt/cray/pals/1.8/bin/mpiexec", True),   # Aurora / Polaris / Sirius
+        ("opt/cray/pals/bin/mpiexec", True),       # Sunspot
+        ("usr/lib/mpich/bin/mpiexec", False),      # Hydra
+    ],
+)
+def test_mpiexec_is_pals_detects_by_resolved_path(
+    tmp_path, monkeypatch, layout, expect
+):
+    real = tmp_path / layout
+    real.parent.mkdir(parents=True)
+    real.write_text("#!/bin/sh\n")
+    real.chmod(0o755)
+    shim = tmp_path / "bin"
+    shim.mkdir()
+    (shim / "mpiexec").symlink_to(real)  # e.g. a modulefile symlink
+    monkeypatch.setenv("PATH", str(shim))
+    assert pbs._mpiexec_is_pals() is expect
+
+
+def test_mpiexec_is_pals_false_when_missing(monkeypatch, tmp_path):
+    monkeypatch.setenv("PATH", str(tmp_path))
+    assert pbs._mpiexec_is_pals() is False
