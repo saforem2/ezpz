@@ -340,7 +340,8 @@ options:
                         Record shapes in the profiler (default: True)
   --save-datasets       Save datasets (default: False)
   --with-stack, --no-with-stack
-                        Include stack traces in the profiler (default: True)
+                        Include stack traces in the profiler (can hang/crash
+                        on deep FSDP+TP stacks; #272, #275) (default: False)
   --with-flops, --no-with-flops
                         Include FLOPs in the profiler (default: True)
   --with-modules, --no-with-modules

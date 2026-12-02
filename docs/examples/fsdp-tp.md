@@ -146,6 +146,21 @@ ezpz launch python3 -m ezpz.examples.fsdp_tp \
   in backward to cut peak memory. This is the knob that lets larger batches
   fit. See [Matching torchtitan](#matching-torchtitan).
 
+- **Profile** — `--profile` (plus the shared `--pytorch-profiler-*`
+  schedule flags; see [PyTorch Profiler](profiler.md)). At `--tp` > 1 it
+  does not work everywhere
+  ([#275](https://github.com/saforem2/ezpz/issues/275)):
+    - **Stack traces are off by default** on every device.
+      `--with-stack` turns them on.
+    - **Aurora / XPU**: works with the default. With `--with-stack`,
+      FSDP2 + TP stacks make `key_averages()` raise `RecursionError`
+      and no trace is written.
+    - **Perlmutter**: `--profile` **hangs** until the job is killed, with
+      or without the fast transport. Do not profile `fsdp_tp` at
+      `--tp` > 1 there until #275 is resolved. The failing runs recorded
+      stacks, so whether `--no-with-stack` helps is untested.
+    - **Polaris**: works, even with `--with-stack`.
+
 > Note: combining `--compile` with `--ac` on HuggingFace models can trigger a
 > `CheckpointError: tensor count mismatch` due to HF's DynamicCache. Drop one
 > if you hit it.
