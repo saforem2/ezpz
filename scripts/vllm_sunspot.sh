@@ -50,6 +50,20 @@ die() {
 }
 log() { echo "[vllm_sunspot $(date +%H:%M:%S)] $*" >&2; }
 
+# Expand a LEADING `$HOME`, `${HOME}` or `~` against this machine's HOME.
+# Values written on the laptop arrive verbatim in the job; anything else is
+# returned unchanged (no eval).
+expand_home() {
+    local v="$1"
+    # shellcheck disable=SC2016
+    case "${v}" in
+    '$HOME'*) v="${HOME}${v#'$HOME'}" ;;
+    '${HOME}'*) v="${HOME}${v#'${HOME}'}" ;;
+    '~'/* | '~') v="${HOME}${v#'~'}" ;;
+    esac
+    printf '%s' "${v}"
+}
+
 # ---- model presets ----------------------------------------------------------
 # preset -> "<hf id>|<extra vllm args>|<served name>"
 # Hub IDs verified 2026-10-14. frameworks/2026.1.0 (vllm 0.26.1.dev0+xpu) registers
@@ -221,29 +235,41 @@ cmd_serve() {
     unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
     # Per-run experiment knobs (submit -e KEY=VAL). Must be set before `ray start`
     # on every node so the raylet and its workers inherit them.
-    local extra_exports="" kv
+    # Values arrive verbatim from `submit` (qsub -v, single-quoted), so a literal
+    # `$HOME` / `~` written on the laptop means the job's home. Expand only a leading
+    # home reference; never eval arbitrary values.
+    local extra_exports="" kv key val
     if [ -n "${SERVE_EXTRA_ENV:-}" ]; then
         local IFS_SAVE="${IFS}"
         IFS='+'
+        set -f # no glob expansion of KEY=VAL entries
         for kv in ${SERVE_EXTRA_ENV}; do
-            # shellcheck disable=SC2163
-            export "${kv}"
-            extra_exports="${extra_exports}export ${kv}"$'\n'
-            log "extra env: ${kv}"
+            key="${kv%%=*}"
+            val="$(expand_home "${kv#*=}")"
+            export "${key}=${val}"
+            extra_exports="${extra_exports}export ${key}=$(printf '%q' "${val}")"$'\n'
+            log "extra env: ${key}=${val}"
         done
+        set +f
         IFS="${IFS_SAVE}"
     fi
 
     # Prepend (not replace) PYTHONPATH: the module env sets its own, and the sitecustomize
     # patch dir must come first. Workers get the same line through worker_env.sh.
+    # `${PYTHONPATH:+:...}`: an empty PYTHONPATH must not leave a trailing ':' (= cwd on sys.path).
     if [ -n "${SERVE_PYTHONPATH_PREPEND:-}" ]; then
-        export PYTHONPATH="${SERVE_PYTHONPATH_PREPEND}:${PYTHONPATH:-}"
-        extra_exports="${extra_exports}export PYTHONPATH=\"${SERVE_PYTHONPATH_PREPEND}:\${PYTHONPATH:-}\""$'\n'
-        log "PYTHONPATH prepended with ${SERVE_PYTHONPATH_PREPEND}"
+        local prepend
+        prepend="$(expand_home "${SERVE_PYTHONPATH_PREPEND}")"
+        [ -d "${prepend}" ] || die "SERVE_PYTHONPATH_PREPEND=${prepend} does not exist on $(hostname)"
+        export PYTHONPATH="${prepend}${PYTHONPATH:+:${PYTHONPATH}}"
+        extra_exports="${extra_exports}export PYTHONPATH=$(printf '%q' "${prepend}")\${PYTHONPATH:+:\${PYTHONPATH}}"$'\n'
+        log "PYTHONPATH prepended with ${prepend}"
     fi
 
     # 5. ray cluster (head here; workers over ssh with the same env)
-    local env_file="${work}/worker_env.sh"
+    # Per-job file: concurrent jobs share ${work}, and a shared name let one job's
+    # workers source another job's PBS_JOBID/PBS_NODEFILE/env.
+    local env_file="${work}/worker_env.${PBS_JOBID%%.*}.sh"
     cat >"${env_file}" <<EOF
 source /etc/profile 2>/dev/null || true
 export PBS_JOBID="${PBS_JOBID}" PBS_NODEFILE="${PBS_NODEFILE}"
@@ -273,12 +299,16 @@ EOF
     ray status || true
 
     # 6. flag sanity check against the installed vLLM (fail loud, not silent)
-    local f
+    # Capture the help once: `vllm serve --help=all | grep -q` under pipefail fails
+    # when grep exits early and vllm takes SIGPIPE, reporting a present flag as missing.
+    local f help_text
+    help_text="$(vllm serve --help=all 2>&1)" || true
+    [ -n "${help_text}" ] || die "vllm serve --help=all printed nothing"
     for f in $(printf '%s\n' ${SERVE_EXTRA_ARGS:-} | grep -E '^--[a-z]' || true); do
-        vllm serve --help=all 2>&1 | grep -q -- "${f}" || die "installed vllm lacks requested ${f}"
+        grep -q -- "${f%%=*}" <<<"${help_text}" || die "installed vllm lacks requested ${f%%=*}"
     done
     for f in --tensor-parallel-size --pipeline-parallel-size --distributed-executor-backend --served-model-name --max-model-len; do
-        vllm serve --help=all 2>&1 | grep -q -- "${f}" || die "installed vllm lacks ${f}"
+        grep -q -- "${f}" <<<"${help_text}" || die "installed vllm lacks ${f}"
     done
 
     # 7. serve
