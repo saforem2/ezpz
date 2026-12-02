@@ -20,7 +20,7 @@ scripts/vllm_sunspot.sh stage deepseek-v4-flash   # login node: has internet
 
 scripts/vllm_sunspot.sh submit deepseek-v4-flash -n 1 -t 04:00:00 -p 4 \
   -e ZE_ENABLE_API_TRACING=0 -e NEO_CACHE_PERSISTENT=1 \
-  -e NEO_CACHE_DIR=$HOME/vllm-serve/neo_cache
+  -e 'NEO_CACHE_DIR=$HOME/vllm-serve/neo_cache'
 scripts/vllm_sunspot.sh wait <jobid>
 ENDPOINT_MODEL=deepseek-v4-flash scripts/vllm_sunspot.sh tunnel -p 8000
 eval "$(ENDPOINT_MODEL=deepseek-v4-flash scripts/vllm_sunspot.sh env)"
@@ -127,13 +127,18 @@ still batch together inside each step. It loads through an import hook, only
 when `SERVE_FORCE_SINGLE_BATCH=1`:
 
 ```bash
-SERVE_PYTHONPATH_PREPEND=$HOME/vllm-serve/patches RAY_NUM_CPUS=8 \
+SERVE_PYTHONPATH_PREPEND='$HOME/vllm-serve/patches' RAY_NUM_CPUS=8 \
 scripts/vllm_sunspot.sh submit kimi-k2.7-code -n 2 -t 03:00:00 \
   -a --enable-expert-parallel -a --max-num-batched-tokens -a 4096 \
   -e SERVE_FORCE_SINGLE_BATCH=1 -e VLLM_DISABLE_COMPILE_CACHE=1 \
-  -e VLLM_USE_AOT_COMPILE=0 -e VLLM_CACHE_ROOT=$HOME/vllm-serve/vllm_cache_kimi \
+  -e VLLM_USE_AOT_COMPILE=0 -e 'VLLM_CACHE_ROOT=$HOME/vllm-serve/vllm_cache_kimi' \
   -e OMP_NUM_THREADS=8 -e MKL_NUM_THREADS=8 -e ZE_ENABLE_API_TRACING=0
 ```
+
+Single-quote any `$HOME` in `-e` values and `SERVE_PYTHONPATH_PREPEND`. Unquoted,
+your laptop's shell expands it to `/Users/...` before `submit` runs. Quoted, the
+job expands a leading `$HOME` or `~` to your Sunspot home, and stops if the
+prepended directory does not exist there.
 
 The job log shows `[sitecustomize] VllmConfig.max_concurrent_batches forced to 1`
 from the engine core and from each worker when it applied.
