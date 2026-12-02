@@ -85,11 +85,15 @@ wait+warmup+active (default 1+2+3=6) steps before the first trace;
   fast. Pass `--rank-zero-only` to profile rank 0 alone, which is
   usually what you want.
 
-- **Trim trace size / avoid stack hang** — by default stacks are *off*
-  (`--with-stack` is opt-in) because `--with-stack` can crash (Aurora,
-  #272: `RecursionError` on deep FSDP+TP stacks) or hang (Perlmutter,
-  #275) until the watchdog fires. `--no-with-stack` (default) /
-  `--record-shapes` / `--no-profile-memory` control trace size.
+- **Stack traces** — **off by default on every device**, including the
+  library entry points (`get_torch_profiler()`, `get_context_manager(
+  profiler_type="torch")`). `--with-stack` (or `with_stack=True`) turns
+  them on anywhere. On Aurora / XPU, turning them on for `fsdp_tp` makes
+  `key_averages()` raise `RecursionError`
+  ([#275](https://github.com/saforem2/ezpz/issues/275)).
+
+- **Trim trace size** — `--no-with-stack`, `--no-record-shapes` and
+  `--no-profile-memory` each shrink the trace.
 
 - **Resize the work** — `--steps`, `--batch-size`, `--hidden-size`,
   `--layers` control the synthetic model, so you can make the profiled
@@ -118,20 +122,22 @@ ezpz launch python3 -m ezpz.examples.diffusion --model small --profile
 
     | system | result |
     |---|---|
-    | Polaris | works |
-    | **Aurora** | `RecursionError`, **0 traces** — add `--no-with-stack` |
-    | **Perlmutter** | **hangs**, killed at timeout, 0 traces — no workaround known |
+    | Polaris | works, even with `--with-stack` (job `7670657`) |
+    | **Aurora** | works with stacks off (the default); `--with-stack` → `RecursionError`, **0 traces** |
+    | **Perlmutter** | **hangs**, killed at timeout, 0 traces. **Do not use `--profile` with `fsdp_tp` at `--tp` > 1 here** |
 
     **Aurora.** `p.key_averages()` walks recorded stacks recursively in
     torch's `profiler_util.py`, and FSDP2 + TP stacks exceed Python's
-    1000-frame limit. `--no-with-stack` fixes it (job `8881403`: 0
-    traces → 5). Raising `sys.setrecursionlimit()` does **not** — it
-    trades the crash for a hang, which is worse.
+    1000-frame limit. Stacks off fixes it (job `8881403`: 0 traces → 5),
+    and stacks are off unless you pass `--with-stack`, so don't.
+    Raising `sys.setrecursionlimit()` does **not** help: it trades the
+    crash for a hang, which is worse.
 
-    **Perlmutter.** `--profile` alone is enough; a full 2×2 (job
+    **Perlmutter.** `--profile` alone is enough to hang. A full 2×2 (job
     `59132774`) shows both profiled arms hanging and both unprofiled
-    arms passing, on either transport. There is no flag that avoids it
-    today.
+    arms passing, on either transport. Those runs recorded stacks;
+    whether `--no-with-stack` avoids the hang is untested. The root
+    cause is open in #275, and there is no known workaround.
 
     The small `ezpz.examples.profiler` loop above profiles fine on every
     system — this is specific to deep FSDP2 + TP stacks.

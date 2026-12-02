@@ -303,7 +303,9 @@ def get_context_manager(
             repeat=profile_kwargs.get("repeat", 1),
             rank_zero_only=rank_zero_only,
             record_shapes=profile_kwargs.get("record_shapes", True),
-            with_stack=profile_kwargs.get("with_stack", True),
+            # Off unless asked for: deep FSDP2+TP stacks make key_averages()
+            # raise RecursionError on XPU (#275).
+            with_stack=profile_kwargs.get("with_stack", False),
             with_flops=profile_kwargs.get("with_flops", True),
             with_modules=profile_kwargs.get("with_modules", True),
             acc_events=profile_kwargs.get("acc_events", False),
@@ -336,7 +338,7 @@ def get_torch_profiler(
     rank_zero_only: bool = True,
     profile_memory: bool = False,
     record_shapes: bool = True,
-    with_stack: bool = True,
+    with_stack: bool = False,
     with_flops: bool = True,
     with_modules: bool = True,
     acc_events: bool = False,
@@ -362,7 +364,8 @@ def get_torch_profiler(
         record_shapes (bool): If True, shapes of tensors are recorded.
             Defaults to True.
         with_stack (bool): If True, stack traces are recorded.
-            Defaults to True.
+            Defaults to False: on XPU, deep FSDP2 + TP stacks make
+            ``key_averages()`` raise ``RecursionError`` (#275).
         with_flops (bool): If True, FLOPs are recorded.
             Defaults to True.
         with_modules (bool): If True, module information is recorded.
