@@ -3653,18 +3653,14 @@ def train(
             # implementation backs both this loop and the Tinker-style
             # client (one forward_backward + one optim_step here == the
             # old fused body; see test_split_matches_fused_loop).
-            #
-            # `_t1_holder` carries the mid-step barrier time out of the
-            # callback below. The callback fires exactly where the old
-            # `t1 = perf_counter()` line sat -- after forward + label
-            # masking, before the loss -- so train/dtf and train/dtb keep
-            # their original meanings.
-            _t1_holder: list[float] = []
+            # `forward_backward` draws the `t1` barrier itself (after
+            # forward + label masking, before the loss) and returns it on
+            # `_fb.t1_barrier`, so train/dtf and train/dtb keep their
+            # original meanings.
             # Per-step stats derived from pred/labels. Computed in the
             # callback (the only point where the step still holds those
             # tensors) and merged into `metrics` below.
             _step_probe: dict[str, object] = {}
-            _seq_holder: list[int] = []
 
             def _at_forward_done(
                 pred: "torch.Tensor",
@@ -3673,9 +3669,6 @@ def train(
                 _epoch: int = epoch,
                 _idx: int = idx,
             ) -> None:
-                ezpz.distributed.synchronize()
-                _t1_holder.append(perf_counter())
-                _seq_holder.append(int(local_seq_len))
                 if global_step % max(metrics_every, 1) == 0:
                     _step_probe["labels/valid"] = float(
                         (masked_labels != -100).sum().item()
@@ -3742,7 +3735,7 @@ def train(
             _fb = _tinker_step.forward_backward(
                 train_state, batch, on_forward_done=_at_forward_done
             )
-            t1 = _t1_holder[0] if _t1_holder else perf_counter()
+            t1 = _fb.t1_barrier or perf_counter()
             loss = torch.as_tensor(_fb.loss)
             # --8<-- [end:train_forward_backward]
             # --8<-- [start:train_optim_step]

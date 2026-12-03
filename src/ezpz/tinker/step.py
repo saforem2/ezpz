@@ -30,12 +30,14 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
+from time import perf_counter
+
 import torch
 
 import ezpz
 from ezpz.tinker.types import (
     AdamParams,
-    ForwardBackwardOutput,
+    ForwardBackwardResult,
     OptimStepResponse,
     validate_loss_fn,
 )
@@ -272,7 +274,7 @@ def forward_backward(
     on_forward_done: Optional[
         Callable[[torch.Tensor, torch.Tensor, int], None]
     ] = None,
-) -> ForwardBackwardOutput:
+) -> ForwardBackwardResult:
     """Forward, loss, backward. Accumulates grads; does NOT update.
 
     Call repeatedly before one :func:`optim_step` to accumulate over
@@ -284,16 +286,16 @@ def forward_backward(
             ``1/N`` when accumulating N microbatches so the summed
             gradient matches a single batch of the same total size.
         on_forward_done: invoked as ``fn(pred, labels, local_seq_len)``
-            after the forward pass and label masking, before the loss.
-            Two callers need this point:
+            after the forward pass and label masking, before the loss
+            -- and after ``t1_barrier`` is taken, so the barrier is
+            already set when the callback runs. Two callers need this
+            point:
 
-            * ``fsdp_tp`` draws its ``t1`` barrier here
-              (``fsdp_tp.py:3333-3334``), so ``train/dtf`` keeps meaning
-              "data prep + forward" and ``train/dtb`` keeps meaning
-              "loss + backward". Without the hook the boundary would be
-              swallowed and both metrics would silently shift meaning.
-            * its first-step debug probes (``track_logits``,
+            * ``fsdp_tp``'s first-step debug probes (``track_logits``,
               ``loss_inputs``) inspect ``pred``/``labels``.
+            * the ``t1`` barrier itself is drawn here unconditionally, so
+              ``train/dtf`` / ``train/dtb`` keep their meanings with or
+              without this hook.
 
             Passing the tensors to a callback rather than returning them
             keeps this function from retaining a reference to a
@@ -301,8 +303,11 @@ def forward_backward(
             that is multiple GB.
 
     Returns:
-        The unscaled loss (so the number a caller logs is comparable
-        regardless of accumulation) plus the token count.
+        A :class:`ForwardBackwardResult`: the unscaled loss (so the
+        number a caller logs is comparable regardless of accumulation),
+        the token count, ``t1_barrier`` (``perf_counter()`` taken after a
+        ``synchronize()`` at the forward/backward split point), and this
+        rank's ``local_seq_len``.
     """
     validate_loss_fn(loss_fn)
     prepared = prepare_batch(state, batch)
@@ -334,16 +339,19 @@ def forward_backward(
             )
     labels = _apply_ignore_mask(state, labels, attn_labels)
 
-    # The forward/backward split point. fsdp_tp draws its `t1` barrier
-    # here (so train/dtf and train/dtb keep their meanings) and runs its
-    # first-step debug probes over pred/labels.
+    # The forward/backward split point. Draw the `t1` barrier here
+    # unconditionally (so train/dtf and train/dtb keep their meanings
+    # with or without a callback), then fire the callback -- the callback
+    # is for probes/logging only and sees `t1_barrier` already set.
+    ezpz.distributed.synchronize()
+    t1 = perf_counter()
     if on_forward_done is not None:
         on_forward_done(pred, labels, local_seq_len)
 
     loss = compute_loss(state, pred, labels)
     (loss * loss_scale if loss_scale != 1.0 else loss).backward()
 
-    return ForwardBackwardOutput(
+    return ForwardBackwardResult(
         loss=float(loss.detach()),
         num_tokens=int((labels != -100).sum().item()),
         metrics={
@@ -354,6 +362,8 @@ def forward_backward(
             # only this rank's slice.
             "input_seq_len": float(prepared.inp.shape[1]),
         },
+        t1_barrier=t1,
+        local_seq_len=int(local_seq_len),
     )
 
 
