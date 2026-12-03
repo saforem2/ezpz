@@ -1393,7 +1393,11 @@ ezpz_load_modules_polaris() {
 	export https_proxy="${https_proxy:-${http_proxy}}"
 
 	# MPI + GPU enablement, JAX hints (kept for parity with conda module).
-	export MPICH_GPU_SUPPORT_ENABLED=1
+	# NOTE (#308): MPICH_GPU_SUPPORT_ENABLED now defaults to 0 on the Cray
+	# CUDA path — the value 1 broke torch builds whose libmpi does not match
+	# the Cray MPICH (see ezpz_fix_accelerator_libpaths). Set
+	# EZPZ_MPICH_GPU_SUPPORT_ENABLED=1 to restore the old behavior.
+	export MPICH_GPU_SUPPORT_ENABLED="${EZPZ_MPICH_GPU_SUPPORT_ENABLED:-${MPICH_GPU_SUPPORT_ENABLED:-0}}"
 	export MPI4JAX_USE_CUDA_MPI=1
 	export XLA_FLAGS="--xla_gpu_force_compilation_parallelism=1 --xla_gpu_cuda_data_dir=${CUDA_HOME}"
 	export XLA_PYTHON_CLIENT_PREALLOCATE="false"
@@ -1723,6 +1727,155 @@ ezpz_get_venv_dir() {
 }
 
 # -----------------------------------------------------------------------------
+# @description Prepend a single directory to LD_LIBRARY_PATH, idempotently.
+# Moves any existing occurrence to the front; no-op if already first.
+_ezpz_prepend_ld_library_path() {
+	local dir="$1"
+	[[ -d "${dir}" ]] || return 0
+	case ":${LD_LIBRARY_PATH:-}:" in
+		":${dir}:"*)
+			return 0
+			;;
+	esac
+	local _cleaned=":${LD_LIBRARY_PATH:-}:"
+	_cleaned="${_cleaned//:${dir}:/:}"
+	_cleaned="${_cleaned#:}"
+	_cleaned="${_cleaned%:}"
+	export LD_LIBRARY_PATH="${dir}${_cleaned:+:${_cleaned}}"
+	log_message INFO "  - Prepended ${CYAN}${dir}${RESET} to LD_LIBRARY_PATH"
+}
+
+# -----------------------------------------------------------------------------
+# @description Fix accelerator library paths that callers otherwise have to
+# hand-roll (issue #308). Called at the end of `ezpz_activate_venv` and
+# `ezpz_setup` (after the venv is active / modules loaded).
+#
+# XPU (Aurora, Sunspot): a torch wheel newer than the loaded oneAPI module
+#   ships its own Unified Runtime / SYCL / UMF / TCM libs inside the venv.
+#   They must come BEFORE the system oneAPI paths on LD_LIBRARY_PATH, or
+#   `import torch` dies with `libsycl.so.9: undefined symbol: urGraphGetIdExp`.
+#   Prepending all of `${VIRTUAL_ENV}/lib` also shadows the system MPI /
+#   libfabric (the venv ships its own OpenMPI/mpi4py), which breaks PMIx on
+#   multi-node launches -- so we link ONLY the UR/SYCL/UMF/TCM family into a
+#   small directory under the cache dir and prepend that instead. Set
+#   EZPZ_LIBPATH_CACHE to override the cache root (default
+#   ${XDG_CACHE_HOME:-$HOME/.cache}/ezpz/libpath-xpu/<venv-key>).
+#
+# Cray CUDA (Polaris, Sirius): pip's mpi4py dlopens the generic `libmpi.so.12`,
+#   which Cray MPICH does not ship under that name; the ABI build lives in
+#   `${CRAY_MPICH_DIR}/lib-abi-mpich/libmpi.so.12` (symlink to
+#   `../lib/libmpi_nvidia.so.12`). We create a tiny cache dir holding
+#   `libmpi.so.12 -> ${CRAY_MPICH_DIR}/lib-abi-mpich/libmpi.so.12` (falling
+#   back to `lib/libmpi.so.12`, then to a symlink `libmpi.so.12 ->
+#   lib/libmpi.so`) and prepend that. Also exports MPICH_GPU_SUPPORT_ENABLED
+#   (default 0; see below) and PALS_TRANSFER=0.
+#
+# MPICH_GPU_SUPPORT_ENABLED: historically `ezpz_load_modules_polaris`
+#   exported =1 (for JAX/CUDA-aware MPI). pip mpi4py is not linked against
+#   Cray GTL, so MPI_Init aborts with "GPU_SUPPORT_ENABLED is requested, but
+#   GTL library is not linked" when this is 1. The default is now 0 on the
+#   Cray path. Set EZPZ_MPICH_GPU_SUPPORT_ENABLED=1 to restore the old
+#   behavior; an explicitly-set MPICH_GPU_SUPPORT_ENABLED is honored as-is.
+#
+# Set EZPZ_SKIP_LIBPATH_SETUP=1 to disable this whole block (debugging).
+_ezpz_libpath_cache_dir() {
+	local key
+	key="$(basename "${VIRTUAL_ENV:-novenv}")-$(printf '%s' "${1:-x}" | cksum | cut -d' ' -f1)"
+	printf '%s/%s' "${EZPZ_LIBPATH_CACHE:-${XDG_CACHE_HOME:-${HOME}/.cache}/ezpz/libpath}" "${key}"
+}
+
+# Fingerprint the accelerator libs present in the venv. Used as the cache
+# validity token so a recreated or upgraded venv re-links instead of serving
+# a stale inventory forever.
+_ezpz_libpath_fingerprint() {
+	local venv="$1" lib
+	for lib in "${venv}"/lib/libur_* \
+	           "${venv}"/lib/libsycl.so* \
+	           "${venv}"/lib/libumf* \
+	           "${venv}"/lib/libtcm* \
+	           "${venv}"/lib/python*/site-packages/torch/lib/libsycl.so* \
+	           "${venv}"/lib/python*/site-packages/torch/lib/libur_* \
+	           "${venv}"/lib/python*/site-packages/torch/lib/libumf* \
+	           "${venv}"/lib/python*/site-packages/torch/lib/libtcm*; do
+		[[ -e "${lib}" ]] || continue
+		printf '%s\n' "${lib}"
+	done | LC_ALL=C sort | cksum | cut -d' ' -f1
+}
+
+ezpz_fix_accelerator_libpaths() {
+	if [[ "${EZPZ_SKIP_LIBPATH_SETUP:-0}" == "1" ]]; then
+		log_message INFO "  - EZPZ_SKIP_LIBPATH_SETUP=1; skipping accelerator library path setup"
+		return 0
+	fi
+
+	# --- Cray CUDA (Polaris, Sirius) ---------------------------------------
+	local cray_mpi="${CRAY_MPICH_DIR:-${MPICH_DIR:-}}"
+	if [[ -n "${cray_mpi}" ]]; then
+		local mpi_src=""
+		for candidate in \
+			"${cray_mpi}/lib-abi-mpich/libmpi.so.12" \
+			"${cray_mpi}/lib/libmpi.so.12" \
+			"${cray_mpi}/lib64/libmpi.so.12"; do
+			[[ -e "${candidate}" ]] && { mpi_src="${candidate}"; break; }
+		done
+		# Cray MPICH often ships only libmpi.so / libmpi_nvidia.so.12; alias it.
+		if [[ -z "${mpi_src}" ]]; then
+			for candidate in "${cray_mpi}/lib/libmpi.so" "${cray_mpi}/lib64/libmpi.so"; do
+				[[ -e "${candidate}" ]] && { mpi_src="${candidate}"; break; }
+			done
+		fi
+		if [[ -n "${mpi_src}" ]]; then
+			local cache
+			cache="$(_ezpz_libpath_cache_dir "${mpi_src}")"
+			if [[ ! -e "${cache}/.complete" ]]; then
+				mkdir -p "${cache}" || return 0
+				ln -sfn "${mpi_src}" "${cache}/libmpi.so.12"
+				touch "${cache}/.complete"
+			fi
+			_ezpz_prepend_ld_library_path "${cache}"
+		else
+			log_message WARN "  - Cray MPICH at ${cray_mpi}: no libmpi.so(.12) found; libmpi.so.12 NOT added to LD_LIBRARY_PATH"
+		fi
+		export MPICH_GPU_SUPPORT_ENABLED="${EZPZ_MPICH_GPU_SUPPORT_ENABLED:-${MPICH_GPU_SUPPORT_ENABLED:-0}}"
+		export PALS_TRANSFER="${PALS_TRANSFER:-0}"
+		log_message INFO "  - Cray MPICH: MPICH_GPU_SUPPORT_ENABLED=${MPICH_GPU_SUPPORT_ENABLED} PALS_TRANSFER=${PALS_TRANSFER}"
+	fi
+
+	# --- XPU (Aurora, Sunspot): link only the UR/SYCL/UMF/TCM family ----
+	local venv="${VIRTUAL_ENV:-}"
+	[[ -z "${venv}" ]] && return 0
+	[[ -d "${venv}/lib" ]] || return 0
+	local fp cache stamp
+	fp="$(_ezpz_libpath_fingerprint "${venv}")"
+	cache="$(_ezpz_libpath_cache_dir "${venv}")"
+	stamp="${cache}/.fingerprint"
+	if [[ "${fp}" != "$(cat "${stamp}" 2>/dev/null)" ]]; then
+		mkdir -p "${cache}" || return 0
+		find "${cache}" -mindepth 1 -maxdepth 1 ! -name '.fingerprint' -delete 2>/dev/null || true
+		local found=0 lib
+		for lib in "${venv}"/lib/libur_* \
+		           "${venv}"/lib/libsycl.so* \
+		           "${venv}"/lib/libumf* \
+		           "${venv}"/lib/libtcm* \
+		           "${venv}"/lib/python*/site-packages/torch/lib/libsycl.so* \
+		           "${venv}"/lib/python*/site-packages/torch/lib/libur_* \
+		           "${venv}"/lib/python*/site-packages/torch/lib/libumf* \
+		           "${venv}"/lib/python*/site-packages/torch/lib/libtcm*; do
+			[[ -e "${lib}" ]] || continue
+			ln -sfn "${lib}" "${cache}/$(basename "${lib}")"
+			found=1
+		done
+		if [[ "${found}" == "1" ]]; then
+			printf '%s' "${fp}" > "${stamp}"
+		else
+			rm -f "${stamp}"
+		fi
+	fi
+	[[ -f "${stamp}" ]] && _ezpz_prepend_ld_library_path "${cache}"
+	return 0
+}
+
+# -----------------------------------------------------------------------------
 # @description Activate a Python venv AND prepend its bundled libs to
 # LD_LIBRARY_PATH.
 #
@@ -1801,6 +1954,9 @@ ezpz_activate_venv() {
 				;;
 		esac
 	fi
+
+	# Wheel-specific accelerator lib dirs + Cray MPICH path (issue #308).
+	ezpz_fix_accelerator_libpaths
 }
 
 # -----------------------------------------------------------------------------
@@ -3507,8 +3663,12 @@ ezpz_setup() {
 		# Flow A: no venv → defer entirely to the existing all-in-one
 		# helper, which handles frameworks/conda + venv-on-top.
 		log_message INFO "[${BRIGHT_GREEN}ezpz_setup${RESET}] No venv arg; using ${CYAN}ezpz_setup_env${RESET} flow (frameworks/conda + auto-venv)."
-		ezpz_setup_env
-		return $?
+		ezpz_setup_env || return $?
+		# frameworks/conda activate their own env; make sure the venv's
+		# accelerator runtime wins over any system oneAPI pulled in as a
+		# dependency (issue #308).
+		ezpz_fix_accelerator_libpaths
+		return 0
 	fi
 
 	# Flow B: venv path supplied → bare-modules + activate.
@@ -3645,6 +3805,8 @@ ezpz_setup() {
 	fi
 	log_message INFO "  - Using python from: ${CYAN}${python_exec}${RESET}"
 	export PYTHON_EXEC="${python_exec}"
+	# Wheel-specific accelerator lib dirs + Cray MPICH path (issue #308).
+	ezpz_fix_accelerator_libpaths
 	log_message INFO "${GREEN}[✓]${RESET} Finished [${BRIGHT_GREEN}ezpz_setup${RESET}]"
 	return 0
 }
