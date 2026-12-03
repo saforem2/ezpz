@@ -1784,6 +1784,24 @@ _ezpz_libpath_cache_dir() {
 	printf '%s/%s' "${EZPZ_LIBPATH_CACHE:-${XDG_CACHE_HOME:-${HOME}/.cache}/ezpz/libpath}" "${key}"
 }
 
+# Fingerprint the accelerator libs present in the venv. Used as the cache
+# validity token so a recreated or upgraded venv re-links instead of serving
+# a stale inventory forever.
+_ezpz_libpath_fingerprint() {
+	local venv="$1" lib
+	for lib in "${venv}"/lib/libur_* \
+	           "${venv}"/lib/libsycl.so* \
+	           "${venv}"/lib/libumf* \
+	           "${venv}"/lib/libtcm* \
+	           "${venv}"/lib/python*/site-packages/torch/lib/libsycl.so* \
+	           "${venv}"/lib/python*/site-packages/torch/lib/libur_* \
+	           "${venv}"/lib/python*/site-packages/torch/lib/libumf* \
+	           "${venv}"/lib/python*/site-packages/torch/lib/libtcm*; do
+		[[ -e "${lib}" ]] || continue
+		printf '%s\n' "${lib}"
+	done | LC_ALL=C sort | cksum | cut -d' ' -f1
+}
+
 ezpz_fix_accelerator_libpaths() {
 	if [[ "${EZPZ_SKIP_LIBPATH_SETUP:-0}" == "1" ]]; then
 		log_message INFO "  - EZPZ_SKIP_LIBPATH_SETUP=1; skipping accelerator library path setup"
@@ -1827,10 +1845,13 @@ ezpz_fix_accelerator_libpaths() {
 	local venv="${VIRTUAL_ENV:-}"
 	[[ -z "${venv}" ]] && return 0
 	[[ -d "${venv}/lib" ]] || return 0
-	local cache
+	local fp cache stamp
+	fp="$(_ezpz_libpath_fingerprint "${venv}")"
 	cache="$(_ezpz_libpath_cache_dir "${venv}")"
-	if [[ ! -e "${cache}/.complete" ]]; then
+	stamp="${cache}/.fingerprint"
+	if [[ "${fp}" != "$(cat "${stamp}" 2>/dev/null)" ]]; then
 		mkdir -p "${cache}" || return 0
+		find "${cache}" -mindepth 1 -maxdepth 1 ! -name '.fingerprint' -delete 2>/dev/null || true
 		local found=0 lib
 		for lib in "${venv}"/lib/libur_* \
 		           "${venv}"/lib/libsycl.so* \
@@ -1844,9 +1865,13 @@ ezpz_fix_accelerator_libpaths() {
 			ln -sfn "${lib}" "${cache}/$(basename "${lib}")"
 			found=1
 		done
-		[[ "${found}" == "1" ]] && touch "${cache}/.complete"
+		if [[ "${found}" == "1" ]]; then
+			printf '%s' "${fp}" > "${stamp}"
+		else
+			rm -f "${stamp}"
+		fi
 	fi
-	[[ -e "${cache}/.complete" ]] && _ezpz_prepend_ld_library_path "${cache}"
+	[[ -f "${stamp}" ]] && _ezpz_prepend_ld_library_path "${cache}"
 	return 0
 }
 
@@ -3638,8 +3663,12 @@ ezpz_setup() {
 		# Flow A: no venv → defer entirely to the existing all-in-one
 		# helper, which handles frameworks/conda + venv-on-top.
 		log_message INFO "[${BRIGHT_GREEN}ezpz_setup${RESET}] No venv arg; using ${CYAN}ezpz_setup_env${RESET} flow (frameworks/conda + auto-venv)."
-		ezpz_setup_env
-		return $?
+		ezpz_setup_env || return $?
+		# frameworks/conda activate their own env; make sure the venv's
+		# accelerator runtime wins over any system oneAPI pulled in as a
+		# dependency (issue #308).
+		ezpz_fix_accelerator_libpaths
+		return 0
 	fi
 
 	# Flow B: venv path supplied → bare-modules + activate.

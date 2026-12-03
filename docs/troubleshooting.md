@@ -131,7 +131,10 @@ narrow symlink farm for exactly the libraries that need to win.
 `ezpz_setup` and `ezpz_activate_venv` both call `ezpz_fix_accelerator_libpaths`
 automatically (issue #308). It creates a small symlink directory under
 `${XDG_CACHE_HOME:-$HOME/.cache}/ezpz/libpath/<name>-<hash>/` and prepends it
-to `LD_LIBRARY_PATH` (set `EZPZ_LIBPATH_CACHE` to override the root).
+to `LD_LIBRARY_PATH` (set `EZPZ_LIBPATH_CACHE` to override the root). The XPU
+cache is keyed on a fingerprint of the accelerator libraries actually present,
+so recreating or upgrading the venv re-links automatically. The no-argument
+`ezpz_setup` flow runs it too, after `ezpz_setup_env`.
 
 - **XPU (Aurora, Sunspot):** symlinks only the Unified Runtime / SYCL / UMF /
   TCM libraries (`libur_*`, `libsycl.so*`, `libumf*`, `libtcm*`) found in
