@@ -37,6 +37,7 @@ from ezpz.models import summarize_model
 from ezpz.examples import get_example_outdir
 from ezpz.examples._presets import arg_provided as _arg_provided
 from ezpz.profile import profiling_context_from_args
+from ezpz.profile import range as ezpz_range
 
 logger = ezpz.get_logger(__name__)
 # --8<-- [end:imports]
@@ -226,10 +227,13 @@ def train(
     for _, (batch, target) in enumerate(train_loader):
         batch, target = batch.to(device), target.to(device)
         optimizer.zero_grad()
-        output = model(batch)
-        loss = F.nll_loss(output, target, reduction="sum")
-        loss.backward()
-        optimizer.step()
+        with ezpz_range("forward"):
+            output = model(batch)
+        with ezpz_range("backward"):
+            loss = F.nll_loss(output, target, reduction="sum")
+            loss.backward()
+        with ezpz_range("optimizer"):
+            optimizer.step()
         local_loss[0] += loss.item()
         local_loss[1] += len(batch)
         num_batches += 1

@@ -145,6 +145,7 @@ from ezpz.flops import compute_mfu, try_estimate, try_estimate_fake
 from ezpz.models import summarize_model
 from ezpz.cli.flags import add_profiling_args
 from ezpz.profile import profiling_context_from_args
+from ezpz.profile import range as ezpz_range
 from ezpz.examples import get_example_outdir
 from ezpz.examples._presets import arg_provided as _arg_provided
 from ezpz.tinker import lora as _lora
@@ -3732,14 +3733,16 @@ def train(
                     )
 
             # --8<-- [start:train_forward_backward]
-            _fb = _tinker_step.forward_backward(
-                train_state, batch, on_forward_done=_at_forward_done
-            )
+            with ezpz_range("forward_backward"):
+                _fb = _tinker_step.forward_backward(
+                    train_state, batch, on_forward_done=_at_forward_done
+                )
             t1 = _fb.t1_barrier or perf_counter()
             loss = torch.as_tensor(_fb.loss)
             # --8<-- [end:train_forward_backward]
             # --8<-- [start:train_optim_step]
-            _opt_resp = _tinker_step.optim_step(train_state)
+            with ezpz_range("optimizer"):
+                _opt_resp = _tinker_step.optim_step(train_state)
             grad_norm_preclip = _opt_resp.grad_norm
             # AdamW state (exp_avg/exp_avg_sq) is allocated by the first step on
             # a fresh run (a resumed run already has it from load_checkpoint);

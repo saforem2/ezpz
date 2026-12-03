@@ -151,3 +151,117 @@ class TestTableSortKey:
     def test_unknown_device_falls_back_to_cpu(self):
         # Any future/unprofiled accelerator string must be safe.
         assert profile._table_sort_key("privateuseone") == "self_cpu_time_total"
+
+
+@pytest.mark.skipif(not PROFILE_AVAILABLE, reason="ezpz.profile not available")
+class TestRange:
+    def test_basic_context_manager(self):
+        with profile.range("forward"):
+            pass
+
+    def test_yields_none(self):
+        with profile.range("x") as value:
+            assert value is None
+
+    def test_exception_propagates_and_pops(self):
+        class Boom(Exception):
+            pass
+
+        with pytest.raises(Boom):
+            with profile.range("boom", device_type="cpu"):
+                raise Boom
+
+    def test_unknown_device_uses_record_function_only(self, monkeypatch):
+        calls = {"push": 0, "pop": 0}
+
+        class FakeVendor:
+            @staticmethod
+            def range_push(name):
+                calls["push"] += 1
+
+            @staticmethod
+            def range_pop():
+                calls["pop"] += 1
+
+        monkeypatch.setattr(profile, "_VENDOR_RANGE_FACTORIES", {"cuda": lambda: (FakeVendor.range_push, FakeVendor.range_pop)})
+        with profile.range("cpu-only", device_type="cpu"):
+            pass
+        assert calls == {"push": 0, "pop": 0}
+
+    def test_cuda_dispatch_calls_nvtx(self, monkeypatch):
+        calls = []
+        monkeypatch.setattr(
+            profile,
+            "_VENDOR_RANGE_FACTORIES",
+            {"cuda": lambda: (lambda name: calls.append(("push", name)), lambda: calls.append(("pop", None)))},
+        )
+        with profile.range("fwd", device_type="cuda"):
+            calls.append(("body", None))
+        assert calls == [("push", "fwd"), ("body", None), ("pop", None)]
+
+    def test_xpu_dispatch_calls_itt(self, monkeypatch):
+        calls = []
+        monkeypatch.setattr(
+            profile,
+            "_VENDOR_RANGE_FACTORIES",
+            {"xpu": lambda: (lambda name: calls.append(("push", name)), lambda: calls.append(("pop", None)))},
+        )
+        with profile.range("fwd", device_type="xpu"):
+            pass
+        assert calls == [("push", "fwd"), ("pop", None)]
+
+    def test_cuda_dispatch_does_not_call_xpu(self, monkeypatch):
+        calls = []
+        monkeypatch.setattr(
+            profile,
+            "_VENDOR_RANGE_FACTORIES",
+            {
+                "cuda": lambda: (lambda name: calls.append(("cuda-push", name)), lambda: calls.append(("cuda-pop", None))),
+                "xpu": lambda: (lambda name: calls.append(("xpu-push", name)), lambda: calls.append(("xpu-pop", None))),
+            },
+        )
+        with profile.range("fwd", device_type="cuda"):
+            pass
+        assert [c[0] for c in calls] == ["cuda-push", "cuda-pop"]
+
+    def test_vendor_push_failure_falls_back_to_record_function(self, monkeypatch):
+        def boom(_name):
+            raise RuntimeError("nvtx unavailable")
+
+        monkeypatch.setattr(
+            profile,
+            "_VENDOR_RANGE_FACTORIES",
+            {"cuda": lambda: (boom, lambda: pytest.fail("pop must not be called"))},
+        )
+        with profile.range("fwd", device_type="cuda"):
+            pass  # must not raise
+
+    def test_vendor_pop_failure_does_not_mask_exception(self, monkeypatch):
+        class Boom(Exception):
+            pass
+
+        monkeypatch.setattr(
+            profile,
+            "_VENDOR_RANGE_FACTORIES",
+            {"cuda": lambda: (lambda _n: None, lambda: (_ for _ in ()).throw(RuntimeError("pop fail")))},
+        )
+        with pytest.raises(Boom):
+            with profile.range("fwd", device_type="cuda"):
+                raise Boom
+
+    def test_exception_in_body_still_pops_vendor_range(self, monkeypatch):
+        calls = []
+        monkeypatch.setattr(
+            profile,
+            "_VENDOR_RANGE_FACTORIES",
+            {"cuda": lambda: (lambda name: calls.append(("push", name)),
+                              lambda: calls.append(("pop", None)))},
+        )
+
+        class Boom(Exception):
+            pass
+
+        with pytest.raises(Boom):
+            with profile.range("fwd", device_type="cuda"):
+                raise Boom
+        assert calls == [("push", "fwd"), ("pop", None)]
