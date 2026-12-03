@@ -120,18 +120,46 @@ shadows the wheel's, so `import torch` dies with:
 ImportError: .../torch/lib/../../../../libsycl.so.9: undefined symbol: urDeviceWaitExp, version LIBUR_LOADER_0.12
 ```
 
-`LD_LIBRARY_PATH` wins over a library's own `RUNPATH`, so the fix is to
-ensure `${VIRTUAL_ENV}/lib` is **first**. Use `ezpz_activate_venv`
-(activates the venv and re-prepends its lib dir), and put it **last** in
-the setup chain so it runs after module loading:
+`LD_LIBRARY_PATH` wins over a library's own `RUNPATH`, so the fix is to put
+the wheel's runtime on it — but not the whole `lib/`, which also shadows the
+system MPI / libfabric and breaks PMIx on multi-node runs. Use
+`ezpz_setup` / `ezpz_activate_venv` (see the next section), which manage a
+narrow symlink farm for exactly the libraries that need to win.
 
-```bash
-source <(curl -fsSL https://ezpz.cool/utils.sh) \
-  && ezpz_setup_job && ezpz_load_modules && ezpz_activate_venv
-```
+#### Accelerator library paths (XPU + Cray CUDA) — `ezpz_fix_accelerator_libpaths`
 
-See [`ezpz_activate_venv`](notes/shell-environment.md#ezpz_activate_venv-activate-fix-ld_library_path)
-for details.
+`ezpz_setup` and `ezpz_activate_venv` both call `ezpz_fix_accelerator_libpaths`
+automatically (issue #308). It creates a small symlink directory under
+`${XDG_CACHE_HOME:-$HOME/.cache}/ezpz/libpath/<name>-<hash>/` and prepends it
+to `LD_LIBRARY_PATH` (set `EZPZ_LIBPATH_CACHE` to override the root).
+
+- **XPU (Aurora, Sunspot):** symlinks only the Unified Runtime / SYCL / UMF /
+  TCM libraries (`libur_*`, `libsycl.so*`, `libumf*`, `libtcm*`) found in
+  `${VIRTUAL_ENV}/lib` or in `…/site-packages/torch/lib`, plus `libumf`/`libtcm`
+  etc. from `oneapi/lib` if present. Prepending the venv's **lib root** would
+  also put its MPI and libfabric ahead of the system ones and break PMIx, so
+  the helper does *not* do that — only the runtime libraries that must beat
+  the oneAPI module are linked. Fixes the `urGraphGetIdExp` /
+  `urDeviceWaitExp` missing-symbol errors when a system oneAPI is loaded
+  ahead of the venv.
+- **Cray CUDA (Polaris, Sirius):** mpi4py dlopens `libmpi.so.12`, which Cray
+  MPICH ships only as an ABI symlink (`lib-abi-mpich/libmpi.so.12` ->
+  `../lib/libmpi_nvidia.so.12`). The helper creates
+  `<cache>/libmpi.so.12 -> <that abi lib>` and prepends the cache dir.
+  `${CRAY_MPICH_DIR}/lib` is never prepended wholesale. Also exports
+  `PALS_TRANSFER=0` (matches the `--no-transfer` flag `ezpz` passes to PALS
+  `mpiexec`, #320; exported for direct `mpiexec` callers).
+- Set `EZPZ_SKIP_LIBPATH_SETUP=1` to disable the whole block (debugging).
+
+`MPICH_GPU_SUPPORT_ENABLED` previously defaulted to `1` in
+`ezpz_load_modules_polaris`. That is only correct for Cray-GTL-linked MPI;
+pip's mpi4py is not, and aborts with
+`GPU_SUPPORT_ENABLED is requested, but GTL library is not linked`. The
+default on the Cray CUDA path is now `0`; set `EZPZ_MPICH_GPU_SUPPORT_ENABLED=1`
+to restore the old behavior (an explicitly-set `MPICH_GPU_SUPPORT_ENABLED`
+is always honored). The same default is applied by `ezpz_load_modules_polaris`
+(it is the only loader for the Cray CUDA path), so a fresh shell gets `0`
+without any extra steps.
 
 ### Distributed Training Hangs / Deadlocks
 
