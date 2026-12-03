@@ -4,10 +4,9 @@ profile.py
 Sam Foreman
 [2024-06-21]
 
-Contains implementation of:
-
 - `get_context_manager`
 - `PyInstrumentProfiler`
+- `range`
 
 which can be used as a context manager to profile a block of code, e.g.
 
@@ -47,9 +46,10 @@ from typing import Any, Callable, Optional
 import torch
 import torch.profiler
 from torch.profiler import (
-    ProfilerAction,  # record_function,
+    ProfilerAction,
     ProfilerActivity,
     profile,
+    record_function,
 )
 
 import ezpz
@@ -57,6 +57,157 @@ import ezpz
 logger = logging.getLogger(__name__)
 
 from contextlib import AbstractContextManager, nullcontext
+
+
+def _cuda_nvtx_range():
+    """Return ``(push, pop)`` for CUDA's NVTX, or ``None`` if unavailable."""
+    try:
+        import torch.cuda.nvtx as nvtx
+    except ImportError:
+        return None
+    if not hasattr(nvtx, "range_push") or not hasattr(nvtx, "range_pop"):
+        return None
+    return nvtx.range_push, nvtx.range_pop
+
+
+def _xpu_itt_range():
+    """Return ``(push, pop)`` for Intel's ITT, or ``None`` if unavailable."""
+    try:
+        from torch.profiler import itt
+    except ImportError:
+        return None
+    if not hasattr(itt, "range_push") or not hasattr(itt, "range_pop"):
+        return None
+    return itt.range_push, itt.range_pop
+
+
+_VENDOR_RANGE_FACTORIES: dict[str, Callable[[], tuple[Callable, Callable] | None]] = {
+    "cuda": _cuda_nvtx_range,
+    "xpu": _xpu_itt_range,
+}
+
+# Devices we've already warned about (vendor API present at import time but
+# failing at call time, e.g. a CPU-only build). Keeps a hot training loop
+# from emitting one warning per step.
+_vendor_range_warned: set[str] = set()
+
+
+def _vendor_range(device_type: str):
+    """Return ``(push, pop)`` for ``device_type``, or ``None``.
+
+    ``None`` means "record_function only" — either the device has no
+    vendor range API (cpu/mps/…) or the import failed. Call-time failures
+    are handled by the caller (see :func:`range`).
+    """
+    factory = _VENDOR_RANGE_FACTORIES.get(device_type)
+    if factory is None:
+        return None
+    try:
+        return factory()
+    except Exception:  # noqa: BLE001 — any import-time failure => skip vendor range
+        logger.debug("Vendor range API for %r unavailable", device_type, exc_info=True)
+        return None
+
+
+class _RangeContext(AbstractContextManager):
+    """Context manager backing :func:`range`.
+
+    Emits a ``torch.autograd.profiler.record_function`` annotation (so the
+    label shows up in ``key_averages()`` and chrome traces) plus the
+    vendor-specific timeline range for the detected device:
+
+    - ``cuda`` -> :func:`torch.cuda.nvtx.range_push` / ``range_pop``
+    - ``xpu``  -> :func:`torch.profiler.itt.range_push` / ``range_pop``
+    - anything else -> ``record_function`` only
+
+    The vendor call is skipped (not fatal) when its import or the call
+    itself fails — e.g. a CUDA-less torch build where ``torch.cuda.nvtx``
+    raises ``RuntimeError``.
+    """
+
+    def __init__(self, name: str, device_type: str | None) -> None:
+        self.name = name
+        self.device_type = device_type
+        self._record: Optional[AbstractContextManager] = None
+        self._vendor_pop: Optional[Callable[[], Any]] = None
+
+    def __enter__(self) -> None:
+        device = self.device_type
+        if device is None:
+            device = ezpz.get_torch_device_type()
+        # Keep the resolved device on the instance so __exit__ logs correctly.
+        self.device_type = device
+        self._record = record_function(self.name)
+        self._record.__enter__()
+        vendor = _vendor_range(device)
+        if vendor is not None:
+            push, pop = vendor
+            try:
+                push(self.name)
+            except Exception:  # noqa: BLE001 — vendor API may raise at call time
+                if device not in _vendor_range_warned:
+                    _vendor_range_warned.add(device)
+                    logger.debug(
+                        "Vendor range push failed for device %r; "
+                        "falling back to record_function only",
+                        device,
+                        exc_info=True,
+                    )
+                self._vendor_pop = None
+            else:
+                self._vendor_pop = pop
+        return None
+
+    def __exit__(self, exc_type, exc_value, traceback) -> bool:
+        if self._vendor_pop is not None:
+            try:
+                self._vendor_pop()
+            except Exception:  # noqa: BLE001 — never mask the body's exception
+                logger.debug(
+                    "Vendor range pop failed for device %r",
+                    self.device_type,
+                    exc_info=True,
+                )
+            self._vendor_pop = None
+        record, self._record = self._record, None
+        if record is not None:
+            record.__exit__(exc_type, exc_value, traceback)
+        return False
+
+
+def range(name: str, *, device_type: str | None = None) -> AbstractContextManager:
+    """Annotate a region of code for profilers.
+
+    Emits a ``torch.autograd.profiler.record_function(name)`` (visible in
+    ``key_averages()`` and in the chrome trace) plus the vendor timeline
+    range for the active device:
+
+    * ``cuda`` → ``torch.cuda.nvtx.range_push``/``range_pop``
+      (``nsys stats --report nvtx_sum``; also visible in the Nsight Systems UI)
+    * ``xpu``  → ``torch.profiler.itt.range_push``/``range_pop``
+      (``unitrace --chrome-itt-logging`` emits the ITT ranges into the
+      chrome trace JSON)
+    * anything else → ``record_function`` only
+
+    Args:
+        name (str): Label shown in the trace / profiler table.
+        device_type (str | None): One of ``"cuda"``, ``"xpu"``, ``"cpu"``, …
+            ``None`` (default) auto-detects via :func:`ezpz.get_torch_device_type`.
+            An unknown/unsupported value yields ``record_function`` only.
+
+    Returns:
+        AbstractContextManager: a context manager yielding ``None``.
+
+    Example:
+        >>> from ezpz.profile import range
+        >>> with range("forward"):
+        ...     output = model(batch)
+        >>> with range("backward"):
+        ...     loss.backward()
+        >>> with range("optimizer"):
+        ...     optimizer.step()
+    """
+    return _RangeContext(name, device_type)
 
 
 def _table_sort_key(device_type: str) -> str:

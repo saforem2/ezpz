@@ -180,3 +180,34 @@ questions about SYCL kernels or collective behavior. See
 in the ALCF user guides. The two are complementary: `torch.profiler`
 attributes time to PyTorch operators and Python frames, `unitrace` to
 device-level activity.
+
+## Labeling regions with `ezpz.profile.range`
+
+`ezpz.profile.range(name)` wraps a block so it shows up as a named range
+in the trace — in `key_averages()` (via `torch.autograd.profiler.record_function`)
+and in vendor timelines:
+
+| Device | Mechanism | Where it shows up |
+|---|---|---|
+| CUDA | `torch.cuda.nvtx.range_push` / `range_pop` | `nsys profile` → `nsys stats --report nvtx_sum`, Nsight Systems UI |
+| XPU | `torch.profiler.itt.range_push` / `range_pop` | `unitrace --chrome-itt-logging <cmd>` → chrome trace JSON |
+| anything else | `record_function` only | torch chrome trace / key-averages table |
+
+```python
+from ezpz.profile import range as ezpz_range
+
+with ezpz_range("forward"):
+    output = model(batch)
+with ezpz_range("backward"):
+    loss.backward()
+with ezpz_range("optimizer"):
+    optimizer.step()
+```
+
+Pass `device_type="cuda"` / `"xpu"` / `"cpu"` to override the detected
+device (auto-detection uses `ezpz.get_torch_device_type()`). A vendor
+call that is unavailable or fails is skipped silently — you always get
+`record_function` at minimum. The `examples/fsdp.py` and `examples/test.py`
+loops use these three labels; `examples/fsdp_tp.py` wraps its `forward_backward`
+and `optimizer` steps the same way (its forward and backward share one
+`_tinker_step.forward_backward` call, so they are annotated together).

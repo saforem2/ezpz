@@ -27,6 +27,7 @@ from ezpz.cli.flags import build_test_parser
 from ezpz.examples._presets import arg_provided as _arg_provided
 from ezpz.flops import compute_mfu, try_estimate
 from ezpz.profile import profiling_context_from_args
+from ezpz.profile import range as ezpz_range
 
 START_TIME = time.perf_counter()  # start time
 
@@ -366,8 +367,9 @@ class Trainer:
         batch_inputs, targets = self._next_batch()
         inputs = self._prepare_inputs(batch_inputs)
         targets = targets.to(self.device_id)
-        logits = self.model(inputs)
-        loss = calc_loss(logits, targets)
+        with ezpz_range("forward"):
+            logits = self.model(inputs)
+            loss = calc_loss(logits, targets)
         accuracy = (logits.argmax(dim=1) == targets).float().mean()
         ezpz.distributed.synchronize()
         metrics = {
@@ -385,12 +387,16 @@ class Trainer:
     def _backward_step(self, loss: torch.Tensor) -> float:
         """Perform the backwards/optimiser step and return elapsed seconds."""
         t0 = time.perf_counter()
-        if self.config.backend == "deepspeed":
-            self.model.backward(loss)
-            self.model.step(loss)
-        else:
-            loss.backward()
-            self.optimizer.step()
+        with ezpz_range("backward"):
+            if self.config.backend == "deepspeed":
+                self.model.backward(loss)
+            else:
+                loss.backward()
+        with ezpz_range("optimizer"):
+            if self.config.backend == "deepspeed":
+                self.model.step(loss)
+            else:
+                self.optimizer.step()
         ezpz.distributed.synchronize()
         return time.perf_counter() - t0
         # --8<-- [end:backward_step]
