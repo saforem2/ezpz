@@ -134,7 +134,29 @@ class ForwardBackwardOutput:
 
     loss: float
     num_tokens: int = 0
-    metrics: dict[str, float] = field(default_factory=dict)
+    metrics: dict[str, object] = field(default_factory=dict)
+
+
+@dataclass
+class ForwardBackwardResult(ForwardBackwardOutput):
+    """What one :func:`forward_backward` produced, plus barrier timing.
+
+    Subclasses :class:`ForwardBackwardOutput` so existing callers keep
+    working unchanged (``.loss`` / ``.num_tokens`` / ``.metrics``). The
+    extra fields carry what used to be shuttled out of ``fsdp_tp``
+    through closure holders:
+
+    ``t1_barrier``
+        Wall-clock time (``time.perf_counter()``) at the forward/backward
+        split point -- after forward + label masking, immediately before
+        the loss -- with a ``synchronize()`` drawn first. This is the
+        ``t1`` barrier ``fsdp_tp`` uses for ``train/dtf`` / ``train/dtb``.
+    ``local_seq_len``
+        This rank's (SP-local) sequence length, i.e. ``pred.shape[1]``.
+    """
+
+    t1_barrier: Optional[float] = None
+    local_seq_len: Optional[int] = None
 
 
 @dataclass
