@@ -19,9 +19,23 @@ import ezpz.pbs as pbs
 
 ROOT = Path(__file__).resolve().parents[1]
 UTILS = ROOT / "src" / "ezpz" / "bin" / "utils.sh"
-# utils.sh needs bash >= 4.2 (`[[ -v`); macOS /bin/bash is 3.2. Resolve the
-# runner's bash up front so the child PATH can stay minimal (no stray mpiexec).
-BASH = shutil.which("bash") or "bash"
+# utils.sh needs bash >= 4 (`[[ -v`); macOS /bin/bash is 3.2.
+# Pick a bash that can actually parse the file: prefer whatever's on PATH,
+# fall back to Homebrew's location, skip rather than fail on old bash.
+def _find_bash() -> str:
+    for cand in (shutil.which("bash"), "/opt/homebrew/bin/bash", "/bin/bash"):
+        if not cand:
+            continue
+        proc = subprocess.run(
+            [cand, "-c", "[[ ${BASH_VERSINFO[0]} -ge 4 ]]"],
+            capture_output=True,
+        )
+        if proc.returncode == 0:
+            return cand
+    pytest.skip("no bash >= 4 available (utils.sh requires it)")
+
+
+BASH = _find_bash()
 
 
 def _fake_mpiexec(tmp_path: Path, layout: str | None) -> str:

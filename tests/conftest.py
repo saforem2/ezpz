@@ -17,6 +17,28 @@ sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 os.environ["WANDB_MODE"] = "disabled"
 os.environ["EZPZ_LOG_LEVEL"] = "CRITICAL"
 
+# gloo transports over the interface it can resolve the hostname on. On
+# hosts whose `socket.getfqdn()` resolves to a non-loopback address that
+# can't hairpin to itself (Tailscale/CGNAT, some VPN setups), `MASTER_ADDR=
+# 127.0.0.1` is NOT enough — the workers still try to reach each other on
+# the tailnet address and block forever in `connectFullMesh` (observed:
+# 30-minute default PG timeout). Force loopback so gloo's control plane
+# stays on-host. setdefault so an operator can override.
+import socket as _socket
+
+
+def _loopback_ifname() -> str:
+    for name in ("lo", "lo0"):
+        try:
+            _socket.if_nametoindex(name)
+        except OSError:
+            continue
+        return name
+    return "lo"
+
+
+os.environ.setdefault("GLOO_SOCKET_IFNAME", _loopback_ifname())
+
 # Cap thread pools BEFORE torch is imported anywhere.
 #
 # torch defaults to one OpenMP thread per core, which on a big shared

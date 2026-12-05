@@ -29,6 +29,26 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
+# utils.sh uses `[[ -v ... ]]` and other bash 4+ features; the stock
+# macOS /bin/bash is 3.2 and rejects the file with a parse error that
+# surfaces as every function "missing". Prefer a newer bash if one is
+# on PATH ahead of /bin (Homebrew), otherwise skip rather than fail.
+def _find_bash() -> str | None:
+    candidates = [shutil.which("bash"), "/bin/bash"]
+    for cand in candidates:
+        if not cand:
+            continue
+        proc = subprocess.run(
+            [cand, "-c", '[[ ${BASH_VERSINFO[0]} -ge 4 ]]'],
+            capture_output=True,
+        )
+        if proc.returncode == 0:
+            return cand
+    return None
+
+
+BASH = _find_bash()
+
 SHELL_SUITES = [
     "test_ezpz_setup_venv.sh",
     "test_failover_lib.sh",
@@ -45,7 +65,7 @@ pytestmark = [
         os.name != "posix", reason="bash suites assume POSIX"
     ),
     pytest.mark.skipif(
-        shutil.which("bash") is None, reason="bash not available"
+        BASH is None, reason="no bash >= 4 available (utils.sh requires it)"
     ),
 ]
 
@@ -56,7 +76,7 @@ def test_shell_suite_passes(suite: str) -> None:
     if not script.is_file():
         pytest.skip(f"{suite} not present")
     proc = subprocess.run(
-        ["bash", str(script)],
+        [BASH, str(script)],
         cwd=REPO_ROOT,  # suites resolve src/ezpz/bin/utils.sh from the root
         capture_output=True,
         text=True,
