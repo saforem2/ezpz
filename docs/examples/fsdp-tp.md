@@ -472,7 +472,7 @@ from `ModelArgs`, moved to the device, optionally given a
 HuggingFace datasets. For HF data, a `DistributedSampler` partitions
 across the DP dimension, and `TPBroadcastDataLoader` replicates batches
 within each TP group. Pass `--dataloader zephon --zephon-recipe <toml>`
-(requires `ezpz[zephon]`) for streaming mixtures that can resume across
+(requires `ezpz-ai[zephon]`) for streaming mixtures that can resume across
 data-parallel degree changes; see the [Zephon data loading guide](../guides/zephon-dataloader.md)
 and [design spec](../../superpowers/specs/2026-11-01-zephon-dataloader-design.md).
 

@@ -1,7 +1,7 @@
 # `ezpz update`
 
-Upgrade `ezpz` in the environment you are currently in, and optionally
-refresh a cached copy of `utils.sh`.
+Upgrade `ezpz` (distributed as `ezpz-ai` on PyPI) in the environment you
+are currently in, and optionally refresh a cached copy of `utils.sh`.
 
 ```bash
 ezpz update
@@ -9,16 +9,25 @@ ezpz update
 
 Two steps, either of which can be skipped:
 
-1. Reinstall the package from git into the **active** environment —
-   whichever venv or conda env is on your `PATH` right now.
+1. Install `ezpz-ai` from PyPI into the **active** environment —
+   whichever venv or conda env is on your `PATH` right now. With `--ref`,
+   install that branch, tag, or SHA from GitHub instead.
 2. Re-download `utils.sh` into `~/.local/share/ezpz/` (or wherever
    `EZPZ_SHARE_DIR` points).
+
+Before installing, `ezpz update` checks for a leftover pre-rename
+`ezpz` distribution (installed from `git+https://github.com/saforem2/ezpz`
+before the PyPI rename) and uninstalls it, since it would otherwise
+shadow `ezpz-ai`'s files. The check only removes a distribution whose
+origin URLs point at `saforem2/ezpz`; an unrelated `ezpz` package from
+PyPI is left alone. If nothing of ours is found, it prints a note and
+carries on.
 
 ## Options
 
 | Flag | Description |
 |------|-------------|
-| `--ref REF` | Install a specific branch, tag or SHA instead of `main` |
+| `--ref REF` | Install a specific branch, tag or SHA from GitHub instead of `ezpz-ai` from PyPI |
 | `--utils-only` | Refresh `utils.sh` only; leave the package alone |
 | `--package-only` | Upgrade the package only; leave `utils.sh` alone |
 | `--dry-run` | Print the commands without running them |

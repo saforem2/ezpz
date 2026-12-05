@@ -59,5 +59,5 @@ Rule of thumb: keep HF default for smoke/eval; use AOT for locked-vocab throughp
 
 ## Risks & mitigations
 
-- Zephon is beta (0.2.1, 85 stars) — pin via `pyproject.toml` `zephon==0.2.*`, behind an optional extra `ezpz[zephon]` so main deps don't carry it.
+- Zephon is beta (0.2.1, 85 stars) — pin via `pyproject.toml` `zephon==0.2.*`, behind an optional extra `ezpz-ai[zephon]` so main deps don't carry it.
 - Requires Python ≥3.10 (we already are).

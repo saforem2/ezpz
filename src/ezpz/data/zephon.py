@@ -5,7 +5,7 @@ packing + mixtures survive DP-size changes across checkpoint/resume, which
 our DistributedSampler HF path does not. See
 docs/superpowers/specs/2026-11-01-zephon-dataloader-design.md.
 
-Requires ``ezpz[zephon]`` (``zephon>=0.2.1``). Import is deferred so a
+Requires ``ezpz-ai[zephon]`` (``zephon>=0.2.1``). Import is deferred so a
 vanilla ``import ezpz`` never touches Zephon.
 
 Reference pattern: ``datologyai/torchtitan-zephon``'s

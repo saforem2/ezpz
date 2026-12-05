@@ -35,10 +35,27 @@ source <(curl -fsSL https://ezpz.cool/utils.sh) && ezpz_setup_env
 # ``command -v ezpz`` would hit a stale ``~/.local/bin/ezpz`` on the login
 # node; ``import ezpz`` would hit an ancient base-conda install — neither
 # proves the venv has it. Check the venv's python directly.
-if ! python3 -c "import ezpz" 2>/dev/null || ! command -v ezpz >/dev/null 2>&1; then
-  echo "[ezpz] ezpz not found in active env — installing..." >&2
-  uv pip install ezpz-ai || \\
-  python3 -m pip install --no-cache "ezpz-ai"
+if ! python3 -c "import ezpz" 2>/dev/null || ! command -v ezpz >/dev/null 2>&1 || \
+   ! python3 -c "import importlib.metadata as m; m.version('ezpz-ai')" 2>/dev/null; then
+  echo "[ezpz] ezpz-ai not found in active env — installing..." >&2
+  # Drop the pre-rename git install first so it cannot shadow ezpz-ai.
+  # Only if it looks like ours (direct_url / project URLs); otherwise leave it alone.
+  python3 - <<'EOF' || true
+import importlib.metadata as m, subprocess, sys
+try:
+    d = m.distribution("ezpz")
+except m.PackageNotFoundError:
+    sys.exit(0)
+try:
+    direct = d.read_text("direct_url.json") or ""
+except Exception:
+    direct = ""
+urls = " ".join(d.metadata.get_all("Project-URL") or []) + " " + (d.metadata.get("Home-page") or "")
+if "saforem2/ezpz" in direct or "saforem2/ezpz" in urls:
+    subprocess.call([sys.executable, "-m", "pip", "uninstall", "-y", "ezpz"])
+EOF
+  uv pip install --upgrade ezpz-ai || \
+  python3 -m pip install --no-cache --upgrade "ezpz-ai"
 fi
 python3 -c "import ezpz; print(f'[ezpz] {ezpz.__version__} ready')" >&2
 # Note: WORKDIR is on shared FS — no yeet needed. Only use /tmp + yeet for

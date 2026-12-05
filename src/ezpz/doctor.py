@@ -189,7 +189,7 @@ def check_wandb(environ: Optional[dict[str, str]] = None) -> CheckResult:
                 name="wandb",
                 status="warning",
                 message="WANDB credentials present but the library could not be imported.",
-                remedy="Install `ezpz[monitoring]` or set WANDB_MODE=offline to suppress remote logging.",
+                remedy="Install `ezpz-ai[monitoring]` or set WANDB_MODE=offline to suppress remote logging.",
             )
         return CheckResult(
             name="wandb",
