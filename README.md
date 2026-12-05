@@ -21,7 +21,7 @@ hardware {NVIDIA, AMD, Intel, MPS, CPU} with **zero code changes**.
 ## Quick Install
 
 ```bash
-uv pip install git+https://github.com/saforem2/ezpz
+uv pip install ezpz-ai
 ```
 
 ## Quick Start

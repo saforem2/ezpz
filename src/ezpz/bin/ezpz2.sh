@@ -2422,7 +2422,7 @@ ezpz_setup_install() {
     fi
 
     # Install using pip, requiring virtualenv to avoid global installs if VIRTUAL_ENV is set
-    local pip_cmd=("${PYTHON_EXEC}" -m pip install "git+https://github.com/saforem2/ezpz")
+    local pip_cmd=("${PYTHON_EXEC}" -m pip install --upgrade "ezpz-ai")
     if [[ -n "${VIRTUAL_ENV:-}" ]]; then
          pip_cmd+=("--require-virtualenv")
     fi

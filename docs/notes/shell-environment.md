@@ -15,7 +15,7 @@ ezpz_setup_env      # sets up python + job in one shot
     skip the shell helpers entirely and run:
 
     ```bash
-    uv run --with "git+https://github.com/saforem2/ezpz" ezpz test
+    uv run --with ezpz-ai ezpz test
     ```
 
 ## Sourcing `utils.sh`

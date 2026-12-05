@@ -96,7 +96,7 @@ job scheduler. `ezpz` replaces all of it.
 No cluster required — this runs on a laptop[^uv]:
 
 ```bash linenums='0'
-uv pip install "git+https://github.com/saforem2/ezpz"
+uv pip install ezpz-ai
 ```
 
 [^uv]: if you _still_ haven't installed uv:

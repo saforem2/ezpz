@@ -43,7 +43,7 @@
 1. Install `ezpz` (+ `mpi4py`):
 
     ```bash
-    uv pip install --no-cache --link-mode=copy "git+https://github.com/saforem2/ezpz[mpi]"
+    uv pip install "ezpz-ai[mpi]"
     ```
 
 1. Run tests:

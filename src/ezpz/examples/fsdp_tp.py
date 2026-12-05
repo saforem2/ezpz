@@ -1797,7 +1797,7 @@ def parse_args(argv: Optional[list[str]] = None):
         ),
     )
     # Dataloader selection: hf (default, existing path) or zephon (elastic,
-    # requires ezpz[zephon]). The --zephon-recipe flag is only meaningful
+    # requires ezpz-ai[zephon]). The --zephon-recipe flag is only meaningful
     # with --dataloader zephon; defaults align with the torchtitan-zephon
     # reference integration's local smoke recipe.
     parser.add_argument(
@@ -1805,7 +1805,7 @@ def parse_args(argv: Optional[list[str]] = None):
         type=str,
         default="hf",
         choices=["hf", "zephon"],
-        help="Dataloader backend: hf (DistributedSampler+HF datasets, default) or zephon (elastic, requires ezpz[zephon]). Zephon survives DP-size changes on checkpoint/resume.",
+        help="Dataloader backend: hf (DistributedSampler+HF datasets, default) or zephon (elastic, requires ezpz-ai[zephon]). Zephon survives DP-size changes on checkpoint/resume.",
     )
     parser.add_argument(
         "--zephon-recipe",

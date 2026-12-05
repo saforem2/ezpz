@@ -5,7 +5,7 @@ packing + mixtures survive DP-size changes across checkpoint/resume, which
 our DistributedSampler HF path does not. See
 docs/superpowers/specs/2026-11-01-zephon-dataloader-design.md.
 
-Requires ``ezpz[zephon]`` (``zephon>=0.2.1``). Import is deferred so a
+Requires ``ezpz-ai[zephon]`` (``zephon>=0.2.1``). Import is deferred so a
 vanilla ``import ezpz`` never touches Zephon.
 
 Reference pattern: ``datologyai/torchtitan-zephon``'s
@@ -18,7 +18,7 @@ Install the extra, then wire Zephon in either directly or via the
 ``--dataloader zephon --zephon-recipe <toml>`` path added to the
 from-scratch examples:
 
-    uv pip install --no-cache --link-mode=copy "git+https://github.com/saforem2/ezpz[zephon]"
+    uv pip install --no-cache --link-mode=copy "ezpz-ai[zephon]"
     ezpz launch python3 -m ezpz.examples.fsdp_tp --model small \\
         --dataloader zephon --zephon-recipe examples/zephon/local_jsonl.toml
 
@@ -55,7 +55,7 @@ def _require_zephon() -> Any:  # type: ignore[no-untyped-def]
     except ImportError as exc:
         raise ImportError(
             "Zephon is not installed. Install it with "
-            '`uv pip install --no-cache --link-mode=copy "git+https://github.com/saforem2/ezpz[zephon]"` or `uv pip install zephon`.'
+            '`uv pip install --no-cache --link-mode=copy "ezpz-ai[zephon]"` or `uv pip install zephon`.'
         ) from exc
 
 

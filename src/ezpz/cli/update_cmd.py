@@ -58,6 +58,71 @@ def _in_batch_job() -> bool:
     )
 
 
+def _installed_direct_url(name: str) -> str:
+    """Return ``direct_url.json`` content for installed distribution *name*."""
+    try:
+        from importlib import metadata
+    except ImportError:  # pragma: no cover - py3.10+ always has it
+        return ""
+    try:
+        dist = metadata.distribution(name)
+    except metadata.PackageNotFoundError:
+        return ""
+    try:
+        return dist.read_text("direct_url.json") or ""
+    except Exception:
+        return ""
+
+
+def _installed_project_urls(name: str) -> str:
+    try:
+        from importlib import metadata
+    except ImportError:  # pragma: no cover
+        return ""
+    try:
+        dist = metadata.distribution(name)
+    except metadata.PackageNotFoundError:
+        return ""
+    meta = dist.metadata
+    parts = list(meta.get_all("Project-URL") or [])
+    home = meta.get("Home-page") or ""
+    if home:
+        parts.append(home)
+    return "\n".join(parts)
+
+
+def _is_our_legacy_ezpz() -> tuple[bool, str]:
+    """Detect the pre-rename git install of this repo.
+
+    The PyPI name ``ezpz`` now belongs to an unrelated project, so the
+    distribution *name* proves nothing. Only treat an installed ``ezpz``
+    as ours when its origin points at saforem2/ezpz.
+
+    Returns ``(is_ours, reason)``; reason explains a positive or a
+    "present but unknown" result for the caller to surface.
+    """
+    try:
+        from importlib import metadata
+        metadata.distribution("ezpz")
+    except metadata.PackageNotFoundError:
+        return False, ""
+    except Exception:
+        return False, ""
+    direct = _installed_direct_url("ezpz")
+    if "saforem2/ezpz" in direct:
+        return True, "installed from a saforem2/ezpz git URL"
+    urls = _installed_project_urls("ezpz")
+    if "saforem2/ezpz" in urls:
+        return True, "project URLs point at saforem2/ezpz"
+    return False, "a distribution named 'ezpz' is installed but does not look like saforem2/ezpz"
+
+
+def _uninstall_cmd() -> list[str]:
+    if shutil.which("uv"):
+        return ["uv", "pip", "uninstall", "--python", sys.executable, "ezpz"]
+    return [sys.executable, "-m", "pip", "uninstall", "-y", "ezpz"]
+
+
 def _pip_install_cmd(spec: str) -> list[str]:
     """Return the install command for the active environment.
 
@@ -79,6 +144,30 @@ def _pip_install_cmd(spec: str) -> list[str]:
             spec,
         ]
     return [sys.executable, "-m", "pip", "install", "--upgrade", spec]
+
+
+def _remove_legacy_install(dry_run: bool) -> str | None:
+    """Uninstall the pre-rename git distribution of this project, if present.
+
+    Returns a note for the caller to print, or ``None`` when there is
+    nothing to remove. A distribution named ``ezpz`` that does not look
+    like this project is left strictly alone: it belongs to an unrelated
+    PyPI project and uninstalling it would break someone's environment.
+    """
+    ours, reason = _is_our_legacy_ezpz()
+    if not ours:
+        return f"note: {reason}" if reason else None
+    cmd = _uninstall_cmd()
+    click.echo(f"$ {' '.join(cmd)}  # {reason}")
+    if dry_run:
+        return None
+    proc = subprocess.run(cmd)
+    if proc.returncode != 0:
+        raise click.ClickException(
+            f"could not remove the legacy 'ezpz' distribution (exit {proc.returncode}); "
+            "remove it manually: pip uninstall ezpz"
+        )
+    return "removed legacy 'ezpz' distribution"
 
 
 @click.command(name="update")
@@ -116,8 +205,8 @@ def update_cmd(
 
     Two steps, either of which can be skipped:
 
-    1. Reinstall the package from git into whichever environment is
-       active right now.
+    1. Upgrade the ``ezpz-ai`` package from PyPI in the active environment.
+       With ``--ref``, install that branch/tag/SHA from GitHub instead.
     2. Re-download the cached ``utils.sh`` that the installer placed.
 
     Refuses to run inside a batch job: compute nodes have no outbound
@@ -133,11 +222,18 @@ def update_cmd(
             "outbound network. Run this on a login node."
         )
 
-    spec = "git+https://github.com/saforem2/ezpz"
     if ref:
-        spec = f"{spec}@{ref}"
-
+        spec = f"git+https://github.com/saforem2/ezpz@{ref}"
+    else:
+        spec = "ezpz-ai"
     if not utils_only:
+        # Remove a pre-rename git install of this repo first, so the new
+        # `ezpz-ai` distribution does not end up sharing the `ezpz` package
+        # files with the old one. A same-named distribution from someone
+        # else's project is left untouched.
+        note = _remove_legacy_install(dry_run)
+        if note:
+            click.echo(note)
         cmd = _pip_install_cmd(spec)
         click.echo(f"$ {' '.join(cmd)}")
         if not dry_run:
@@ -146,6 +242,7 @@ def update_cmd(
                 raise click.ClickException(
                     f"package upgrade failed (exit {proc.returncode})"
                 )
+
 
     if not package_only:
         share = _share_dir()

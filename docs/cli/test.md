@@ -19,7 +19,7 @@ ezpz launch python3 -m ezpz.examples.test
     ```bash
     TMPDIR=$(pwd) uv run \
         --python=$(which python3) \
-        --with "git+https://github.com/saforem2/ezpz" \
+        --with ezpz-ai \
         ezpz test
     ```
 
@@ -664,7 +664,7 @@ ezpz launch python3 -m ezpz.examples.test
         module load frameworks
         TMPDIR=$(pwd) uv run \
             --python=$(which python3) \
-            --with "git+https://github.com/saforem2/ezpz" \
+            --with ezpz-ai \
             ezpz test
         ```
 
@@ -673,7 +673,7 @@ ezpz launch python3 -m ezpz.examples.test
         $ module load frameworks \
             && TMPDIR=$(pwd) uv run \
                 --python=$(which python3) \
-                --with "git+https://github.com/saforem2/ezpz" \
+                --with ezpz-ai \
                 ezpz test
         [2025-12-26 12:56:59,991844][I][ezpz/launch:396:launch] ----[🍋 ezpz.launch][started][2025-12-26-125659]----
         [2025-12-26 12:57:00,950846][I][ezpz/launch:416:launch] Job ID: 8234998
@@ -1261,7 +1261,7 @@ ezpz launch python3 -m ezpz.examples.test
         module load conda
         TMPDIR=$(pwd) uv run \
             --python=$(which python3) \
-            --with "git+https://github.com/saforem2/ezpz" \
+            --with ezpz-ai \
             ezpz test
         ```
 

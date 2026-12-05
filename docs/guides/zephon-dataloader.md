@@ -17,7 +17,7 @@ framework means wiring its batches and checkpoint state into that loop.
 Install the optional extra in the environment used to launch training:
 
 ```bash
-uv pip install 'ezpz[zephon]'
+uv pip install 'ezpz-ai[zephon]'
 ```
 
 This extra includes Zephon's Hugging Face dataset backend. The base ezpz

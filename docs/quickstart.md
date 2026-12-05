@@ -9,7 +9,7 @@ For a full walkthrough with real terminal output, see the
 ## 📦 Install
 
 ```bash
-uv pip install git+https://github.com/saforem2/ezpz
+uv pip install ezpz-ai
 ```
 
 ??? tip "Try the latest without installing"
@@ -17,7 +17,7 @@ uv pip install git+https://github.com/saforem2/ezpz
     Always run the bleeding-edge `main` with zero install — great for `ezpz status` from a login node:
 
     ```bash
-    alias ezpzx='uvx "git+https://github.com/saforem2/ezpz"'
+    alias ezpzx='uvx --from ezpz-ai ezpz'
     ezpzx status          # same as ezpz status, always latest
     ezpzx submit --help   # any subcommand works
     ```
@@ -35,7 +35,7 @@ uv pip install git+https://github.com/saforem2/ezpz
     Or use plain `pip`:
 
     ```bash linenums='0'
-    pip install git+https://github.com/saforem2/ezpz
+    pip install ezpz-ai
     ```
 
 !!! tip "Editable install for development"
@@ -54,7 +54,7 @@ uv pip install git+https://github.com/saforem2/ezpz
     colors on any interpreter:
 
     ```bash linenums='0'
-    uv pip install --no-cache --link-mode=copy "git+https://github.com/saforem2/ezpz[cli]"
+    uv pip install --no-cache --link-mode=copy "ezpz-ai[cli]"
     ```
 
     Colors respect the standard `NO_COLOR` and `FORCE_COLOR` environment
@@ -68,9 +68,9 @@ uv pip install git+https://github.com/saforem2/ezpz
 
     ```bash linenums='0'
     # pip install uv first, if needed
-    uv run --with "git+https://github.com/saforem2/ezpz" ezpz doctor
+    uv run --with ezpz-ai ezpz doctor
 
-    TMPDIR=$(pwd) uv run --with "git+https://github.com/saforem2/ezpz" \
+    TMPDIR=$(pwd) uv run --with ezpz-ai \
         --python=$(which python3) \
         ezpz test
     ```
