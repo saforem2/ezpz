@@ -3539,7 +3539,7 @@ ezpz_setup_env_pt28_aurora() {
 }
 
 _ezpz_install_from_git() {
-	python3 -m pip install "git+https://github.com/saforem2/ezpz" --require-virtualenv
+	python3 -m pip install "ezpz-ai" --require-virtualenv
 }
 
 # Function to install ezpz into the currently active virtualenv.
@@ -3844,7 +3844,7 @@ ezpz_setup_install() {
 	fi
 
 	# Install using pip, requiring virtualenv to avoid global installs if VIRTUAL_ENV is set
-	local pip_cmd=("${PYTHON_EXEC}" -m pip install "git+https://github.com/saforem2/ezpz")
+	local pip_cmd=("${PYTHON_EXEC}" -m pip install "ezpz-ai")
 	if [[ -n "${VIRTUAL_ENV:-}" ]]; then
 		pip_cmd+=("--require-virtualenv")
 	fi
@@ -4120,7 +4120,7 @@ ezpz_check_working_dir_pbs() {
 # Usage: ezpzx <ezpz-subcommand> [args...]  e.g. ezpzx launch python3 -m ezpz.examples.test
 # Uses TMPDIR=$(pwd) so uvx caches next to your workdir, not in a shared tmp.
 ezpzx() {
-	TMPDIR="$(pwd)" uvx --from "git+https://github.com/saforem2/ezpz" ezpz "${@}"
+	TMPDIR="$(pwd)" uvx --from ezpz-ai ezpz "${@}"
 }
 
 # --- Script Entry Point ---

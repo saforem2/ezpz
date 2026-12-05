@@ -60,7 +60,7 @@ The smoke is intentionally tiny — no `PYTHONPATH`, no `bash -c` wrapper, no `-
 # On a login node (interactive):
 NOW=$(date "+%Y-%m-%d-%H%M%S"); tdir="ezpz-${NOW}"; mkdir "${tdir}" && cd "${tdir}" && pwd
 source <(curl -fsSL https://ezpz.cool/utils.sh) && ezpz_setup_env
-uv pip install --no-cache --link-mode=copy "git+https://github.com/saforem2/ezpz"
+uv pip install ezpz-ai
 ezpz launch python3 -m ezpz.examples.test
 
 # Via ezpz submit (preferred — proxy + --login + workdir + launch handled):

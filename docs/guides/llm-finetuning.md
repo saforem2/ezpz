@@ -155,7 +155,7 @@ installing anything via `uv`:
 ```bash
 # Small: Llama-3.2-1B
 TMPDIR=$(pwd) uv run \
-    --with "git+https://github.com/saforem2/ezpz" \
+    --with ezpz-ai \
     --python=$(which python3) \
     ezpz launch python3 -m ezpz.examples.hf_trainer \
         --streaming \
@@ -206,7 +206,7 @@ If you need `torch` and/or `mpi4py`, add the extras:
 
 ```bash
 TMPDIR=$(pwd) uv run \
-    --with "git+https://github.com/saforem2/ezpz[torch,mpi,hf]" \
+    --with "ezpz-ai[torch,mpi,hf]" \
     --python=$(which python3) \
     # ...
 ```
@@ -233,7 +233,7 @@ against the `Trainer` path on identical targets.
 # hf.py enables FSDP via ACCELERATE_USE_FSDP (it does NOT read --fsdp), and it
 # reports tokens/sec on its own (train/tokens_per_sec) — no --include-* flags.
 ACCELERATE_USE_FSDP=true TMPDIR=$(pwd) uv run \
-    --with "git+https://github.com/saforem2/ezpz" \
+    --with ezpz-ai \
     --python=$(which python3) \
     ezpz launch python3 -m ezpz.examples.hf \
         --streaming \
@@ -273,7 +273,7 @@ memory-bounded loss and compile levers:
 
 ```bash
 TMPDIR=$(pwd) uv run \
-    --with "git+https://github.com/saforem2/ezpz" \
+    --with ezpz-ai \
     --python=$(which python3) \
     ezpz launch python3 -m ezpz.examples.fsdp_tp \
         --model xxl \
@@ -531,7 +531,7 @@ them (wandb + the resource tables above):
 1. Install `ezpz` (+ `mpi4py`):
 
     ```bash
-    uv pip install --no-cache --link-mode=copy "git+https://github.com/saforem2/ezpz[mpi]"
+    uv pip install "ezpz-ai[mpi]"
     ```
 
 1. Run:

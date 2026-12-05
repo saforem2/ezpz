@@ -50,7 +50,7 @@ recommended fix.
 
 | Symptom | Cause | Fix |
 |---------|-------|-----|
-| `ModuleNotFoundError: ezpz` | Not installed | `pip install git+https://github.com/saforem2/ezpz` |
+| `ModuleNotFoundError: ezpz` | Not installed | `pip install ezpz-ai` |
 | `ImportError: ... .so` | Binary incompatibility | Rebuild from source; match Python/PyTorch versions |
 | `ImportError: libsycl.so.9: undefined symbol: urDeviceWaitExp` (XPU) | System oneAPI libs shadow the venv's bundled ones | Prepend the venv libs — use `ezpz_activate_venv` (see below) |
 | `ModuleNotFoundError: torch` or `OSError: libmkl_intel_lp64.so.N` **inside a batch job** | `module load` was a silent no-op: schedulers run job scripts non-login | Run the job script under a login shell (see below) |

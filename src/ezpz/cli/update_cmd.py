@@ -116,8 +116,8 @@ def update_cmd(
 
     Two steps, either of which can be skipped:
 
-    1. Reinstall the package from git into whichever environment is
-       active right now.
+    1. Upgrade the ``ezpz-ai`` package from PyPI in the active environment.
+       With ``--ref``, install that branch/tag/SHA from GitHub instead.
     2. Re-download the cached ``utils.sh`` that the installer placed.
 
     Refuses to run inside a batch job: compute nodes have no outbound
@@ -133,9 +133,10 @@ def update_cmd(
             "outbound network. Run this on a login node."
         )
 
-    spec = "git+https://github.com/saforem2/ezpz"
     if ref:
-        spec = f"{spec}@{ref}"
+        spec = f"git+https://github.com/saforem2/ezpz@{ref}"
+    else:
+        spec = "ezpz-ai"
 
     if not utils_only:
         cmd = _pip_install_cmd(spec)

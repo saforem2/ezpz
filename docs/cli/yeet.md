@@ -147,7 +147,7 @@ uv venv --relocatable --system-site-packages \
         --no-cache --link-mode=copy \
         --python=$(which python3)
 source .venv/bin/activate
-uv pip install --no-cache --link-mode=copy "git+https://github.com/saforem2/ezpz"
+uv pip install ezpz-ai
 # ...plus your project's other deps (torch, etc.)
 
 # 4. Build a tarball (one-time, ~3-5 min for ~8 GB) — recommended at scale

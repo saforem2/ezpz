@@ -3,10 +3,10 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "ezpz"
+name = "ezpz-ai"
 dynamic = ["version"]
 dependencies = [
-  "ambivalent @ git+https://github.com/saforem2/ambivalent",
+  "ambivalent>=0.3.1",
   "click",
   "evaluate",
   "hydra-core",
@@ -35,7 +35,7 @@ dependencies = [
 requires-python = ">=3.10"
 classifiers = [
   "Development Status :: 4 - Beta",
-  "Programming Language :: Python",
+  "Programming Language :: Python :: 3",
 ]
 license = { file = "LICENSE" }
 keywords = ["torch", "distributed", "training", "accelerate", "wandb"]
@@ -112,8 +112,12 @@ path = "src/ezpz/__about__.py"
 [tool.hatch.build]
 exclude = ["src/ezpz/outputs/", "**old**"]
 
-[tool.hatch.metadata]
-allow-direct-references = true
+# Distribution name is `ezpz-ai` (PyPI); the import package and CLI stay `ezpz`.
+[tool.hatch.build.targets.wheel]
+packages = ["src/ezpz"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "README.md", "LICENSE", "AGENTS.md", "pyproject.toml"]
 
 
 # [tool.hatch.build.targets.sdist]

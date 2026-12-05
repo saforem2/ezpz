@@ -37,8 +37,8 @@ source <(curl -fsSL https://ezpz.cool/utils.sh) && ezpz_setup_env
 # proves the venv has it. Check the venv's python directly.
 if ! python3 -c "import ezpz" 2>/dev/null || ! command -v ezpz >/dev/null 2>&1; then
   echo "[ezpz] ezpz not found in active env — installing..." >&2
-  uv pip install --no-cache --link-mode=copy "git+https://github.com/saforem2/ezpz" || \\
-  python3 -m pip install --no-cache "git+https://github.com/saforem2/ezpz"
+  uv pip install ezpz-ai || \\
+  python3 -m pip install --no-cache "ezpz-ai"
 fi
 python3 -c "import ezpz; print(f'[ezpz] {ezpz.__version__} ready')" >&2
 # Note: WORKDIR is on shared FS — no yeet needed. Only use /tmp + yeet for
