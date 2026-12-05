@@ -1,6 +1,7 @@
 """Extra remote commands: extend, resources, incidents."""
 from __future__ import annotations
-import json, shlex, sys, urllib.parse
+import json
+import sys
 import click
 
 def _parse_walltime(s: str) -> int:
@@ -11,7 +12,8 @@ def _parse_walltime(s: str) -> int:
     if len(parts)==3:
         h,m,sec=parts
     elif len(parts)==2:
-        h=0; m,sec=parts
+        h = 0
+        m, sec = parts
     else:
         raise ValueError(f"bad walltime {s!r}")
     return h*3600+m*60+sec
@@ -39,7 +41,7 @@ def extend_cmd(job_id, maybe_host, remote, walltime, queue, account, backend, dr
     if dry_run:
         click.echo(f"would PUT /api/v1/compute/job/{{rid}}/{job_id} {{duration:{dur}, queue:{queue}, account:{account}}} backend={backend}")
         return
-    from ezpz.remote import update_remote, RemoteSubmitError
+    from ezpz.remote import update_remote
     try:
         st=update_remote(remote, job_id, backend=backend, duration_seconds=dur, queue=queue, account=account)
         click.echo(f"{st.job_id} {st.state} queue={st.queue} (via {st.raw.get(chr(34)+chr(118)+chr(105)+chr(97)+chr(34),chr(34)+chr(105)+chr(114)+chr(105)+chr(34)) if st.raw else chr(34)+chr(105)+chr(114)+chr(105)+chr(34)})" if False else f"{st.job_id} {st.state} queue={st.queue} (via {st.raw.get(chr(118)+chr(105)+chr(97),chr(105)+chr(114)+chr(105)) if st.raw else chr(105)+chr(114)+chr(105)})")
@@ -66,16 +68,19 @@ def resources_cmd(as_json, all_resources, limit):
     # data is list[dict] with varying shapes
     norm=[]
     for item in (data if isinstance(data, list) else data.get("resources", data.get("data", []))):
-        if not isinstance(item, dict): continue
+        if not isinstance(item, dict):
+            continue
         rid=str(item.get("id") or item.get("resource_id") or "")
         name=str(item.get("name") or rid).lower()
         st=item.get("current_status") or item.get("status") or item.get("state") or "unknown"
-        if isinstance(st, dict): st=st.get("state") or st.get("status") or "unknown"
+        if isinstance(st, dict):
+            st = st.get("state") or st.get("status") or "unknown"
         st=str(st).lower()
         norm.append({"name":name,"id":rid,"status":st,"raw":item})
     if as_json:
         clean=[{k:v for k,v in d.items() if k!="raw"} for d in norm]
-        if os.environ.get("ALCF_IRI_JSON_RAW"): clean=norm
+        if os.environ.get("ALCF_IRI_JSON_RAW"):
+            clean = norm
         click.echo(json.dumps(clean, indent=2))
         return
     if not norm:

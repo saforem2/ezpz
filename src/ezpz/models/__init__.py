@@ -54,7 +54,6 @@ def summarize_model(
         ``torchinfo`` is not installed.
     """
     try:
-        import torchinfo
         from torchinfo import summary
 
         summary_str = summary(

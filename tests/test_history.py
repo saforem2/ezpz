@@ -470,7 +470,7 @@ class TestHistoryTrackerIntegration:
         backend = _FakeBackend()
         tracker = Tracker([backend])
         config = {"lr": 1e-4, "batch_size": 32}
-        hist = history.History(tracker=tracker, config=config)
+        history.History(tracker=tracker, config=config)
         assert len(backend.configs) == 1
         assert backend.configs[0]["lr"] == pytest.approx(1e-4)
 

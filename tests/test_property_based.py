@@ -1,6 +1,5 @@
 """Property-based tests for ezpz utility functions."""
 
-from unittest.mock import MagicMock, patch
 
 import pytest
 import ezpz.utils as utils

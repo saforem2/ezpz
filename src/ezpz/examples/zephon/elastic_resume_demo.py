@@ -25,7 +25,6 @@ def _hash_batch(batch: dict) -> str:
     if ids is None:
         return ""
     try:
-        import numpy as np
 
         arr = ids.tobytes() if hasattr(ids, "tobytes") else str(ids).encode()
     except Exception:

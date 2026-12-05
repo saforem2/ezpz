@@ -561,9 +561,9 @@ def load_and_prepare_datasets(
 
     train_split_name = data_args.train_split_name or TRAIN_SPLIT_DEFAULT
     validation_split_name = data_args.validation_split_name or VALIDATION_SPLIT_DEFAULT
-    test_split_name = (
+    _test_split_name = (  # noqa: F841 - kept for parity with the upstream script
         data_args.test_split_name or TEST_SPLIT_DEFAULT
-    )  # Although test isn't used later, keep consistent
+    )
 
     if data_args.dataset_name:
         # Load from Hugging Face Hub

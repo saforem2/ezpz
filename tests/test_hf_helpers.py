@@ -104,7 +104,8 @@ class TestSavePretrainedWithFallback:
     def test_success_no_retry(self, hf_module, tmp_path):
         """First call succeeds → no retry, no safe_serialization=False."""
         model = self._FakeModel()
-        save_fn = lambda *a, **kw: None
+        def save_fn(*a, **kw):
+            return None
         out = str(tmp_path / "out")
         hf_module._save_pretrained_with_fallback(
             model, out,
@@ -129,7 +130,8 @@ class TestSavePretrainedWithFallback:
 
         # Simulate Lustre E2BIG failure
         e2big = OSError(7, "Argument list too long")
-        save_fn = lambda *a, **kw: None
+        def save_fn(*a, **kw):
+            return None
         out = str(tmp_path / "out")
         model = self._FakeModel(raises_on=[e2big, None])
         with caplog.at_level(logging.WARNING, logger="ezpz.examples.hf"):

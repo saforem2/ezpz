@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import pytest
 import torch
 
-import ezpz.data.vision as vision
 
 
 class _RecordingLoader:

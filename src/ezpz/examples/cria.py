@@ -10,7 +10,6 @@ import shlex
 import subprocess
 import time
 
-import torch
 from transformers import LlamaConfig, LlamaForCausalLM, LlamaTokenizerFast
 
 import ezpz

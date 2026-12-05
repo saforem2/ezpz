@@ -707,7 +707,6 @@ def setup_torch(
     Returns:
         The global rank of this process.
     """
-    import torch
 
     device_type = get_torch_device_type()
     backend = get_torch_backend()
@@ -1036,7 +1035,6 @@ def wrap_model(
         The wrapped model.  If ``world_size <= 1`` the original model is
         returned unchanged.
     """
-    import torch
 
     ws = get_world_size()
     if ws <= 1:

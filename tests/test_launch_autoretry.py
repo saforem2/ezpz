@@ -2170,8 +2170,8 @@ class TestDeterministicFailureStop:
         allocation = _alloc(tmp_path, full=("h1", "h2", "h3", "h4", "h5"), active=2)
         _run(monkeypatch, _config(tmp_path), allocation, runner)
         assert len(runner.calls) >= 2  # retried at least once
-        assert not any("FAILOVER STOP: walltime" in l for l in stop_log)
-        assert any("FAILOVER STOP: deterministic_failure" in l for l in stop_log)
+        assert not any("FAILOVER STOP: walltime" in line for line in stop_log)
+        assert any("FAILOVER STOP: deterministic_failure" in line for line in stop_log)
 
     def test_mass_segv_loop_stops_deterministic_without_swapping(
         self, tmp_path, monkeypatch
@@ -2243,4 +2243,4 @@ class TestDeterministicFailureStop:
             tmp_path, full=tuple(f"h{i}" for i in range(1, 12)), active=2
         )
         _run(monkeypatch, _config(tmp_path), allocation, runner)
-        assert any("FAILOVER STOP: deterministic_failure" in l for l in stop_log)
+        assert any("FAILOVER STOP: deterministic_failure" in line for line in stop_log)

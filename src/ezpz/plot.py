@@ -6,14 +6,12 @@ Contains helpers for plotting.
 
 from __future__ import absolute_import, annotations, division, print_function
 
-import logging
 import os
 import time
 from pathlib import Path
-from typing import Any, Optional, Union
+from typing import Any, Optional
 
 import numpy as np
-import torch
 import xarray as xr
 
 from ezpz.distributed import get_rank

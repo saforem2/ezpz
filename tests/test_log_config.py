@@ -1,6 +1,5 @@
 """Tests for ezpz.log.config display options and handler formatting."""
 
-import os
 import re
 
 import pytest

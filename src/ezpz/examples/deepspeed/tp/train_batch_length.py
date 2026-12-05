@@ -154,15 +154,15 @@ def preprocess(
     labels = copy.deepcopy(input_ids)
     for label, source_len in zip(labels, sources_tokenized["input_ids_lens"]):
         label[:source_len] = IGNORE_INDEX
-    for i, l in enumerate(labels):
-        l_arr = l.numpy()
+    for i, label in enumerate(labels):
+        l_arr = label.numpy()
         labels[i] = torch.tensor(
             [
                 elem if elem != tokenizer.pad_token_id else IGNORE_INDEX
                 for elem in l_arr
             ],
-            dtype=l.dtype,
-            device=l.device,
+            dtype=label.dtype,
+            device=label.device,
         )
     return dict(input_ids=input_ids, labels=labels)
 
@@ -192,7 +192,8 @@ class SupervisedDataset(Dataset):
         ]
 
         # this is only for fast test.
-        import os, pickle
+        import os
+        import pickle
 
         dataset_cache_name = "dataset_dict" + str(tokenizer.model_max_length) + ".pkl"
         if os.path.exists(dataset_cache_name):
@@ -295,7 +296,8 @@ def train():
     def see_memory_usage(message, force=False):
         """Log GPU/CPU memory usage for debugging."""
         import deepspeed.comm as dist
-        import gc, psutil
+        import gc
+        import psutil
 
         from deepspeed import get_accelerator
 

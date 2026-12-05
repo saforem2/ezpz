@@ -27,7 +27,7 @@ import ezpz
 import copy
 import logging
 from dataclasses import dataclass, field
-from typing import Dict, Optional, Sequence
+from typing import Dict, Sequence
 
 import torch
 import transformers
@@ -306,7 +306,8 @@ def train():
     def see_memory_usage(message, force=False):
         """Log GPU/CPU memory usage for debugging."""
         import deepspeed.comm as dist
-        import gc, psutil
+        import gc
+        import psutil
 
         from deepspeed import get_accelerator
 

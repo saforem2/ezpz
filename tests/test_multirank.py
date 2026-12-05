@@ -113,11 +113,11 @@ class TestMultiRankSetup:
         )
         assert result.returncode == 0, f"Script failed:\n{result.stderr}"
         lines = [
-            l for l in result.stdout.strip().splitlines() if l.startswith("{")
+            line for line in result.stdout.strip().splitlines() if line.startswith("{")
         ]
         assert len(lines) == NPROCS
-        ranks = sorted(json.loads(l)["rank"] for l in lines)
-        world_sizes = [json.loads(l)["world_size"] for l in lines]
+        ranks = sorted(json.loads(line)["rank"] for line in lines)
+        world_sizes = [json.loads(line)["world_size"] for line in lines]
         assert ranks == list(range(NPROCS))
         assert all(ws == NPROCS for ws in world_sizes)
 
@@ -133,7 +133,7 @@ class TestMultiRankSetup:
         )
         assert result.returncode == 0, f"Script failed:\n{result.stderr}"
         lines = [
-            l for l in result.stdout.strip().splitlines() if l.startswith("{")
+            line for line in result.stdout.strip().splitlines() if line.startswith("{")
         ]
         for line in lines:
             assert json.loads(line)["device"] == "cpu"
@@ -166,7 +166,7 @@ class TestMultiRankDDP:
         )
         assert result.returncode == 0, f"Script failed:\n{result.stderr}"
         lines = [
-            l for l in result.stdout.strip().splitlines() if l.startswith("{")
+            line for line in result.stdout.strip().splitlines() if line.startswith("{")
         ]
         assert len(lines) == NPROCS
         for line in lines:
@@ -196,9 +196,9 @@ class TestMultiRankDDP:
         )
         assert result.returncode == 0, f"Script failed:\n{result.stderr}"
         lines = [
-            l for l in result.stdout.strip().splitlines() if l.startswith("{")
+            line for line in result.stdout.strip().splitlines() if line.startswith("{")
         ]
-        grads = [json.loads(l)["grad"] for l in lines]
+        grads = [json.loads(line)["grad"] for line in lines]
         # DDP averages gradients — they should be identical across ranks
         assert grads[0] == grads[1], (
             f"Gradients should match after DDP sync: {grads}"
@@ -244,7 +244,7 @@ class TestMultiRankHistory:
         )
         assert result.returncode == 0, f"Script failed:\n{result.stderr}"
         lines = [
-            l for l in result.stdout.strip().splitlines() if l.startswith("{")
+            line for line in result.stdout.strip().splitlines() if line.startswith("{")
         ]
         assert len(lines) == 1  # only rank 0
         data = json.loads(lines[0])
@@ -286,7 +286,7 @@ class TestMultiRankHistory:
         )
         assert result.returncode == 0, f"Script failed:\n{result.stderr}"
         lines = [
-            l for l in result.stdout.strip().splitlines() if l.startswith("{")
+            line for line in result.stdout.strip().splitlines() if line.startswith("{")
         ]
         # Only rank 0 prints
         assert len(lines) >= 1
@@ -353,7 +353,7 @@ class TestMultiRankFullLoop:
         )
         assert result.returncode == 0, f"Script failed:\n{result.stderr}"
         lines = [
-            l for l in result.stdout.strip().splitlines() if l.startswith("{")
+            line for line in result.stdout.strip().splitlines() if line.startswith("{")
         ]
         assert len(lines) >= 1
         data = json.loads(lines[0])

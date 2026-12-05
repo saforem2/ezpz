@@ -14,7 +14,7 @@ import warnings as _warnings
 from datetime import timedelta
 from functools import wraps
 from pathlib import Path
-from typing import Any, Callable, Optional, Sequence, Union
+from typing import Any, Callable, Optional, Union
 
 _warnings.warn(
     "ezpz.dist is deprecated and will be removed in a future release. "

@@ -38,12 +38,8 @@ Current repo state (checked 2026-10-16)
 
 from __future__ import annotations
 
-import os
 import pathlib
-import shutil
-import subprocess
 import sys
-from typing import Iterable
 
 import click
 from click.shell_completion import ShellComplete, get_completion_class
@@ -367,7 +363,6 @@ def _self_test() -> None:
     Simulates what the shell wrapper does: sets COMP_WORDS/COMP_CWORD and
     invokes the CLI via the _COMPLETE env-var path. Requires `ezpz` importable.
     """
-    import os as _os
 
     try:
         from ezpz.cli import main as _main

@@ -8,13 +8,10 @@ Runs without torch — stubs it so ezpz.data.hf imports.
 
 from __future__ import annotations
 
-import itertools
-import json
 import sys
 import types
 from unittest.mock import MagicMock, patch
 
-import pytest
 
 # ---------------------------------------------------------------------------
 # Stub torch so ezpz.data.hf imports without it (macOS .venv has no torch)
