@@ -47,6 +47,8 @@ ezpz update torch                 # detect accelerator, upgrade the stack
 ezpz update torch --check         # explain what would happen; change nothing
 ezpz update torch --dry-run       # print the install command; change nothing
 ezpz update torch --torch-backend xpu   # override the detected backend
+ezpz update torch --fix-ld-library-path   # also install the preload below
+ezpz update torch --unfix-ld-library-path # remove it again
 ```
 
 Detection order (first match wins):
@@ -64,6 +66,24 @@ Uses `uv pip install --python <this interpreter> --torch-backend BACKEND`
 when `uv` is on `PATH`; otherwise falls back to `pip` with the matching
 `download.pytorch.org/whl/<backend>` index. `ezpz update torch` shares the
 batch-job refusal and never runs on a compute node.
+
+### `--fix-ld-library-path` on Aurora/Sunspot
+
+A venv whose torch is newer than the loaded oneAPI/`frameworks` module ships
+its own `libur_loader` / `libumf` / `libsycl` in `<venv>/lib`. When the old
+module is on `LD_LIBRARY_PATH` the loader resolves `libsycl.so.9` against it
+and dies with `undefined symbol: urGraphGetIdExp, version LIBUR_LOADER_0.12`.
+Because `LD_LIBRARY_PATH` is read once at process start, setting it inside
+Python cannot help.
+
+`--fix-ld-library-path` installs a tiny preload into the active environment's
+`site-packages` (`_ezpz_torch_libpath_fix.py` plus a one-line
+`ezpz_torch_libpath_fix.pth`) that `dlopen()`s the venv's own UR/UMF/SYCL
+libraries with `RTLD_GLOBAL` at interpreter startup — before torch imports —
+so the stale system copies are never consulted. It is opt-in, applies to
+every entry path (login shell, `mpiexec` ranks, PBS), and is fully reversible
+with `--unfix-ld-library-path`. Set `EZPZ_TORCH_LIBPATH_FIX_DISABLE=1` to
+no-op it without uninstalling.
 
 ## Examples
 

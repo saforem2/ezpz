@@ -277,6 +277,24 @@ def _latest_release(timeout: float = 10.0) -> str | None:
     help="Report installed vs. latest PyPI release and exit; change nothing.",
 )
 @click.option(
+    "--fix-ld-library-path",
+    is_flag=True,
+    default=False,
+    help=(
+        "After the torch upgrade, install a startup preload into this "
+        "environment's site-packages that loads the venv's own "
+        "libur/libumf/libsycl with RTLD_GLOBAL before torch, working "
+        "around $LD_LIBRARY_PATH entries pointing at an older oneAPI "
+        "(Aurora/Sunspot). Reversible with --unfix-ld-library-path."
+    ),
+)
+@click.option(
+    "--unfix-ld-library-path",
+    is_flag=True,
+    default=False,
+    help="Remove the preload installed by --fix-ld-library-path and exit.",
+)
+@click.option(
     "--torch-backend",
     default=None,
     metavar="BACKEND",
@@ -293,6 +311,8 @@ def update_cmd(
     package_only: bool,
     dry_run: bool,
     check: bool,
+    fix_ld_library_path: bool,
+    unfix_ld_library_path: bool,
     torch_backend: str | None,
     target: str | None,
 ) -> None:
@@ -312,6 +332,9 @@ def update_cmd(
     2. Re-download the cached ``utils.sh`` that the installer placed.
 
     ``--check`` prints the installed and latest released versions and exits.
+    ``--fix-ld-library-path`` additionally installs the startup preload
+    described above (``ezpz update torch`` only); ``--unfix-ld-library-path``
+    removes it and exits.
 
     Refuses to run inside a batch job: compute nodes have no outbound
     network, so both steps would hang and then fail confusingly.
@@ -319,9 +342,22 @@ def update_cmd(
     if target == "torch":
         if ref or utils_only or package_only:
             raise click.UsageError(
-                "`ezpz update torch` only accepts --torch-backend, --dry-run and --check"
+                "`ezpz update torch` only accepts --torch-backend, --dry-run, "
+                "--check, --fix-ld-library-path and --unfix-ld-library-path"
             )
-        return _update_torch(backend=torch_backend, dry_run=dry_run, check=check)
+        return _update_torch(
+            backend=torch_backend,
+            dry_run=dry_run,
+            check=check,
+            fix_ld_library_path=fix_ld_library_path,
+            unfix_ld_library_path=unfix_ld_library_path,
+        )
+    if unfix_ld_library_path:
+        return _unfix_libpath(dry_run=dry_run)
+    if fix_ld_library_path:
+        raise click.UsageError(
+            "--fix-ld-library-path only applies to `ezpz update torch`"
+        )
     if utils_only and package_only:
         raise click.UsageError(
             "--utils-only and --package-only are mutually exclusive"
@@ -401,11 +437,53 @@ def update_cmd(
     if dry_run:
         click.echo("(dry run — nothing was changed)")
 
+def _unfix_libpath(*, dry_run: bool) -> None:
+    """Remove the preload installed by --fix-ld-library-path."""
+    from ezpz.cli import torch_update
+
+    status = torch_update.libpath_fix_status()
+    if not status["module"] and not status["pth"]:
+        click.echo("LD_LIBRARY_PATH preload not installed; nothing to do.")
+        return
+    for path in (status["module_path"], status["pth_path"]):
+        click.echo(f"$ rm {path}")
+    if dry_run:
+        click.echo("(dry run — nothing was changed)")
+        return
+    removed = torch_update.uninstall_libpath_fix()
+    click.echo(f"removed {len(removed)} file(s)")
+
+
+def _fix_libpath(*, dry_run: bool) -> None:
+    from ezpz.cli import torch_update
+
+    if dry_run:
+        for path in torch_update.install_libpath_fix(dry_run=True):
+            click.echo(f"would write {path}")
+        return
+    written = torch_update.install_libpath_fix()
+    for path in written:
+        click.echo(f"wrote {path}")
+    click.echo(
+        "preload installed; restart Python for it to take effect. "
+        "Disable with EZPZ_TORCH_LIBPATH_FIX_DISABLE=1 or remove with "
+        "--unfix-ld-library-path."
+    )
+
+
 def _update_torch(
-    *, backend: str | None, dry_run: bool, check: bool
+    *,
+    backend: str | None,
+    dry_run: bool,
+    check: bool,
+    fix_ld_library_path: bool = False,
+    unfix_ld_library_path: bool = False,
 ) -> None:
     """Upgrade the PyTorch ecosystem packages in the active env."""
     from ezpz.cli import torch_update
+
+    if unfix_ld_library_path:
+        return _unfix_libpath(dry_run=dry_run)
 
     chosen, reason = (backend, "--torch-backend") if backend else torch_update.detect_torch_backend()
     if backend and backend not in torch_update.UV_TORCH_BACKENDS:
@@ -426,6 +504,11 @@ def _update_torch(
         click.echo(f"packages to update: {', '.join(packages)}")
         click.echo(f"torch backend: {chosen}  ({reason})")
         click.echo(f"would run: {printable}")
+        status = torch_update.libpath_fix_status()
+        state = "installed" if status["pth"] else "not installed"
+        click.echo(f"ld-library-path preload: {state}")
+        if fix_ld_library_path:
+            _fix_libpath(dry_run=True)
         return
 
     if _in_batch_job() and not dry_run:
@@ -437,12 +520,16 @@ def _update_torch(
     click.echo(f"$ {printable}")
     if dry_run:
         click.echo("(dry run — nothing was changed)")
+        if fix_ld_library_path:
+            _fix_libpath(dry_run=True)
         return
     proc = subprocess.run(cmd)
     if proc.returncode != 0:
         raise click.ClickException(
             f"torch upgrade failed (exit {proc.returncode})"
         )
+    if fix_ld_library_path:
+        _fix_libpath(dry_run=False)
 
 
 def _refresh_utils(url: str, dest: Path) -> None:
