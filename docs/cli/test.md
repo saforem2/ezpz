@@ -10,7 +10,6 @@ ezpz launch python3 -m ezpz.examples.test
 
 (should take ~ 1 min on 2 nodes of Aurora, < 20s locally![^locally])
 
-[^locally]: Using two CPU ranks on my 32GB M2 MacBook Pro
 
 ??? tip "Try without installing!"
 
