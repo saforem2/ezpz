@@ -19,6 +19,7 @@ import ezpz
 import ezpz.utils
 from ezpz.cli.flags import build_doctor_parser
 from ezpz.distributed import _expand_slurm_nodelist
+import ezpz._envprobe as _envprobe
 
 Status = Literal["ok", "warning", "error"]
 
@@ -643,6 +644,41 @@ def check_copper() -> CheckResult:
     )
 
 
+def _from_probe(probe: "_envprobe.ProbeResult") -> CheckResult:
+    """Adapt a probe result to a CheckResult.
+
+    ``unknown`` (e.g. network unreachable) is reported as a warning so a
+    transient PyPI outage is visible but does not fail ``ezpz doctor``.
+    """
+    status = probe.status if probe.status in ("ok", "warning", "error") else "warning"
+    return CheckResult(
+        name=probe.name,
+        status=status,  # type: ignore[arg-type]
+        message=probe.message,
+        remedy=probe.remedy,
+    )
+
+
+def check_ld_library_path() -> CheckResult:
+    """Detect a stale system oneAPI/oneMKL shadowing the venv's UR/SYCL runtime."""
+    return _from_probe(_envprobe.probe_ld_library_path())
+
+
+def check_intel_mpi() -> CheckResult:
+    """Detect impi-rt in the venv competing with the system MPICH."""
+    return _from_probe(_envprobe.probe_intel_mpi())
+
+
+def check_torch_update() -> CheckResult:
+    """Warn when a newer torch is available on PyPI."""
+    return _from_probe(_envprobe.probe_torch_update())
+
+
+def check_ezpz_update() -> CheckResult:
+    """Warn when a newer ezpz is available on PyPI."""
+    return _from_probe(_envprobe.probe_ezpz_update())
+
+
 def check_completions() -> CheckResult:
     """Nudge shell completion installation (warning if missing)."""
     import pathlib
@@ -676,6 +712,10 @@ def run_checks(
             check_scheduler,
             check_completions,
             check_copper,
+            check_ld_library_path,
+            check_intel_mpi,
+            check_torch_update,
+            check_ezpz_update,
         ]
         if checks is None
         else checks
