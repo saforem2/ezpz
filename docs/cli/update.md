@@ -31,6 +31,39 @@ carries on.
 | `--utils-only` | Refresh `utils.sh` only; leave the package alone |
 | `--package-only` | Upgrade the package only; leave `utils.sh` alone |
 | `--dry-run` | Print the commands without running them |
+| `--check` | Report installed vs. latest PyPI release and exit; changes nothing |
+
+`ezpz-ai` is only reinstalled when a newer release exists on PyPI. If the
+installed release is already current, the package step is skipped and says
+so; `utils.sh` is still refreshed unless `--package-only` is passed.
+
+## `ezpz update torch`
+
+Upgrades the PyTorch stack (`torch`, `torchvision`, `torchaudio`) instead of
+`ezpz-ai`, choosing a wheel index that matches the machine:
+
+```bash
+ezpz update torch                 # detect accelerator, upgrade the stack
+ezpz update torch --check         # explain what would happen; change nothing
+ezpz update torch --dry-run       # print the install command; change nothing
+ezpz update torch --torch-backend xpu   # override the detected backend
+```
+
+Detection order (first match wins):
+
+1. An explicitly installed torch build: `+xpu` / `+rocmX.Y` / `+cpu` local
+   version tags and `torch.version.cuda` are mapped to the matching
+   `--torch-backend` (`xpu`, `rocmX.Y`, `cpu`, or the nearest `cuXXX` not
+   newer than the installed CUDA). Upgrading keeps the wheel family you
+   already have.
+2. `nvidia-smi` (parses `CUDA Version:`) mapped the same way.
+3. macOS → uv's `auto` (PyPI wheels ship MPS).
+4. Anything else → `auto`, letting uv choose.
+
+Uses `uv pip install --python <this interpreter> --torch-backend BACKEND`
+when `uv` is on `PATH`; otherwise falls back to `pip` with the matching
+`download.pytorch.org/whl/<backend>` index. `ezpz update torch` shares the
+batch-job refusal and never runs on a compute node.
 
 ## Examples
 
@@ -39,6 +72,8 @@ ezpz update                        # package + utils.sh
 ezpz update --ref v0.29.3          # pin a release
 ezpz update --utils-only           # just the shell helpers
 ezpz update --dry-run              # see what would happen
+ezpz update --check                # installed vs. latest PyPI release
+ezpz update torch --dry-run        # preview the accelerator-aware torch upgrade
 ```
 
 ## Login nodes only
