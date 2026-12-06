@@ -430,11 +430,38 @@ def test_update_torch_dry_run_prints_backend(runner, monkeypatch, tmp_path):
         "ezpz.cli.torch_update.installed_torch_packages",
         lambda: ["torch", "torchvision"],
     )
+    # The emitted command depends on whether `uv` is on PATH: with uv it
+    # prints `--torch-backend xpu`; the pip fallback pins the xpu wheel index.
+    monkeypatch.setattr("ezpz.cli.torch_update.shutil.which", lambda name: "/usr/bin/uv")
     result = runner.invoke(mod.update_cmd, ["torch", "--dry-run"])
     assert result.exit_code == 0
     assert "xpu" in result.output
     assert "--torch-backend xpu" in result.output
     assert "dry run" in result.output
+
+
+def test_update_torch_dry_run_pip_fallback_uses_wheel_index(
+    runner, monkeypatch, tmp_path
+):
+    """Without `uv` on PATH, the dry-run falls back to pip with the xpu index."""
+    import sys
+
+    mod = sys.modules["ezpz.cli.update_cmd"]
+    monkeypatch.delenv("PBS_NODEFILE", raising=False)
+    monkeypatch.setenv("EZPZ_SHARE_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        "ezpz.cli.torch_update.detect_torch_backend",
+        lambda: ("xpu", "xpu-smi found on PATH"),
+    )
+    monkeypatch.setattr(
+        "ezpz.cli.torch_update.installed_torch_packages",
+        lambda: ["torch", "torchvision"],
+    )
+    monkeypatch.setattr("ezpz.cli.torch_update.shutil.which", lambda name: None)
+    result = runner.invoke(mod.update_cmd, ["torch", "--dry-run"])
+    assert result.exit_code == 0
+    assert "download.pytorch.org/whl/xpu" in result.output
+    assert "--torch-backend" not in result.output
 
 
 def test_update_torch_check_does_not_invoke_installer(
@@ -509,8 +536,6 @@ def test_update_torch_refuses_inside_batch_job(runner, monkeypatch, tmp_path):
 
 
 def test_torch_install_cmd_prefers_uv(monkeypatch):
-    import sys as _sys
-
     from ezpz.cli import torch_update
 
     monkeypatch.setattr("shutil.which", lambda n: "/usr/bin/uv" if n == "uv" else None)

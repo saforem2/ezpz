@@ -133,6 +133,7 @@ class TestCheckTorchDevice:
 
     def test_device_env_override(self, monkeypatch, capsys):
         """TORCH_DEVICE=cpu in environ -> ok with device mentioned."""
+        pytest.importorskip("torch")
         monkeypatch.setenv("TORCH_DEVICE", "cpu")
         result = doctor.check_torch_device()
         capsys.readouterr()
@@ -143,7 +144,7 @@ class TestCheckTorchDevice:
     def test_no_accelerator_warns(self, monkeypatch, capsys):
         """All accelerators unavailable -> warning."""
         monkeypatch.delenv("TORCH_DEVICE", raising=False)
-        import torch
+        torch = pytest.importorskip("torch")
 
         monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
         monkeypatch.setattr(torch.cuda, "device_count", lambda: 0)
