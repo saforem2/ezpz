@@ -27,17 +27,19 @@ os.environ["EZPZ_LOG_LEVEL"] = "CRITICAL"
 import socket as _socket
 
 
-def _loopback_ifname() -> str:
+def _loopback_ifname() -> str | None:
     for name in ("lo", "lo0"):
         try:
             _socket.if_nametoindex(name)
         except OSError:
             continue
         return name
-    return "lo"
+    return None
 
 
-os.environ.setdefault("GLOO_SOCKET_IFNAME", _loopback_ifname())
+_loopback = _loopback_ifname()
+if _loopback is not None:
+    os.environ.setdefault("GLOO_SOCKET_IFNAME", _loopback)
 
 # Cap thread pools BEFORE torch is imported anywhere.
 #
