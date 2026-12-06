@@ -44,5 +44,5 @@ The CLI form accepts a JSON string:
 ```
 
 Also works for `s3://`, `gs://`, or any other `fsspec` protocol — same
-field, different keys. See the [LLM fine-tuning guide](../../guides/llm-finetuning.md#streaming-from-remote-storage-via-globusfs)
+field, different keys. See the [LLM fine-tuning guide](../../../guides/llm-finetuning.md#streaming-from-remote-storage-via-globusfs)
 for when to stream vs. stage.

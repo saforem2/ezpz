@@ -474,7 +474,7 @@ across the DP dimension, and `TPBroadcastDataLoader` replicates batches
 within each TP group. Pass `--dataloader zephon --zephon-recipe <toml>`
 (requires `ezpz-ai[zephon]`) for streaming mixtures that can resume across
 data-parallel degree changes; see the [Zephon data loading guide](../guides/zephon-dataloader.md)
-and [design spec](../../superpowers/specs/2026-11-01-zephon-dataloader-design.md).
+and [design spec](../superpowers/specs/2026-11-01-zephon-dataloader-design.md).
 
 ```python title="src/ezpz/examples/fsdp_tp.py"
 --8<-- "src/ezpz/examples/fsdp_tp.py:train_dataloader"
