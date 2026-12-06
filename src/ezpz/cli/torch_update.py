@@ -25,11 +25,13 @@ Resolution order for the backend:
 from __future__ import annotations
 
 import glob
+import os
 import platform
 import re
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 # Backends uv knows about (uv >= 0.5, `uv pip install --help`). Kept as a
 # constant so an unknown CUDA version can fall back to the nearest one we
@@ -204,4 +206,112 @@ def torch_install_cmd(
         "--index-url", f"https://download.pytorch.org/whl/{backend}",
         *packages,
     ]
+
+# Installed into the target environment by `ezpz update torch --fix-ld-library-path`.
+LIBPATH_FIX_MODULE = "_ezpz_torch_libpath_fix"
+LIBPATH_FIX_PTH = "ezpz_torch_libpath_fix.pth"
+LIBPATH_FIX_PAYLOAD = "import _ezpz_torch_libpath_fix" + "\n"
+
+
+def _current_site_packages() -> list[Path]:
+    import site
+
+    dirs = [Path(p) for p in site.getsitepackages()]
+    try:
+        user = site.getusersitepackages()
+    except Exception:
+        user = None
+    if user:
+        dirs.append(Path(user))
+    return dirs
+
+
+def _site_packages_dirs(python: str | None = None) -> list[Path]:
+    """Return importable site-packages directories for *python*.
+
+    Asks the interpreter itself when targeting a different one; for the
+    running interpreter, answer in-process without spawning anything.
+    """
+    if python is None or os.path.realpath(python) == os.path.realpath(sys.executable):
+        return _current_site_packages()
+    code = (
+        "import json, site\n"
+        "paths = list(site.getsitepackages())\n"
+        "user = site.getusersitepackages()\n"
+        "if user: paths.append(user)\n"
+        "print(json.dumps(paths))\n"
+    )
+    out = _run_quiet([python, "-c", code], timeout=30)
+    if out:
+        try:
+            import json
+
+            dirs = [Path(p) for p in json.loads(out.strip()) if p]
+            if dirs:
+                return dirs
+        except Exception:
+            pass
+    return _current_site_packages()
+
+
+def libpath_fix_targets(python: str | None = None) -> tuple[Path, Path]:
+    """Return ``(module_path, pth_path)`` for the first writable site-packages."""
+    dirs = _site_packages_dirs(python)
+    if not dirs:
+        raise RuntimeError("could not determine site-packages for this interpreter")
+    # Prefer a directory that already exists and is writable; otherwise
+    # the first (typically the venv's own site-packages).
+    chosen = next((d for d in dirs if d.is_dir() and os.access(d, os.W_OK)), dirs[0])
+    return chosen / f"{LIBPATH_FIX_MODULE}.py", chosen / LIBPATH_FIX_PTH
+
+
+def libpath_fix_payload() -> str:
+    """Return the source of the preload module shipped with ezpz."""
+    from importlib import resources
+
+    return (
+        resources.files("ezpz")
+        .joinpath("_torch_libpath_fix.py")
+        .read_text(encoding="utf-8")
+    )
+
+
+def install_libpath_fix(
+    python: str | None = None, *, dry_run: bool = False
+) -> list[str]:
+    """Install (or refresh) the startup preload in *python*'s environment.
+
+    Returns the list of paths written (or that would be written).
+    """
+    module_path, pth_path = libpath_fix_targets(python)
+    payload = libpath_fix_payload()
+    targets = [module_path, pth_path]
+    if dry_run:
+        return [str(p) for p in targets]
+    module_path.parent.mkdir(parents=True, exist_ok=True)
+    module_path.write_text(payload, encoding="utf-8")
+    pth_path.write_text(LIBPATH_FIX_PAYLOAD, encoding="utf-8")
+    return [str(p) for p in targets]
+
+
+def uninstall_libpath_fix(python: str | None = None) -> list[str]:
+    """Remove the preload module and .pth; returns paths that were removed."""
+    removed = []
+    for path in libpath_fix_targets(python):
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            continue
+        removed.append(str(path))
+    return removed
+
+
+def libpath_fix_status(python: str | None = None) -> dict[str, bool]:
+    module_path, pth_path = libpath_fix_targets(python)
+    return {
+        "module": module_path.exists(),
+        "pth": pth_path.exists(),
+        "module_path": str(module_path),
+        "pth_path": str(pth_path),
+    }
 
