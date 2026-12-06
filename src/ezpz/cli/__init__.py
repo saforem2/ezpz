@@ -22,6 +22,7 @@ from ezpz.cli.fetch_cmd import fetch_cmd, logs_cmd
 from ezpz.cli.submit_cmd import submit_cmd
 from ezpz.cli.update_cmd import update_cmd
 from ezpz.cli.test_cmd import test_cmd
+from ezpz.cli.fix_cmd import fix_cmd
 
 CONTEXT_SETTINGS = {
     "help_option_names": ["-h", "--help"],
@@ -64,6 +65,7 @@ main.add_command(logs_cmd, name="logs")
 main.add_command(completion_cmd, name="completion")
 
 main.add_command(update_cmd, name="update")
+main.add_command(fix_cmd, name="fix")
 
 
 @main.command(

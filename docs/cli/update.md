@@ -141,5 +141,7 @@ separate cached copy under `EZPZ_SHARE_DIR`.
 
 ## See also
 
+- [`ezpz fix`](fix.md) — repair environments (oneAPI runtime shadowing, Intel MPI)
+- [`ezpz doctor`](doctor.md) — diagnose first
 - [`ezpz submit`](submit.md)
 - [Quickstart](../quickstart.md)
