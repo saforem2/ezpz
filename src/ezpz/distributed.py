@@ -342,16 +342,47 @@ def get_gpus_per_node() -> int:
             return xpu_count
         return env_hint
 
-    import torch
+    torch = _import_torch_safe()
+    if torch is None:
+        # Torch could not be imported (absent, or a previous half-failed
+        # import left the process torch-less but poisoned). Topology
+        # inference must not crash the launcher here: report "unknown".
+        return 0
 
-    if torch.cuda.is_available():
-        return torch.cuda.device_count()
+    try:
+        if torch.cuda.is_available():
+            return torch.cuda.device_count()
+    except Exception:
+        pass
     xpu_count = _xpu_device_count_safe()
     if xpu_count is not None:
         return xpu_count
-    if torch.backends.mps.is_available():
-        return get_world_size_in_use()
+    try:
+        if torch.backends.mps.is_available():
+            return get_world_size_in_use()
+    except Exception:
+        return 0
     return 0
+
+
+def _import_torch_safe():
+    """Import torch, returning ``None`` instead of raising.
+
+    ``get_gpus_per_node`` is called during launch-time topology inference
+    on nodes where torch may be absent, half-initialized, or built for a
+    different runtime. torch's own guard
+    (``sys._torch_import_started``) turns a *second* import after a failed
+    one into a misleading "torch can only be initialized once per process"
+    error that hides the real failure. Swallow the error and let the
+    caller degrade instead of crashing the launcher; the underlying cause
+    is still visible on the first real ``import torch`` elsewhere.
+    """
+    try:
+        import torch
+
+        return torch
+    except Exception:
+        return None
 
 
 def _xpu_device_count_safe() -> int | None:
