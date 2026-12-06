@@ -1390,9 +1390,9 @@ def get_deepspeed_config_json(
     train_batch_size: str = "auto",
     train_micro_batch_size_per_gpu: str = "auto",
     wall_clock_breakdown: bool = False,
-    wandb: bool = True,  # NOTE: Opinionated, W&B is enabled by default
-    bf16: bool = True,  # NOTE: Opinionated, BF16 is enabled by default
-    fp16: Optional[bool] = None,
+    wandb: Union[bool, dict] = True,  # NOTE: W&B on by default
+    bf16: Union[bool, dict] = True,  # NOTE: BF16 on by default
+    fp16: Union[bool, dict, None] = None,
     flops_profiler: Optional[dict] = None,
     optimizer: Optional[dict] = None,
     scheduler: Optional[dict] = None,

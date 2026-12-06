@@ -34,20 +34,26 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # surfaces as every function "missing". Prefer a newer bash if one is
 # on PATH ahead of /bin (Homebrew), otherwise skip rather than fail.
 def _find_bash() -> str | None:
-    candidates = [shutil.which("bash"), "/bin/bash"]
+    candidates = [shutil.which("bash"), "/opt/homebrew/bin/bash", "/bin/bash"]
     for cand in candidates:
         if not cand:
             continue
-        proc = subprocess.run(
-            [cand, "-c", '[[ ${BASH_VERSINFO[0]} -ge 4 ]]'],
-            capture_output=True,
-        )
+        try:
+            proc = subprocess.run(
+                [cand, "-c", '[[ ${BASH_VERSINFO[0]} -ge 4 ]]'],
+                capture_output=True,
+            )
+        except OSError:
+            continue
         if proc.returncode == 0:
             return cand
     return None
 
 
 BASH = _find_bash()
+requires_bash4 = pytest.mark.skipif(
+    BASH is None, reason="no bash >= 4 available (utils.sh requires it)"
+)
 
 SHELL_SUITES = [
     "test_ezpz_setup_venv.sh",
@@ -60,16 +66,12 @@ SHELL_SUITES = [
     "test_machine_detection.sh",
 ]
 
-pytestmark = [
-    pytest.mark.skipif(
-        os.name != "posix", reason="bash suites assume POSIX"
-    ),
-    pytest.mark.skipif(
-        BASH is None, reason="no bash >= 4 available (utils.sh requires it)"
-    ),
-]
+pytestmark = pytest.mark.skipif(
+    os.name != "posix", reason="bash suites assume POSIX"
+)
 
 
+@requires_bash4
 @pytest.mark.parametrize("suite", SHELL_SUITES)
 def test_shell_suite_passes(suite: str) -> None:
     script = REPO_ROOT / "tests" / suite

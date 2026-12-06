@@ -248,7 +248,7 @@ fi
 
 # Print (but DO NOT EXECUTE !!) each command that would be run.
 # Usage: NOOP=1 source utils_modern.sh
-if [[ -n "${NOOP:-}" ]]; then
+if [[ -n "${NOOP+x}" ]]; then
 	log_message WARN "!! RUNNING IN NOOP MODE (Dry Run) !!"
 	set -o noexec # Read commands but do not execute them.
 fi
