@@ -38,7 +38,7 @@ DEVICE = get_torch_device()
 BACKEND = get_torch_backend()
 WORLD_SIZE = get_world_size()
 LOCAL_RANK = get_local_rank()
-GPUS_PER_NODE = get_gpus_per_node()
+GPUS_PER_NODE = max(get_gpus_per_node(), 1)
 NUM_NODES = WORLD_SIZE // GPUS_PER_NODE
 
 
