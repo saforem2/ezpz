@@ -70,20 +70,27 @@ batch-job refusal and never runs on a compute node.
 ### `--fix-ld-library-path` on Aurora/Sunspot
 
 A venv whose torch is newer than the loaded oneAPI/`frameworks` module ships
-its own `libur_loader` / `libumf` / `libsycl` in `<venv>/lib`. When the old
-module is on `LD_LIBRARY_PATH` the loader resolves `libsycl.so.9` against it
-and dies with `undefined symbol: urGraphGetIdExp, version LIBUR_LOADER_0.12`.
+its own `libur_loader` / `libumf` / `libsycl` / `libur_adapter_level_zero`
+in `<venv>/lib`. When the old module is on `LD_LIBRARY_PATH` the loader
+resolves `libsycl.so.9` against it and dies with `undefined symbol:
+urGraphGetIdExp, version LIBUR_LOADER_0.12`. If the UR loader is resolved
+from the venv but the Level-Zero adapter is picked up from the system, the
+failure instead shows up later, as a segfault in `urDeviceGet` on the first
+XPU query.
 Because `LD_LIBRARY_PATH` is read once at process start, setting it inside
 Python cannot help.
 
 `--fix-ld-library-path` installs a tiny preload into the active environment's
 `site-packages` (`_ezpz_torch_libpath_fix.py` plus a one-line
-`ezpz_torch_libpath_fix.pth`) that `dlopen()`s the venv's own UR/UMF/SYCL
-libraries with `RTLD_GLOBAL` at interpreter startup — before torch imports —
-so the stale system copies are never consulted. It is opt-in, applies to
-every entry path (login shell, `mpiexec` ranks, PBS), and is fully reversible
-with `--unfix-ld-library-path`. Set `EZPZ_TORCH_LIBPATH_FIX_DISABLE=1` to
-no-op it without uninstalling.
+`ezpz_torch_libpath_fix.pth`) that `dlopen()`s the venv's own
+UR/UMF/SYCL/Level-Zero-adapter libraries with `RTLD_GLOBAL` the first time
+something imports `torch`, so the stale system copies are never consulted.
+It is opt-in, applies to every entry path (login shell, `mpiexec` ranks,
+PBS), and is fully reversible with `--unfix-ld-library-path`. Set
+`EZPZ_TORCH_LIBPATH_FIX_DISABLE=1` to no-op it without uninstalling.
+
+Note the preload runs at first `import torch`, not at interpreter startup:
+`pip --version` and other processes that never touch torch pay nothing.
 
 ## Examples
 

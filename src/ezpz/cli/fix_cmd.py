@@ -2,7 +2,7 @@
 
 Subcommands:
 
-- ``ezpz fix ld-library-path``  Install the lazy UR/UMF/SYCL preload for the
+- ``ezpz fix ld-library-path``  Install the lazy UR/UMF/SYCL/UR-adapter preload for the
   active venv (same payload as ``ezpz update torch --fix-ld-library-path``).
 - ``ezpz fix mpi``              Remove an Intel MPI (``impi-rt``) that would
   shadow the system MPICH; refuses when other packages depend on it unless
@@ -21,7 +21,7 @@ import sys
 
 import click
 
-from ezpz import _envprobe
+import ezpz._envprobe as _envprobe
 from ezpz.cli import torch_update
 
 RELOAD_HINT = (
@@ -46,22 +46,30 @@ def fix_cmd() -> None:
 )
 @click.option("--dry-run", is_flag=True, default=False, help="Show what would change.")
 def fix_ld_library_path(uninstall: bool, dry_run: bool) -> None:
-    """Install the venv-scoped UR/UMF/SYCL runtime preload.
+    """Install the venv-scoped UR/UMF/SYCL/UR-adapter runtime preload.
 
     Works around stale oneAPI copies on LD_LIBRARY_PATH by preloading the
     venv's own libumf/libur_loader/libsycl at first torch import.
     """
-    if dry_run:
-        for path in torch_update.install_libpath_fix(dry_run=True):
-            click.echo(f"would write {path}")
-        return
     if uninstall:
+        if dry_run:
+            status = torch_update.libpath_fix_status()
+            if not status["module"] and not status["pth"]:
+                click.echo("nothing installed; dry run — nothing to remove.")
+                return
+            for path in (status["module_path"], status["pth_path"]):
+                click.echo(f"would remove {path}")
+            return
         removed = torch_update.uninstall_libpath_fix()
         if removed:
             for path in removed:
                 click.echo(f"removed {path}")
         else:
             click.echo("nothing installed; nothing to remove.")
+        return
+    if dry_run:
+        for path in torch_update.install_libpath_fix(dry_run=True):
+            click.echo(f"would write {path}")
         return
     status = _envprobe.probe_ld_library_path()
     if status.status == "ok" and status.message.startswith("No external"):

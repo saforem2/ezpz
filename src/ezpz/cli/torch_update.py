@@ -216,13 +216,19 @@ LIBPATH_FIX_PAYLOAD = "import _ezpz_torch_libpath_fix" + "\n"
 def _current_site_packages() -> list[Path]:
     import site
 
+    # Only directories the target interpreter actually reads at startup.
+    # The user-site directory is ignored by venvs (ENABLE_USER_SITE is
+    # False inside a virtualenv), so writing the preload there would be
+    # silently inert; asking the target interpreter is the only reliable
+    # way to know what it reads.
     dirs = [Path(p) for p in site.getsitepackages()]
-    try:
-        user = site.getusersitepackages()
-    except Exception:
-        user = None
-    if user:
-        dirs.append(Path(user))
+    if getattr(site, "ENABLE_USER_SITE", False):
+        try:
+            user = site.getusersitepackages()
+        except Exception:
+            user = None
+        if user:
+            dirs.append(Path(user))
     return dirs
 
 
@@ -237,8 +243,9 @@ def _site_packages_dirs(python: str | None = None) -> list[Path]:
     code = (
         "import json, site\n"
         "paths = list(site.getsitepackages())\n"
-        "user = site.getusersitepackages()\n"
-        "if user: paths.append(user)\n"
+        "if getattr(site, 'ENABLE_USER_SITE', False):\n"
+        "    user = site.getusersitepackages()\n"
+        "    if user: paths.append(user)\n"
         "print(json.dumps(paths))\n"
     )
     out = _run_quiet([python, "-c", code], timeout=30)

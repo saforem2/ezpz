@@ -1,12 +1,13 @@
 """``ezpz update torch --fix-ld-library-path`` payload.
 
 Installed into the target interpreter's ``site-packages`` as
-``_ezpz_torch_libpath_fix.py`` plus a one-line ``.pth`` that imports it
-at interpreter startup.
+``_ezpz_torch_libpath_fix.py`` plus a one-line ``.pth``. The ``.pth`` runs at
+interpreter startup (as ``.pth`` files do) but only registers a meta-path
+finder; the libraries themselves are dlopen'ed at the first ``import torch``.
 
 Background: on Aurora/Sunspot a torch wheel newer than the loaded
-``frameworks``/oneAPI module ships its own Unified Runtime, SYCL, UMF
-and TCM runtimes under ``<venv>/lib``. The module puts its older copies
+``frameworks``/oneAPI module ships its own Unified Runtime, SYCL and UMF
+libraries under ``<venv>/lib``. The module puts its older copies
 on ``LD_LIBRARY_PATH``, and glibc resolves ``libsycl.so.9`` against
 that stale copy, so ``import torch`` dies with::
 
@@ -36,16 +37,19 @@ from __future__ import annotations
 
 import ctypes
 import os
+import re
 import sys
 
-# Load order matters: dependencies before dependents. Only the
-# UR/UMF/SYCL family -- the libraries whose system copies are too old on
-# Aurora/Sunspot. We deliberately do NOT preload tcmalloc-style allocators
-# (loading a second allocator process-wide can abort the process) nor the
-# UR adapters, which the loader discovers itself.
+# Load order matters: dependencies before dependents. The UR loader dlopen()s
+# the level-zero adapter by soname at enumeration time, so the adapter must
+# be covered too -- otherwise the venv's newer loader is paired with the
+# stale system adapter (same soname, older build) and crashes inside
+# urDeviceGet. We deliberately do NOT preload tcmalloc-style allocators
+# (loading a second allocator process-wide can abort the process).
 _FAMILIES = (
     "libumf",
     "libur_loader",
+    "libur_adapter_level_zero",
     "libsycl",
 )
 
@@ -72,18 +76,35 @@ def _candidate_dirs() -> list[str]:
 
 
 def _find(prefix: str, dirs: list[str]) -> list[str]:
+    """Return the loadable shared object per directory for ``prefix``.
+
+    Only real ELF shared objects are eligible: the filename must be
+    ``<prefix>.so[.<version...>]`` with all-numeric version components.
+    That rules out ``.gdb.py`` helpers, ``.bc`` bitcode, ``.o`` objects and
+    ``libfoo.so.unstripped`` debug copies, all of which ship next to the real
+    libraries in oneAPI runtime directories and would either fail to dlopen or
+    load the wrong thing. Within a directory, prefer the most fully-versioned
+    object (``libfoo.so.1.2.3`` beats ``libfoo.so.1`` and the bare ``.so``
+    symlink).
+    """
+    suffix = re.compile(r"^\.so(\.\d+)*$")
     matches: list[str] = []
     for d in dirs:
         try:
             names = os.listdir(d)
         except OSError:
             continue
-        # Prefer the most-versioned file per directory (libfoo.so.0.1.2
-        # beats libfoo.so); never load two variants of one soname family.
-        found = [n for n in names if n.startswith(prefix) and ".so" in n]
-        if found:
-            best = max(found, key=lambda n: (n.count("."), len(n)))
-            matches.append(os.path.join(d, best))
+        best = None
+        for n in names:
+            if not n.startswith(prefix):
+                continue
+            rest = n[len(prefix):]
+            if not suffix.match(rest):
+                continue
+            if best is None or rest.count(".") > best[0].count("."):
+                best = (rest, n)
+        if best:
+            matches.append(os.path.join(d, best[1]))
     return matches
 
 
@@ -104,7 +125,7 @@ def _preload() -> None:
 
 
 class _TorchPreloadFinder:
-    """Meta-path finder that preloads the venv's UR/UMF/SYCL libs once,
+    """Meta-path finder that preloads the venv's UR/UMF/SYCL/adapter libs once,
     the first time ``torch`` (or a submodule) is imported."""
 
     _done = False

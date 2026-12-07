@@ -3,7 +3,7 @@
 Apply targeted repairs for problems [`ezpz doctor`](doctor.md) reports.
 
 ```bash
-ezpz fix ld-library-path          # install the UR/SYCL preload into this env
+ezpz fix ld-library-path          # install the UR/SYCL/UR-adapter preload into this env
 ezpz fix ld-library-path --uninstall
 ezpz fix mpi                      # remove impi-rt when it is safe
 ezpz fix mpi --force              # …even when other packages require it
@@ -15,20 +15,25 @@ ezpz fix all --force              # also allow reverse-dependency overrides
 
 On Aurora/Sunspot (and similar oneAPI systems) a virtual environment whose
 PyTorch is newer than the loaded oneAPI module ships its own `libsycl`,
-`libur_loader`, `libumf`, etc. under `<venv>/lib`. When `LD_LIBRARY_PATH`
-points at the *system* oneAPI directories first, the dynamic loader resolves
-those system libraries instead and `import torch` dies with, e.g.:
+`libur_loader`, `libumf` and `libur_adapter_level_zero` under `<venv>/lib`.
+When `LD_LIBRARY_PATH` points at the *system* oneAPI directories first, the
+dynamic loader resolves those system libraries instead and `import torch`
+dies with, e.g.:
 
 ```
-urDeviceGetErrorName: symbol not found (symbol version LIBUR_LOADER_0.12 not defined in file libsycl.so.9)
+undefined symbol: urGraphGetIdExp, version LIBUR_LOADER_0.12
 ```
+
+or, if the UR loader itself resolves but the Level-Zero adapter is picked up
+from the system, the process instead segfaults inside `urDeviceGet` the
+first time torch queries the GPU.
 
 Because `LD_LIBRARY_PATH` is read once at process start, no amount of
 in-process monkey-patching helps. This fix installs a small preload into the
 environment's `site-packages` (`_ezpz_torch_libpath_fix.py` plus a one-line
 `.pth`) which, the first time anything imports `torch`, `dlopen`s the venv's
-own UR/SYCL/UMF/TCM libraries with `RTLD_GLOBAL`. The system libraries then
-lose the race they were winning by accident.
+own UR/UMF/SYCL/Level-Zero-adapter libraries with `RTLD_GLOBAL`. The system
+libraries then lose the race they were winning by accident.
 
 It is:
 
@@ -84,7 +89,7 @@ it would do.
 |---|---|---|
 | Upgrades `ezpz-ai` | ✅ | ❌ |
 | Upgrades `torch` (`update torch`) | ✅ | ❌ |
-| Installs the UR/SYCL preload | via `update torch --fix-ld-library-path` | ✅ |
+| Installs the UR/SYCL/UR-adapter preload | via `update torch --fix-ld-library-path` | ✅ |
 | Removes `impi-rt` | ❌ | ✅ |
 | Refreshes cached `utils.sh` | ✅ | ❌ |
 
