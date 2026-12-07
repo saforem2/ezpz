@@ -367,6 +367,17 @@ def update_cmd(
     if torch_backend:
         raise click.UsageError("--torch-backend only applies to `ezpz update torch`")
 
+    # Refuse in batch jobs before doing any network I/O: the version check
+    # below would block for the proxy timeout and only then refuse.
+    # `--check` is exempt: it is explicitly a read-only report and may be
+    # used inside a job to learn that it is stale (it still degrades to
+    # "unknown" when the network is unavailable).
+    if not check and _in_batch_job() and not dry_run:
+        raise click.ClickException(
+            "refusing to update inside a batch job: compute nodes have no "
+            "outbound network. Run this on a login node."
+        )
+
     installed = _installed_version()
     latest = None if ref else _latest_release()
 
@@ -381,12 +392,6 @@ def update_cmd(
             else:
                 click.echo(f"status: update available ({installed} -> {latest})")
         return
-
-    if _in_batch_job() and not dry_run:
-        raise click.ClickException(
-            "refusing to update inside a batch job: compute nodes have no "
-            "outbound network. Run this on a login node."
-        )
 
     if ref:
         spec: str | None = f"git+https://github.com/saforem2/ezpz@{ref}"

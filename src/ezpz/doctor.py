@@ -660,8 +660,18 @@ def _from_probe(probe: "_envprobe.ProbeResult") -> CheckResult:
 
 
 def check_ld_library_path() -> CheckResult:
-    """Detect a stale system oneAPI/oneMKL shadowing the venv's UR/SYCL runtime."""
-    return _from_probe(_envprobe.probe_ld_library_path())
+    """Detect a stale system oneAPI/oneMKL shadowing the venv's UR/SYCL/UR-adapter runtime.
+
+    Passes a torch import probe so the ``error`` state is reachable: when a
+    conflict is found we actually try the import and report it if torch cannot
+    load (``check_torch_device`` has usually already paid this import cost).
+    """
+    import importlib
+
+    def _import_torch():
+        return importlib.import_module("torch")
+
+    return _from_probe(_envprobe.probe_ld_library_path(import_torch=_import_torch))
 
 
 def check_intel_mpi() -> CheckResult:

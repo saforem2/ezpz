@@ -244,3 +244,183 @@ def test_doctor_exposes_new_checks():
         "check_ezpz_update",
     ):
         assert expected in src
+
+# ── payload selection (no torch required) ───────────────────────────
+
+
+def _load_payload_module():
+    """Load the shipped payload source as a module without importing torch."""
+    import importlib.util
+    from pathlib import Path
+
+    src = (
+        Path(__file__).parents[1] / "src" / "ezpz" / "_torch_libpath_fix.py"
+    ).read_text(encoding="utf-8")
+    spec = importlib.util.spec_from_loader("ezpz_payload_under_test", loader=None)
+    module = importlib.util.module_from_spec(spec)
+    exec(compile(src, "_torch_libpath_fix.py", "exec"), module.__dict__)
+    return module
+
+
+def test_find_skips_non_shared_objects(tmp_path):
+    mod = _load_payload_module()
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    for name in (
+        "libsycl-preview.so.9.0.0-gdb.py",
+        "libsycl.so.9.0.0.bc",
+        "libsycl.so.9.0.0.unstripped",
+        "libsycl.so.9.0.0.o",
+        "libsycl.so.9.0.0",
+        "libsycl.so.9",
+        "libsycl.so",
+    ):
+        (lib / name).write_bytes(b"\x7fELF")
+    assert mod._find("libsycl", [str(lib)]) == [str(lib / "libsycl.so.9.0.0")]
+
+
+def test_find_returns_empty_when_only_debris_present(tmp_path):
+    mod = _load_payload_module()
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    for name in ("libumf.so.9-gdb.py", "libumf.so.9.bc", "libumffoo.so.9"):
+        (lib / name).write_bytes(b"x")
+    assert mod._find("libumf", [str(lib)]) == []
+
+
+def test_find_prefix_boundary_requires_dot(tmp_path):
+    mod = _load_payload_module()
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "libur_loaderbeta.so.9").write_bytes(b"x")
+    (lib / "libur_loader.so.9").write_bytes(b"x")
+    assert mod._find("libur_loader", [str(lib)]) == [str(lib / "libur_loader.so.9")]
+
+
+def test_preload_loads_each_family_once(tmp_path, monkeypatch):
+    mod = _load_payload_module()
+    loaded = []
+
+    class FakeCDLL:
+        def __init__(self, path, mode=None):
+            loaded.append(path)
+
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    for family in mod._FAMILIES:
+        (lib / f"{family}.so.9").write_bytes(b"\x7fELF")
+
+    monkeypatch.setattr(mod.ctypes, "CDLL", FakeCDLL)
+    monkeypatch.setattr(mod, "_candidate_dirs", lambda: [str(lib)])
+    mod._preload()
+    assert loaded == [str(lib / f"{f}.so.9") for f in mod._FAMILIES]
+
+
+def test_preload_skips_family_whose_only_candidate_fails(tmp_path, monkeypatch):
+    mod = _load_payload_module()
+    loaded = []
+
+    class FakeCDLL:
+        def __init__(self, path, mode=None):
+            if "libumf" in path:
+                raise OSError("boom")
+            loaded.append(path)
+
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    for family in mod._FAMILIES:
+        (lib / f"{family}.so.9").write_bytes(b"\x7fELF")
+
+    monkeypatch.setattr(mod.ctypes, "CDLL", FakeCDLL)
+    monkeypatch.setattr(mod, "_candidate_dirs", lambda: [str(lib)])
+    mod._preload()
+    assert str(lib / "libumf.so.9") not in loaded
+    assert len(loaded) == len(mod._FAMILIES) - 1
+
+
+def test_preload_respects_disable_env(tmp_path, monkeypatch):
+    mod = _load_payload_module()
+    monkeypatch.setenv("EZPZ_TORCH_LIBPATH_FIX_DISABLE", "1")
+    monkeypatch.setattr(
+        mod,
+        "_candidate_dirs",
+        lambda: (_ for _ in ()).throw(AssertionError("must not be called")),
+    )
+    mod._preload()
+
+
+# ── install/uninstall round trip against a real temp venv ─────────────
+
+
+def test_install_and_uninstall_roundtrip(tmp_path, monkeypatch):
+    """Install into a real (empty) venv layout; payload must import and no-op
+    without torch. The .pth line it writes is exercised for real below."""
+    import importlib.util
+
+    import ezpz.cli.torch_update as tu
+
+    root = tmp_path / "venv"
+    sp = root / "lib" / "python3.12" / "site-packages"
+    sp.mkdir(parents=True)
+    monkeypatch.setattr(tu, "_current_site_packages", lambda: [sp])
+
+    written = tu.install_libpath_fix()
+    assert set(written) == {str(sp / "_ezpz_torch_libpath_fix.py"), str(sp / "ezpz_torch_libpath_fix.pth")}
+
+    module_src = sp / "_ezpz_torch_libpath_fix.py"
+    pth = sp / "ezpz_torch_libpath_fix.pth"
+    assert pth.read_text().strip() == "import _ezpz_torch_libpath_fix"
+    spec = importlib.util.spec_from_file_location("_ezpz_torch_libpath_fix", module_src)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)  # must not raise without torch present
+    assert any(isinstance(f, mod._TorchPreloadFinder) for f in mod.sys.meta_path)
+    mod.sys.meta_path.remove(next(f for f in mod.sys.meta_path if isinstance(f, mod._TorchPreloadFinder)))
+
+    removed = tu.uninstall_libpath_fix()
+    assert set(removed) == set(written)
+    assert not module_src.exists() and not pth.exists()
+
+
+def test_uninstall_is_idempotent(tmp_path, monkeypatch):
+    import ezpz.cli.torch_update as tu
+
+    sp = tmp_path / "venv" / "lib" / "python3.12" / "site-packages"
+    sp.mkdir(parents=True)
+    monkeypatch.setattr(tu, "_current_site_packages", lambda: [sp])
+    assert tu.uninstall_libpath_fix() == []
+
+
+def test_fix_ld_library_path_uninstall_dry_run_writes_nothing(
+    runner, tmp_path, monkeypatch
+):
+    import ezpz.cli.torch_update as tu
+
+    sp = tmp_path / "venv" / "lib" / "python3.12" / "site-packages"
+    sp.mkdir(parents=True)
+    monkeypatch.setattr(tu, "_current_site_packages", lambda: [sp])
+    monkeypatch.setattr(probe, "venv_root", lambda environ=None: tmp_path / "venv")
+    tu.install_libpath_fix()
+    before = {p.name for p in sp.iterdir()}
+    result = runner.invoke(fix_cmd, ["ld-library-path", "--uninstall", "--dry-run"])
+    assert result.exit_code == 0, result.output
+    assert {p.name for p in sp.iterdir()} == before
+    assert "would remove" in result.output
+
+
+def test_user_site_not_offered_when_venv_active(tmp_path, monkeypatch):
+    """In a venv, the user site-packages is not on sys.path; it must not be a target."""
+    import site
+
+    import ezpz.cli.torch_update as tu
+
+    sp = tmp_path / "venv" / "lib" / "python3.12" / "site-packages"
+    sp.mkdir(parents=True)
+    monkeypatch.setattr(site, "getsitepackages", lambda: [str(sp)])
+    monkeypatch.setattr(site, "ENABLE_USER_SITE", False, raising=False)
+    fake_user = str(tmp_path / "usersite")
+    monkeypatch.setattr(site, "getusersitepackages", lambda: fake_user)
+    # Force the "different interpreter" path by hiding the running exe match.
+    monkeypatch.setattr(tu.sys, "executable", str(tmp_path / "definitely-not-this-python"))
+    dirs = tu._site_packages_dirs(str(tmp_path / "other-python"))
+    # subprocess fails (no such python); falls back to in-process view
+    assert fake_user not in [str(d) for d in dirs]

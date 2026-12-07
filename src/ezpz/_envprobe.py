@@ -125,7 +125,7 @@ def probe_ld_library_path(
     environ: Optional[dict] = None,
     import_torch: Optional[Callable[[], object]] = None,
 ) -> ProbeResult:
-    """Detect stale system oneAPI shadowing the venv's UR/SYCL runtime.
+    """Detect stale system oneAPI shadowing the venv's UR/SYCL/UR-adapter runtime.
 
     ``import_torch`` is optional and off by default: importing torch from a
     doctor/diagnostic probe would be slow and can abort a job that never

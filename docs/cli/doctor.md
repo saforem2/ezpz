@@ -43,7 +43,7 @@ Explicitly, this checks:
 | `wandb`       | Detects the `wandb` Python package plus credentials or offline mode.                     | Recommends `WANDB_MODE=offline` when credentials are absent.      |
 | `torch`       | Validates the PyTorch install and accelerator visibility (`cuda`, `xpu`, `mps`, or CPU). | Advises setting `TORCH_DEVICE` for CPU-only runs.                 |
 | `copper`      | Reports whether the Copper launch/stop scripts (or `module load copper`) are available. | Run `module load copper` before `ezpz launch --copper ...`. On Polaris/Sirius, absent module is expected. |
-| `ld-library-path` | Compares the venv's UR/SYCL runtime against oneAPI dirs on `LD_LIBRARY_PATH`; errors when torch actually fails to import for symbol-version reasons. | `ezpz fix ld-library-path` (or `ezpz update torch --fix-ld-library-path`). |
+| `ld-library-path` | Compares the venv's UR/SYCL/UR-adapter runtime against oneAPI dirs on `LD_LIBRARY_PATH`; errors when torch actually fails to import for symbol-version reasons. | `ezpz fix ld-library-path` (or `ezpz update torch --fix-ld-library-path`). |
 | `intel-mpi`  | Warns when `impi-rt` is installed; notes reverse dependencies (e.g. `oneccl`).         | `ezpz fix mpi` (refuses with reverse deps unless `--force`). |
 | `torch-update` | Compares installed `torch` against PyPI. Skipped in batch jobs.                       | `ezpz update torch` (add `--fix-ld-library-path` on Aurora/Sunspot). |
 | `ezpz-update`  | Compares installed `ezpz-ai` against PyPI. Skipped in batch jobs.                    | `ezpz update`. |
