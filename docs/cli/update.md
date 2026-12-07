@@ -119,7 +119,7 @@ and then leave things unconfigured — a failure that surfaces much later
 as `CONDA_PREFIX still not set` or as every `ezpz_*` function being
 undefined. One line now beats four minutes of confusion later.
 
-`--dry-run` is still allowed inside a job, since it touches nothing.
+`--dry-run` is still allowed inside a job, since it touches nothing. `--check` is also accepted, but does not reach the network: it prints `installed: (not checked)` and exits 0.
 
 ## A partial download never replaces a good file
 

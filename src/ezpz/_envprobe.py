@@ -16,6 +16,7 @@ import json
 import os
 import re
 import sys
+import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from importlib import metadata
@@ -84,37 +85,131 @@ def ld_library_path(environ: Optional[dict] = None) -> list[str]:
     return [p for p in (os.path.normpath(p) for p in raw.split(os.pathsep)) if p]
 
 
-def _has_glob(directory: Path, pattern: str) -> bool:
+def _glob(directory: Path, pattern: str) -> list[Path]:
     try:
-        return any(directory.glob(pattern))
+        return list(directory.glob(pattern))
     except OSError:
-        return False
+        return []
+
+
+# SONAME families the stale oneAPI runtime gets confused about. The first
+# component (the soname major) is what the dynamic loader matches against,
+# so version comparison is done on that, not on the full triple.
+_RUNTIME_FAMILIES = ("libsycl.so", "libur_loader.so", "libumf.so")
+
+_SOVERSION_RE = re.compile(r"^(?P<soname>lib[A-Za-z0-9_+.-]+\.so)(?P<ver>(\.\d+)*)$")
+
+
+def _soversions(path: Path) -> dict[str, int]:
+    """Map soname family -> highest numeric suffix seen in *path*.
+
+    ``libsycl.so.9.0.0`` and ``libsycl.so.9`` both describe the ``libsycl.so``
+    family at version 9. A bare ``.so`` (dev symlink) carries no version and is
+    ignored for comparison purposes.
+    """
+    out: dict[str, int] = {}
+    for family in _RUNTIME_FAMILIES:
+        best: Optional[int] = None
+        for child in _glob(path, family + "*"):
+            m = _SOVERSION_RE.match(child.name)
+            if not m or m.group("soname") != family:
+                continue
+            parts = [int(x) for x in m.group("ver").split(".") if x]
+            if not parts:
+                continue
+            major = parts[0]
+            if best is None or major > best:
+                best = major
+        if best is not None:
+            out[family] = best
+    return out
 
 
 def _dir_has_runtime(path: Path) -> bool:
-    return _has_glob(path, "libsycl.so*") or _has_glob(path, "libur_loader.so*")
+    return any(_glob(path, family + "*") for family in _RUNTIME_FAMILIES)
+
+
+def _venv_runtime_max(root: Path) -> dict[str, int]:
+    best: dict[str, int] = {}
+    for directory in venv_lib_dirs(root):
+        for family, major in _soversions(directory).items():
+            if family not in best or major > best[family]:
+                best[family] = major
+    return best
 
 
 def find_conflicting_ld_entries(
     root: Path, environ: Optional[dict] = None
 ) -> list[str]:
-    """LD_LIBRARY_PATH entries outside the venv that ship a SYCL/UR runtime."""
-    venv_libs = {str(p.resolve()) for p in venv_lib_dirs(root)}
+    """External LD_LIBRARY_PATH entries that shadow an *older* venv runtime.
+
+    An external directory is only a conflict when it carries a runtime
+    family the venv ships, at a *lower or equal* soname major than the
+    venv's copy, and it appears *before* the venv's own lib directory in
+    LD_LIBRARY_PATH. LD_LIBRARY_PATH is searched ahead of the loader's
+    default paths, so an entry ahead of the venv wins the symbol; a newer
+    or equal-or-compatible runtime supplies the symbols the venv needs and
+    is not flagged.
+    """
+    venv_max = _venv_runtime_max(root)
+    venv_lib_dirs_resolved = {str(p.resolve()) for p in venv_lib_dirs(root)}
+    # Position of the first venv runtime directory on LD_LIBRARY_PATH.
+    ld = ld_library_path(environ)
+    venv_ld_positions = [
+        i for i, e in enumerate(ld)
+        if str(Path(e).resolve()) in venv_lib_dirs_resolved
+        or str(Path(e).resolve()).startswith(str(root.resolve()) + os.sep)
+    ]
+    venv_first = min(venv_ld_positions) if venv_ld_positions else None
+
     conflicts: list[str] = []
-    for entry in ld_library_path(environ):
+    for idx, entry in enumerate(ld):
         p = Path(entry)
         if not p.is_dir():
             continue
         resolved = str(p.resolve())
-        if resolved in venv_libs or resolved.startswith(str(root.resolve()) + os.sep):
+        if resolved in venv_lib_dirs_resolved or resolved.startswith(str(root.resolve()) + os.sep):
             continue
-        if _dir_has_runtime(p):
+        # Anything at or after the venv's own first entry cannot shadow it.
+        if venv_first is not None and idx >= venv_first:
+            continue
+        external = _soversions(p)
+        if not external:
+            continue
+        shadows = any(
+            family in venv_max and ext_major <= venv_max[family]
+            for family, ext_major in external.items()
+        )
+        # Venv ships no comparable runtime (e.g. CPU-only build) but an
+        # external one is on the path ahead of nothing in particular: that
+        # is still the runtime that will be loaded, so report it.
+        if shadows or not venv_max:
             conflicts.append(entry)
     return conflicts
 
 
-def preload_installed(root: Path) -> bool:
-    return any((sp / "ezpz_torch_libpath_fix.pth").is_file() for sp in _site_packages(root))
+def _preload_disabled(environ: Optional[dict] = None) -> bool:
+    env = _env(environ)
+    return env.get("EZPZ_TORCH_LIBPATH_FIX_DISABLE", "") == "1"
+
+
+def preload_installed(root: Path, environ: Optional[dict] = None) -> bool:
+    """True only if the preload is present *and* will actually run.
+
+    A bare ``.pth`` whose module was deleted leaves the interpreter intact
+    (the import inside the ``.pth`` line fails silently at startup), but it
+    also means the workaround is gone. Likewise an explicit disable env var
+    turns the preload into a no-op. Both cases must read as "not installed"
+    to callers that use this to decide whether to warn.
+    """
+    if _preload_disabled(environ):
+        return False
+    for sp in _site_packages(root):
+        pth = sp / "ezpz_torch_libpath_fix.pth"
+        module = sp / "_ezpz_torch_libpath_fix.py"
+        if pth.is_file() and module.is_file():
+            return True
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -153,7 +248,7 @@ def probe_ld_library_path(
             message="No external oneAPI runtime ahead of the venv on LD_LIBRARY_PATH.",
         )
     detail = ", ".join(conflicts)
-    if preload_installed(root):
+    if preload_installed(root, environ):
         return ProbeResult(
             name="ld-library-path",
             status="ok",
@@ -201,13 +296,45 @@ def _normalize_dist_name(name: str) -> str:
 def intel_mpi_reverse_deps(dist_name: str = "impi-rt") -> list[str]:
     target = _normalize_dist_name(dist_name)
     reverse: list[str] = []
+    try:
+        from packaging.requirements import InvalidRequirement, Requirement
+    except Exception:
+        Requirement = None  # type: ignore[assignment]
+
+    def _applies(req_str: str) -> bool:
+        if Requirement is None:
+            # Without packaging we can't evaluate markers; fall back to the
+            # conservative behaviour of reporting the requirement.
+            return True
+        try:
+            req = Requirement(req_str)
+        except InvalidRequirement:
+            return True
+        if req.marker is None:
+            return True
+        try:
+            return bool(req.marker.evaluate())
+        except Exception:
+            return True
+
     for dist in importlib.metadata.distributions():
         for req in dist.requires or []:
-            head = req.split(";", 1)[0].strip()
-            name = re.split(r"[\s(<>=!~\[]", head, maxsplit=1)[0]
-            if _normalize_dist_name(name) == target:
-                reverse.append(dist.metadata["Name"] or "unknown")
-                break
+            if Requirement is not None:
+                try:
+                    req_obj = Requirement(req)
+                except InvalidRequirement:
+                    continue
+                if _normalize_dist_name(req_obj.name) != target:
+                    continue
+                if not _applies(req):
+                    continue
+            else:
+                head = req.split(";", 1)[0].strip()
+                name = re.split(r"[\s(<>=!~\[]", head, maxsplit=1)[0]
+                if _normalize_dist_name(name) != target:
+                    continue
+            reverse.append(dist.metadata["Name"] or "unknown")
+            break
     return sorted(set(reverse))
 
 
@@ -272,26 +399,37 @@ def _in_batch_job() -> bool:
     )
 
 
+def _urlopen_with_ca_fallback(url: str, timeout: float):
+    """``urlopen`` tolerating macOS framework builds with a missing CA file."""
+    import ssl
+
+    try:
+        return urllib.request.urlopen(url, timeout=timeout)
+    except urllib.error.URLError as exc:
+        reason = getattr(exc, "reason", None)
+        if not isinstance(reason, ssl.SSLError):
+            raise
+        for candidate in ("/etc/ssl/cert.pem", "/private/etc/ssl/cert.pem"):
+            if os.path.exists(candidate):
+                ctx = ssl.create_default_context(cafile=candidate)
+                return urllib.request.urlopen(url, timeout=timeout, context=ctx)
+        raise
+
+
 def _latest_torch_release(timeout: float = 5.0) -> Optional[str]:
-    """Latest non-yanked torch on PyPI, or None when unreachable."""
-    from ezpz.cli.update_cmd import _version_key
+    """Latest non-yanked, non-prerelease, interpreter-compatible torch."""
+    from ezpz.cli.update_cmd import _select_release
 
     if _in_batch_job():
         return None
     try:
-        with urllib.request.urlopen(
+        with _urlopen_with_ca_fallback(
             "https://pypi.org/pypi/torch/json", timeout=timeout
         ) as resp:
             data = json.loads(resp.read().decode("utf-8"))
     except Exception:
         return None
-    best: Optional[str] = None
-    for name, files in (data.get("releases") or {}).items():
-        if not files or all(f.get("yanked", False) for f in files):
-            continue
-        if best is None or _version_key(name) > _version_key(best):
-            best = name
-    return best
+    return _select_release(data.get("releases") or {})
 
 
 def _probe_update(name, dist, remedy, latest_fn):
@@ -318,9 +456,7 @@ def _probe_update(name, dist, remedy, latest_fn):
             message="Could not reach PyPI to check for updates.",
             remedy="Check network access, or retry later.",
         )
-    base = re.match(r"[\d.]+", installed)
-    cmp_installed = base.group(0) if base else installed
-    if _version_key(latest) > _version_key(cmp_installed):
+    if _version_key(latest) > _version_key(installed):
         return ProbeResult(
             name=name,
             status="warning",

@@ -98,8 +98,8 @@ Typical flow on a fresh Sunspot venv:
 ```bash
 uv venv && source .venv/bin/activate
 uv pip install ezpz-ai
-ezpze update torch --fix-ld-library-path
-ezpze doctor        # should now show ld-library-path: ok
+ezpz update torch --fix-ld-library-path
+ezpz doctor        # should now show ld-library-path: ok
 ```
 
 ## See also

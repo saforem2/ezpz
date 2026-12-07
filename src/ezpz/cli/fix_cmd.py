@@ -51,6 +51,11 @@ def fix_ld_library_path(uninstall: bool, dry_run: bool) -> None:
     Works around stale oneAPI copies on LD_LIBRARY_PATH by preloading the
     venv's own libumf/libur_loader/libsycl at first torch import.
     """
+    if not torch_update.is_isolated_python():
+        raise click.ClickException(
+            "refusing to modify a non-isolated interpreter; "
+            "activate a virtualenv (or conda env) first"
+        )
     if uninstall:
         if dry_run:
             status = torch_update.libpath_fix_status()
@@ -85,6 +90,11 @@ def fix_ld_library_path(uninstall: bool, dry_run: bool) -> None:
 
 
 def _pip_uninstall(package: str, *, python: str) -> subprocess.CompletedProcess[str]:
+    if not torch_update.is_isolated_python(python):
+        raise click.ClickException(
+            f"refusing to uninstall {package} from a non-isolated interpreter ({python}); "
+            "activate a virtualenv (or conda env) first"
+        )
     uv = shutil.which("uv")
     if uv:
         return subprocess.run(
@@ -117,6 +127,11 @@ def fix_mpi(force: bool, dry_run: bool) -> None:
     with impi-rt is on a job's library path, PMI/PMIx bootstraps can bind
     to the wrong runtime and hang or abort at MPI_Init.
     """
+    if not torch_update.is_isolated_python():
+        raise click.ClickException(
+            "refusing to modify a non-isolated interpreter; "
+            "activate a virtualenv (or conda env) first"
+        )
     probe = _envprobe.probe_intel_mpi()
     if probe.status == "ok":
         click.echo(f"ok: {probe.message}")

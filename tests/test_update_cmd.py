@@ -387,10 +387,8 @@ def test_already_latest_skips_reinstall(runner, monkeypatch, tmp_path):
     monkeypatch.setenv("EZPZ_SHARE_DIR", str(tmp_path))
     monkeypatch.setattr(mod, "_installed_version", lambda *a, **k: "0.40.0")
     monkeypatch.setattr(mod, "_latest_release", lambda *a, **k: "0.40.0")
+    monkeypatch.setattr(mod, "_is_our_legacy_ezpz", lambda: (False, ""))
     called = []
-    monkeypatch.setattr(
-        "subprocess.run", lambda *a, **k: called.append(a) or _ok()
-    )
 
     class _Ok:
         returncode = 0
@@ -398,7 +396,10 @@ def test_already_latest_skips_reinstall(runner, monkeypatch, tmp_path):
     def _ok():
         return _Ok()
 
-    result = runner.invoke(mod.update_cmd, ["--package-only", "--dry-run"])
+    monkeypatch.setattr(
+        "subprocess.run", lambda *a, **k: called.append(a) or _ok()
+    )
+    result = runner.invoke(mod.update_cmd, ["--package-only"])
     assert result.exit_code == 0
     assert "already at the latest release" in result.output
     assert "pip install" not in result.output

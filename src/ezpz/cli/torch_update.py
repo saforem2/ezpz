@@ -258,17 +258,61 @@ def _site_packages_dirs(python: str | None = None) -> list[Path]:
                 return dirs
         except Exception:
             pass
-    return _current_site_packages()
+    # Do NOT fall back to this interpreter's site-packages: installing into
+    # the wrong environment is worse than failing loudly.
+    return []
+
+
+def is_isolated_python(python: str | None = None) -> bool:
+    """True when *python* runs in its own environment (venv/conda/virtualenv).
+
+    Repairs that write into site-packages must never touch a shared,
+    system-owned interpreter. For the current interpreter we can answer
+    in-process; for a foreign one we ask it.
+    """
+    if python is None or os.path.realpath(python) == os.path.realpath(sys.executable):
+        if os.environ.get("VIRTUAL_ENV") or os.environ.get("CONDA_PREFIX"):
+            return True
+        prefix = getattr(sys, "prefix", "")
+        base = getattr(sys, "base_prefix", prefix)
+        return bool(prefix) and prefix != base
+    code = "import sys,json;print(json.dumps([sys.prefix, sys.base_prefix]))"
+    out = _run_quiet([python, "-c", code], timeout=30)
+    if not out:
+        return False
+    try:
+        import json
+
+        prefix, base = json.loads(out.strip())
+    except Exception:
+        return False
+    return bool(prefix) and prefix != base
 
 
 def libpath_fix_targets(python: str | None = None) -> tuple[Path, Path]:
-    """Return ``(module_path, pth_path)`` for the first writable site-packages."""
+    """Return ``(module_path, pth_path)`` for the first writable site-packages.
+
+    Raises :class:`RuntimeError` when *python* is not an isolated
+    environment, or no writable site-packages directory exists: installing a
+    startup hook into a shared interpreter affects every user of it.
+    """
+    if not is_isolated_python(python):
+        raise RuntimeError(
+            "refusing to install the preload into a non-isolated interpreter; "
+            "activate a virtualenv (or conda env) first"
+        )
     dirs = _site_packages_dirs(python)
     if not dirs:
         raise RuntimeError("could not determine site-packages for this interpreter")
-    # Prefer a directory that already exists and is writable; otherwise
-    # the first (typically the venv's own site-packages).
-    chosen = next((d for d in dirs if d.is_dir() and os.access(d, os.W_OK)), dirs[0])
+    writable = [d for d in dirs if os.access(d, os.W_OK)]
+    existing = [d for d in writable if d.is_dir()]
+    chosen = (existing or writable or [None])[0]
+    if chosen is None:
+        raise RuntimeError(
+            "no writable site-packages directory found for "
+            + (python or "this interpreter")
+            + "; refusing to install the preload"
+        )
     return chosen / f"{LIBPATH_FIX_MODULE}.py", chosen / LIBPATH_FIX_PTH
 
 
@@ -296,15 +340,41 @@ def install_libpath_fix(
     if dry_run:
         return [str(p) for p in targets]
     module_path.parent.mkdir(parents=True, exist_ok=True)
-    module_path.write_text(payload, encoding="utf-8")
-    pth_path.write_text(LIBPATH_FIX_PAYLOAD, encoding="utf-8")
+    # Module first, then the .pth that imports it: a reader that sees the
+    # .pth must find the module. On failure between the two, roll back the
+    # module so we never leave a half-installed pair.
+    previous_module = module_path.read_bytes() if module_path.exists() else None
+    previous_pth = pth_path.read_bytes() if pth_path.exists() else None
+    try:
+        module_path.write_bytes(payload.encode("utf-8"))
+        tmp_pth = pth_path.with_suffix(pth_path.suffix + ".tmp")
+        tmp_pth.write_text(LIBPATH_FIX_PAYLOAD, encoding="utf-8")
+        os.replace(tmp_pth, pth_path)
+    except Exception:
+        # Roll back to the prior state (best effort) so we never leave a
+        # .pth pointing at a missing or truncated module.
+        try:
+            if previous_module is None:
+                module_path.unlink(missing_ok=True)
+            else:
+                module_path.write_bytes(previous_module)
+            if previous_pth is None:
+                pth_path.unlink(missing_ok=True)
+            else:
+                pth_path.write_bytes(previous_pth)
+        except OSError:
+            pass
+        raise
     return [str(p) for p in targets]
 
 
 def uninstall_libpath_fix(python: str | None = None) -> list[str]:
     """Remove the preload module and .pth; returns paths that were removed."""
     removed = []
-    for path in libpath_fix_targets(python):
+    module_path, pth_path = libpath_fix_targets(python)
+    # .pth first: this immediately disarms the import hook, so a failure
+    # part-way through can never leave a .pth pointing at a missing module.
+    for path in (pth_path, module_path):
         try:
             path.unlink()
         except FileNotFoundError:
