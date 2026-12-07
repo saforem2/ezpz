@@ -188,6 +188,62 @@ def _installed_version(name: str = "ezpz-ai") -> str | None:
         return None
 
 
+def _is_prerelease(version: str) -> bool:
+    try:
+        from packaging.version import Version
+
+        return Version(version).is_prerelease
+    except Exception:
+        return bool(re.search(r"(a|b|rc|dev)\d*$", version))
+
+
+def _python_requires_permits(requires_python: str | None) -> bool:
+    """True if this interpreter satisfies a ``Requires-Python`` specifier.
+
+    Unparseable or missing specifiers are treated as compatible so an
+    unusual-but-installable release is not hidden from the user.
+    """
+    if not requires_python:
+        return True
+    try:
+        from packaging.specifiers import InvalidSpecifier, SpecifierSet
+        from packaging.version import Version
+    except Exception:
+        return True
+    try:
+        spec = SpecifierSet(requires_python)
+    except (InvalidSpecifier, ValueError):
+        return True
+    current = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
+    try:
+        return Version(current) in spec
+    except Exception:
+        return True
+
+
+def _select_release(releases, *, allow_prerelease: bool = False) -> str | None:
+    """Pick the best release from a PyPI ``releases`` mapping.
+
+    Skips releases whose files are all yanked, prereleases (unless
+    *allow_prerelease*), and releases whose ``requires_python`` excludes
+    this interpreter.
+    """
+    best = None
+    best_key = None
+    for name, files in (releases or {}).items():
+        if not files or all(f.get("yanked", False) for f in files):
+            continue
+        if not allow_prerelease and _is_prerelease(name):
+            continue
+        py_reqs = {f.get("requires_python") for f in files}
+        if py_reqs and not any(_python_requires_permits(r) for r in py_reqs):
+            continue
+        key = _version_key(name)
+        if best_key is None or key > best_key:
+            best, best_key = name, key
+    return best
+
+
 def _version_key(version: str) -> tuple:
     """Best-effort PEP 440-ish key for comparing release versions.
 
@@ -233,15 +289,7 @@ def _latest_release(timeout: float = 10.0) -> str | None:
             data = json.loads(resp.read().decode("utf-8"))
     except (urllib.error.URLError, OSError, TimeoutError, ValueError):
         return None
-    releases = data.get("releases") or {}
-    best: str | None = None
-    for name, files in releases.items():
-        # Skip releases whose every file is yanked.
-        if not files or all(f.get("yanked", False) for f in files):
-            continue
-        if best is None or _version_key(name) > _version_key(best):
-            best = name
-    return best
+    return _select_release(data.get("releases") or {})
 
 
 
@@ -353,6 +401,8 @@ def update_cmd(
             unfix_ld_library_path=unfix_ld_library_path,
         )
     if unfix_ld_library_path:
+        if check:
+            raise click.UsageError("--check cannot be combined with --unfix-ld-library-path")
         return _unfix_libpath(dry_run=dry_run)
     if fix_ld_library_path:
         raise click.UsageError(
@@ -369,10 +419,15 @@ def update_cmd(
 
     # Refuse in batch jobs before doing any network I/O: the version check
     # below would block for the proxy timeout and only then refuse.
-    # `--check` is exempt: it is explicitly a read-only report and may be
-    # used inside a job to learn that it is stale (it still degrades to
-    # "unknown" when the network is unavailable).
-    if not check and _in_batch_job() and not dry_run:
+    if _in_batch_job() and not dry_run:
+        if check:
+            click.echo("installed: (not checked)")
+            click.echo("latest on PyPI: not checked (inside a batch job; no outbound network)")
+            return
+        raise click.ClickException(
+            "refusing to update inside a batch job: compute nodes have no "
+            "outbound network. Run this on a login node."
+        )
         raise click.ClickException(
             "refusing to update inside a batch job: compute nodes have no "
             "outbound network. Run this on a login node."
@@ -404,13 +459,27 @@ def update_cmd(
         )
 
     if not utils_only:
+        # A pre-rename git install shares files with `ezpz-ai`. Decide
+        # up-front whether we are actually going to (re)install ezpz-ai;
+        # removing the legacy distribution when we are *not* about to
+        # reinstall would leave the environment with neither importable.
+        removing_legacy_is_safe = (not already) or bool(ref)
         # Remove a pre-rename git install of this repo first, so the new
         # `ezpz-ai` distribution does not end up sharing the `ezpz` package
         # files with the old one. A same-named distribution from someone
         # else's project is left untouched.
-        note = _remove_legacy_install(dry_run)
-        if note:
-            click.echo(note)
+        if removing_legacy_is_safe:
+            note = _remove_legacy_install(dry_run)
+            if note:
+                click.echo(note)
+        else:
+            ours, reason = _is_our_legacy_ezpz()
+            if ours:
+                click.echo(
+                    "note: legacy `ezpz` distribution present but ezpz-ai is already "
+                    "current; leaving it in place so the environment stays importable. "
+                    "Reinstall with `ezpz update --ref main` to migrate."
+                )
         if latest:
             click.echo(f"installed: {installed or 'not installed'}   latest: {latest}")
         elif not ref:
@@ -447,8 +516,8 @@ def _unfix_libpath(*, dry_run: bool) -> None:
     from ezpz.cli import torch_update
 
     status = torch_update.libpath_fix_status()
-    if not status["module"] and not status["pth"]:
-        click.echo("LD_LIBRARY_PATH preload not installed; nothing to do.")
+    if not (status["module"] and status["pth"]):
+        click.echo("LD_LIBRARY_PATH preload not fully installed; nothing to do.")
         return
     for path in (status["module_path"], status["pth_path"]):
         click.echo(f"$ rm {path}")
@@ -510,7 +579,7 @@ def _update_torch(
         click.echo(f"torch backend: {chosen}  ({reason})")
         click.echo(f"would run: {printable}")
         status = torch_update.libpath_fix_status()
-        state = "installed" if status["pth"] else "not installed"
+        state = "installed" if (status["pth"] and status["module"]) else "not installed"
         click.echo(f"ld-library-path preload: {state}")
         if fix_ld_library_path:
             _fix_libpath(dry_run=True)
@@ -534,7 +603,14 @@ def _update_torch(
             f"torch upgrade failed (exit {proc.returncode})"
         )
     if fix_ld_library_path:
-        _fix_libpath(dry_run=False)
+        try:
+            _fix_libpath(dry_run=False)
+        except Exception as exc:
+            raise click.ClickException(
+                f"torch was upgraded successfully, but installing the "
+                f"ld-library-path preload failed: {exc}. "
+                f"Re-run `ezpz fix ld-library-path` to retry."
+            ) from exc
 
 
 def _refresh_utils(url: str, dest: Path) -> None:

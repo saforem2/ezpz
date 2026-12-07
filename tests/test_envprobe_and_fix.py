@@ -91,9 +91,36 @@ def test_ldpath_preload_installed_downgrades_to_ok(venv):
     (stale / "libsycl.so.9").write_text("")
     sp = venv / "lib" / "python3.12" / "site-packages"
     (sp / "ezpz_torch_libpath_fix.pth").write_text("import _ezpz_torch_libpath_fix\n")
+    (sp / "_ezpz_torch_libpath_fix.py").write_text("# payload\n")
     result = probe.probe_ld_library_path({"LD_LIBRARY_PATH": str(stale)})
     assert result.status == "ok"
     assert "preload is installed" in result.message
+
+
+def test_ldpath_pth_without_module_is_not_reported_as_fixed(venv):
+    """A .pth whose module was deleted must not read as 'preload installed'."""
+    (venv / "lib" / "libsycl.so.9").write_text("")
+    stale = venv.parent / "stale"
+    stale.mkdir()
+    (stale / "libsycl.so.9").write_text("")
+    sp = venv / "lib" / "python3.12" / "site-packages"
+    (sp / "ezpz_torch_libpath_fix.pth").write_text("import _ezpz_torch_libpath_fix\n")
+    result = probe.probe_ld_library_path({"LD_LIBRARY_PATH": str(stale)})
+    assert result.status != "ok"
+
+
+def test_ldpath_disable_env_var_is_not_reported_as_fixed(venv):
+    (venv / "lib" / "libsycl.so.9").write_text("")
+    stale = venv.parent / "stale"
+    stale.mkdir()
+    (stale / "libsycl.so.9").write_text("")
+    sp = venv / "lib" / "python3.12" / "site-packages"
+    (sp / "ezpz_torch_libpath_fix.pth").write_text("import _ezpz_torch_libpath_fix\n")
+    (sp / "_ezpz_torch_libpath_fix.py").write_text("# payload\n")
+    result = probe.probe_ld_library_path(
+        {"LD_LIBRARY_PATH": str(stale), "EZPZ_TORCH_LIBPATH_FIX_DISABLE": "1"}
+    )
+    assert result.status != "ok"
 
 
 # ── intel mpi ─────────────────────────────────────────────────────────
@@ -167,18 +194,21 @@ def test_fix_ld_library_path_writes_module_and_pth(runner, tmp_path, monkeypatch
     sp.mkdir(parents=True)
     monkeypatch.setenv("VIRTUAL_ENV", str(venv))
     monkeypatch.setattr(
-        "ezpz.cli.torch_update.libpath_fix_targets",
-        lambda python=None: (sp / "_ezpz_torch_libpath_fix.py", sp / "ezpz_torch_libpath_fix.pth"),
+        "ezpz.cli.torch_update.is_isolated_python", lambda python=None: True
     )
     monkeypatch.setattr(
-        "ezpz.cli.torch_update.install_libpath_fix",
-        lambda python=None, *, dry_run=False: [str(sp / "_ezpz_torch_libpath_fix.py"), str(sp / "ezpz_torch_libpath_fix.pth")],
+        "ezpz.cli.torch_update._site_packages_dirs", lambda python=None: [sp]
     )
     monkeypatch.setattr(probe, "venv_root", lambda environ=None: venv)
     monkeypatch.setattr(probe, "venv_lib_dirs", lambda root: [venv / "lib"])
     monkeypatch.setattr(probe, "find_conflicting_ld_entries", lambda root, env=None: [])
     result = runner.invoke(fix_cmd, ["ld-library-path"])
     assert result.exit_code == 0, result.output
+    module = sp / "_ezpz_torch_libpath_fix.py"
+    pth = sp / "ezpz_torch_libpath_fix.pth"
+    assert module.is_file() and pth.is_file()
+    assert pth.read_text().strip() == "import _ezpz_torch_libpath_fix"
+    assert "_ezpz_torch_libpath_fix" in module.read_text()
 
 
 def test_fix_ld_library_path_uninstall(runner, tmp_path, monkeypatch):
@@ -199,6 +229,16 @@ def test_fix_ld_library_path_uninstall(runner, tmp_path, monkeypatch):
 
 
 def test_fix_mpi_refuses_with_reverse_deps(runner, monkeypatch):
+    calls = []
+
+    def fake_uninstall(package, *, python):
+        calls.append((package, python))
+        class R:
+            returncode = 0
+            stdout = ""
+            stderr = ""
+        return R()
+
     monkeypatch.setattr(
         "ezpz._envprobe.probe_intel_mpi",
         lambda environ=None: probe.ProbeResult(
@@ -209,12 +249,27 @@ def test_fix_mpi_refuses_with_reverse_deps(runner, monkeypatch):
             details={"version": "2021.18.1", "reverse_deps": ["oneccl"]},
         ),
     )
+    import importlib
+    mod = importlib.import_module("ezpz.cli.fix_cmd")
+    monkeypatch.setattr(mod, "_pip_uninstall", fake_uninstall)
+    monkeypatch.setattr("ezpz.cli.torch_update.is_isolated_python", lambda python=None: True)
     result = runner.invoke(fix_cmd, ["mpi"])
     assert result.exit_code != 0
     assert "--force" in result.output or "reverse" in result.output.lower() or "oneccl" in result.output
+    assert calls == []
 
 
 def test_fix_mpi_dry_run_with_force(runner, monkeypatch):
+    calls = []
+
+    def fake_uninstall(package, *, python):
+        calls.append((package, python))
+        class R:
+            returncode = 0
+            stdout = ""
+            stderr = ""
+        return R()
+
     monkeypatch.setattr(
         "ezpz._envprobe.probe_intel_mpi",
         lambda environ=None: probe.ProbeResult(
@@ -225,9 +280,14 @@ def test_fix_mpi_dry_run_with_force(runner, monkeypatch):
             details={"version": "2021.18.1", "reverse_deps": ["oneccl"]},
         ),
     )
+    import importlib
+    mod = importlib.import_module("ezpz.cli.fix_cmd")
+    monkeypatch.setattr(mod, "_pip_uninstall", fake_uninstall)
+    monkeypatch.setattr("ezpz.cli.torch_update.is_isolated_python", lambda python=None: True)
     result = runner.invoke(fix_cmd, ["mpi", "--dry-run", "--force"])
     assert result.exit_code == 0, result.output
     assert "would uninstall" in result.output
+    assert calls == []
 
 
 # ── doctor integration ──────────────────────────────────────────────────
