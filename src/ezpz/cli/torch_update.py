@@ -232,35 +232,94 @@ def _current_site_packages() -> list[Path]:
     return dirs
 
 
+def _same_interpreter(a: str, b: str) -> bool:
+    """True when *a* refers to the same interpreter invocation as *b*.
+
+    venv `bin/python` symlinks into a shared, uv-managed base install, so
+    ``realpath`` cannot distinguish two venvs stacked on one base -- use
+    ``sys.prefix``, which is what actually defines the environment.
+    """
+    wa, wb = os.path.abspath(a), os.path.abspath(b)
+    if wa == wb:
+        return True
+    code = "import json,sys;print(json.dumps(sys.prefix))"
+    out = _run_quiet([a, "-c", code], timeout=30)
+    if not out:
+        return False
+    try:
+        import json
+
+        prefix_a = json.loads(out.strip())
+    except Exception:
+        return False
+    return bool(prefix_a) and os.path.realpath(prefix_a) == os.path.realpath(
+        getattr(sys, "prefix", "")
+    )
+
+
+_ENV_PROBE = (
+    "import json, site, sys\n"
+    "paths = list(site.getsitepackages())\n"
+    "if getattr(site, 'ENABLE_USER_SITE', False):\n"
+    "    user = site.getusersitepackages()\n"
+    "    if user: paths.append(user)\n"
+    "print(json.dumps({'prefix': sys.prefix, 'base_prefix': sys.base_prefix,"
+    " 'prefix_isolated': bool(sys.prefix) and sys.prefix != sys.base_prefix,"
+    " 'paths': paths}))\n"
+)
+
+
+def _probe_interpreter(python: str) -> dict | None:
+    out = _run_quiet([python, "-c", _ENV_PROBE], timeout=30)
+    if not out:
+        return None
+    try:
+        import json
+
+        data = json.loads(out.strip())
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+    return data
+
+
+def _in_own_environment() -> bool:
+    if os.environ.get("VIRTUAL_ENV") or os.environ.get("CONDA_PREFIX"):
+        return True
+    prefix = getattr(sys, "prefix", "")
+    base = getattr(sys, "base_prefix", prefix)
+    return bool(prefix) and prefix != base
+
+
 def _site_packages_dirs(python: str | None = None) -> list[Path]:
     """Return importable site-packages directories for *python*.
 
     Asks the interpreter itself when targeting a different one; for the
     running interpreter, answer in-process without spawning anything.
     """
-    if python is None or os.path.realpath(python) == os.path.realpath(sys.executable):
+    if python is None:
         return _current_site_packages()
-    code = (
-        "import json, site\n"
-        "paths = list(site.getsitepackages())\n"
-        "if getattr(site, 'ENABLE_USER_SITE', False):\n"
-        "    user = site.getusersitepackages()\n"
-        "    if user: paths.append(user)\n"
-        "print(json.dumps(paths))\n"
-    )
-    out = _run_quiet([python, "-c", code], timeout=30)
-    if out:
-        try:
-            import json
+    if _same_interpreter(python, sys.executable):
+        return _current_site_packages()
+    probe = _probe_interpreter(python)
+    if not probe:
+        # Do NOT fall back to this interpreter's site-packages: installing into
+        # the wrong environment is worse than failing loudly.
+        return []
+    dirs = [Path(p) for p in probe.get("paths", []) if p]
+    return dirs
 
-            dirs = [Path(p) for p in json.loads(out.strip()) if p]
-            if dirs:
-                return dirs
-        except Exception:
-            pass
-    # Do NOT fall back to this interpreter's site-packages: installing into
-    # the wrong environment is worse than failing loudly.
-    return []
+
+def _is_isolated_python_probed(python: str) -> bool | None:
+    probe = _probe_interpreter(python)
+    if probe is None:
+        return None
+    if "prefix_isolated" in probe:
+        return bool(probe["prefix_isolated"])
+    prefix = probe.get("prefix") or ""
+    base = probe.get("base_prefix") or prefix
+    return bool(prefix) and prefix != base
 
 
 def is_isolated_python(python: str | None = None) -> bool:
@@ -270,23 +329,12 @@ def is_isolated_python(python: str | None = None) -> bool:
     system-owned interpreter. For the current interpreter we can answer
     in-process; for a foreign one we ask it.
     """
-    if python is None or os.path.realpath(python) == os.path.realpath(sys.executable):
-        if os.environ.get("VIRTUAL_ENV") or os.environ.get("CONDA_PREFIX"):
-            return True
-        prefix = getattr(sys, "prefix", "")
-        base = getattr(sys, "base_prefix", prefix)
-        return bool(prefix) and prefix != base
-    code = "import sys,json;print(json.dumps([sys.prefix, sys.base_prefix]))"
-    out = _run_quiet([python, "-c", code], timeout=30)
-    if not out:
-        return False
-    try:
-        import json
-
-        prefix, base = json.loads(out.strip())
-    except Exception:
-        return False
-    return bool(prefix) and prefix != base
+    if python is None:
+        return _in_own_environment()
+    if _same_interpreter(python, sys.executable):
+        return _in_own_environment()
+    probed = _is_isolated_python_probed(python)
+    return bool(probed)
 
 
 def libpath_fix_targets(python: str | None = None) -> tuple[Path, Path]:
