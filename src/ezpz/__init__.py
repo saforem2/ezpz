@@ -117,6 +117,17 @@ if TYPE_CHECKING:
         get_active_jobid,
         get_nodelist_of_active_job,
     )
+    # -- launch_env: launcher environment cross-checks --
+    from .launch_env import (  # noqa: F401
+        LaunchEnvConflict,
+        audit_launch_env,
+        validate_launch_env,
+    )
+    # -- fsdp: FSDP2 (fully_shard) audit helpers --
+    from .fsdp import (  # noqa: F401
+        assert_trainable_sharded,
+        unmanaged_trainable_params,
+    )
 
 # ---------------------------------------------------------------------------
 # Lazy module loading (runtime path)
@@ -130,9 +141,11 @@ _LAZY_MODULES: Dict[str, str] = {
     "doctor": "ezpz.doctor",
     "examples": "ezpz.examples",
     "flops": "ezpz.flops",
+    "fsdp": "ezpz.fsdp",
     "history": "ezpz.history",
     "jobs": "ezpz.jobs",
     "launch": "ezpz.launch",
+    "launch_env": "ezpz.launch_env",
     "log": "ezpz.log",
     "models": "ezpz.models",
     "pbs": "ezpz.pbs",
@@ -152,7 +165,9 @@ _MODULE_SEARCH_ORDER: tuple[str, ...] = (
     "ezpz.examples",
     "ezpz.utils",
     "ezpz.flops",
+    "ezpz.fsdp",
     "ezpz.history",
+    "ezpz.launch_env",
     "ezpz.profile",
     "ezpz.tp",
     "ezpz.models",
@@ -201,6 +216,10 @@ _STATIC_REEXPORTS: tuple[str, ...] = (
     "get_scheduler",
     # launch
     "get_active_jobid", "get_nodelist_of_active_job",
+    # launch_env
+    "LaunchEnvConflict", "audit_launch_env", "validate_launch_env",
+    # fsdp
+    "assert_trainable_sharded", "unmanaged_trainable_params",
 )
 
 __all__ = [

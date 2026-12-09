@@ -34,8 +34,8 @@ except ImportError:
 
 # Symbols whose backing submodule imports torch at module scope. CI installs
 # torch, so these lists are non-empty only in torch-less environments.
-_TORCH_BACKED = {"History", "compute_mfu", "try_estimate"}
-_TORCH_MODULES = {"ezpz.flops", "ezpz.history", "ezpz.profile", "ezpz.tp", "ezpz.tplot", "ezpz.models"}
+_TORCH_BACKED = {"History", "compute_mfu", "try_estimate", "assert_trainable_sharded", "unmanaged_trainable_params"}
+_TORCH_MODULES = {"ezpz.flops", "ezpz.history", "ezpz.profile", "ezpz.tp", "ezpz.tplot", "ezpz.models", "ezpz.fsdp"}
 
 
 # Symbols that should be discoverable at the top level. Keep this in
@@ -114,6 +114,13 @@ EXPECTED_STATIC_REEXPORTS = [
     # -- launch --
     ("get_active_jobid", "ezpz.launch"),
     ("get_nodelist_of_active_job", "ezpz.launch"),
+    # -- launch_env --
+    ("LaunchEnvConflict", "ezpz.launch_env"),
+    ("audit_launch_env", "ezpz.launch_env"),
+    ("validate_launch_env", "ezpz.launch_env"),
+    # -- fsdp --
+    ("assert_trainable_sharded", "ezpz.fsdp"),
+    ("unmanaged_trainable_params", "ezpz.fsdp"),
 ]
 
 

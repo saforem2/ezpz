@@ -665,6 +665,25 @@ def _set_local_device(device_type: str, device_index: int) -> None:
             torch.xpu.set_device(device_index)
 
 
+def _check_launch_env_or_raise(logger: logging.Logger) -> None:
+    """Audit launcher env vars for split-brain contradictions.
+
+    Strict by default: raises :class:`~ezpz.launch_env.LaunchEnvConflict`
+    when the environment carries contradictory rank / local-rank /
+    world-size variables (e.g. a stale ``RANK=0`` inherited from an
+    outer launcher alongside the inner launcher's own ``PALS_RANKID``).
+    Set ``EZPZ_LAUNCH_ENV_STRICT=0`` (or ``false``) to downgrade the
+    conflict to a warning instead of an error.
+    """
+    from ezpz.launch_env import validate_launch_env
+
+    # Strict mode raises LaunchEnvConflict (uncaught here, by design);
+    # lenient mode returns the problems so we can log them.
+    problems = validate_launch_env()
+    for problem in problems:
+        logger.warning("launch env: %s", problem)
+
+
 def setup_torch(
     port: str | int | None = None,
     seed: int | None = None,
@@ -708,6 +727,8 @@ def setup_torch(
         The global rank of this process.
     """
     import torch
+
+    _check_launch_env_or_raise(logger)
 
     device_type = get_torch_device_type()
     backend = get_torch_backend()
