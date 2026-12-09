@@ -6,7 +6,7 @@ import json
 import os
 import sys
 
-import click
+from ezpz.cli._rich import click
 
 
 def _force_color() -> bool:
