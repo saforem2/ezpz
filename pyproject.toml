@@ -61,7 +61,7 @@ vit = ["timm"]
 mpi = ["mpi4py"]
 hf = ["accelerate"]
 zephon = ["zephon[hf]>=0.2.1"]
-cli = ["rich-argparse>=1.8.0"]
+cli = ["rich-argparse>=1.8.0", "rich-click>=1.8"]
 # xpu = ["pytorch-triton-xpu>=3.3.0 ; sys_platform == 'linux'"]
 # xpu = ["pytorch-triton-xpu"]
 torch = ["torch", "torchaudio", "torchvision", "torchdata", "torchcomms"]
@@ -94,6 +94,7 @@ dev = [
   "pynvim",
   "pyright",
   "rich-argparse>=1.8.0",
+  "rich-click>=1.8",
   "ruff",
   "tensorboard",
   # "hydra-colorlog",

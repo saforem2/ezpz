@@ -1,7 +1,7 @@
 """Extra remote commands: extend, resources, incidents."""
 from __future__ import annotations
 import json, shlex, sys, urllib.parse
-import click
+from ezpz.cli._rich import click
 
 def _parse_walltime(s: str) -> int:
     s=s.strip()

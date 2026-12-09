@@ -14,6 +14,8 @@ worse than a clean error.
 
 from __future__ import annotations
 
+import re
+
 
 import pytest
 from click.testing import CliRunner
@@ -51,7 +53,8 @@ def test_refuses_inside_a_job(runner, monkeypatch):
     monkeypatch.setenv("PBS_NODEFILE", "/var/spool/pbs/aux/123")
     result = runner.invoke(update_cmd, [])
     assert result.exit_code != 0
-    assert "compute nodes have no outbound network" in result.output
+    flat = re.sub(r"[^0-9a-zA-Z]+", " ", result.output)
+    assert "compute nodes have no outbound network" in flat
 
 
 def test_dry_run_is_allowed_inside_a_job(runner, monkeypatch):
@@ -533,7 +536,8 @@ def test_update_torch_refuses_inside_batch_job(runner, monkeypatch, tmp_path):
     )
     result = runner.invoke(mod.update_cmd, ["torch"])
     assert result.exit_code != 0
-    assert "compute nodes have no outbound network" in result.output
+    flat = re.sub(r"[^0-9a-zA-Z]+", " ", result.output)
+    assert "compute nodes have no outbound network" in flat
 
 
 def test_torch_install_cmd_prefers_uv(monkeypatch):

@@ -45,7 +45,7 @@ import subprocess
 import sys
 from typing import Iterable
 
-import click
+from ezpz.cli._rich import click
 from click.shell_completion import ShellComplete, get_completion_class
 
 # Keep in sync with ``src/ezpz/cli/__init__.py``'s prog name.

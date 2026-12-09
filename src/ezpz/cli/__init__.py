@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Iterable, Sequence
 
-import click
+from ezpz.cli._rich import click
 
 from ezpz.__about__ import __version__
 from ezpz.cli.launch_cmd import launch_cmd

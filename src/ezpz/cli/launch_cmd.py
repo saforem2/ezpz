@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-import click
+from ezpz.cli._rich import click
 
 from ezpz.cli.flags import build_launch_parser
 

@@ -19,7 +19,7 @@ import shutil
 import subprocess
 import sys
 
-import click
+from ezpz.cli._rich import click
 
 import ezpz._envprobe as _envprobe
 from ezpz.cli import torch_update
