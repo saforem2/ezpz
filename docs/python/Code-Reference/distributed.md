@@ -48,6 +48,19 @@ rank = ezpz.setup_torch(
 
 Parameters marked with `*` are keyword-only.
 
+### Launcher Environment Check
+
+Before touching the process group, `setup_torch()` validates the launcher
+environment: every set `RANK` / `PALS_RANKID` / `PMIX_RANK` / `PMI_RANK` /
+`SLURM_PROCID` / `OMPI_COMM_WORLD_RANK` must agree, as must the local-rank and
+world-size families, and `rank` must be less than `world_size`. A stale
+variable inherited from an outer launcher (e.g. `RANK=0` reaching every rank
+of an inner `mpiexec`) raises `LaunchEnvConflict` instead of silently making
+every rank believe it is rank 0.
+
+Set `EZPZ_LAUNCH_ENV_STRICT=0` to downgrade the failure to a logged warning.
+See [`ezpz.launch_env`](launch-env.md) for the full variable list.
+
 ## Model Wrapping
 
 ### High-level API

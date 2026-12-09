@@ -544,6 +544,24 @@ replicates across nodes (slower network).
 
     With 8 GCDs per node, `reshard_after_forward=8` for hybrid sharding.
 
+### FSDP2 Sharp Edge: Unmanaged Trainable Parameters
+
+With `fully_shard` (FSDP2) a module that was never wrapped keeps its
+gradients un-reduced: each rank silently trains its own diverging copy.
+`ezpz.fsdp.assert_trainable_sharded()` raises immediately when that
+happens, so call it after wrapping and before the optimizer is built:
+
+```python
+import ezpz
+from ezpz.fsdp import assert_trainable_sharded
+
+model = ezpz.wrap_model_for_fsdp2(model, dtype="bf16")
+assert_trainable_sharded(model, context="before training")
+optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
+```
+
+See [`ezpz.fsdp`](../python/Code-Reference/fsdp.md) for details.
+
 ---
 
 ## Tracking Experiments
