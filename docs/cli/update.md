@@ -37,6 +37,13 @@ carries on.
 installed release is already current, the package step is skipped and says
 so; `utils.sh` is still refreshed unless `--package-only` is passed.
 
+Inside a batch job (`PBS_JOBID` / `PBS_NODEFILE` / `SLURM_JOB_ID` set) the
+command refuses to touch the network: `ezpz update` exits with an error
+before any PyPI request, `ezpz update --check` prints
+`latest on PyPI: not checked (inside a batch job; no outbound network)` and
+exits 0, and `--dry-run` prints the plan without contacting PyPI. Run it on a
+login node instead.
+
 ## `ezpz update torch`
 
 Upgrades the PyTorch stack (`torch`, `torchvision`, `torchaudio`) instead of
