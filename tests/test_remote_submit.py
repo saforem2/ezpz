@@ -383,3 +383,81 @@ def test_explicit_env_overrides_ezpz_setup_env_on_remote(monkeypatch):
     assert "SHOULD_NOT_APPEAR" not in out
     assert "_EZPZ_ENV" in out or "myenv" in out
 
+
+
+# ── workdir naming: AF_UNIX sun_path budget ───────────────────────────
+
+
+def _run_auto_workdir(tmp_path, **env):
+    """Execute REMOTE_WORKDIR_AUTO in a sandbox and return (workdir, tmpdir)."""
+    from ezpz.remote_env import REMOTE_WORKDIR_AUTO
+
+    probe = tmp_path / "probe.sh"
+    probe.write_text(
+        "#!/bin/bash\n"
+        "set -e\n"
+        + REMOTE_WORKDIR_AUTO
+        + "\necho \"WORKDIR=$PWD\"\n"
+        + "echo \"TMPDIR=$TMPDIR\"\n"
+    )
+    probe.chmod(0o755)
+    out = subprocess.run(
+        ["bash", str(probe)],
+        capture_output=True,
+        text=True,
+        env={
+            "PATH": "/usr/bin:/bin",
+            "HOME": str(tmp_path),
+            "PBS_O_WORKDIR": str(tmp_path / "submit"),
+            "PBS_JOBID": (
+                "9187725.aurora-pbs-0001.hostmgmt.cm.aurora.alcf.anl.gov"
+            ),
+            **env,
+        },
+        check=True,
+    ).stdout
+    parsed = {}
+    for line in out.splitlines():
+        k, _, v = line.partition("=")
+        parsed[k.strip()] = v.strip()
+    return parsed
+
+
+def test_auto_workdir_strips_pbs_fqdn(tmp_path):
+    """PBS_JOBID is fqdn-qualified (~60 extra chars); the workdir must
+    not carry it — the job directory becomes the torch/multiprocessing
+    socket parent and AF_UNIX sun_path is 107 bytes."""
+    (tmp_path / "submit").mkdir()
+    got = _run_auto_workdir(tmp_path)
+    assert got["WORKDIR"].endswith("/submit/ezpz-9187725")
+    assert "hostmgmt" not in got["WORKDIR"]
+    assert "aurora-pbs-0001" not in got["WORKDIR"]
+
+
+def test_auto_workdir_array_job_keeps_index(tmp_path):
+    (tmp_path / "submit").mkdir()
+    got = _run_auto_workdir(tmp_path, PBS_JOBID="1234[7].aurora-pbs-0001.x")
+    assert got["WORKDIR"].endswith("/submit/ezpz-1234[7]")
+
+
+def test_auto_workdir_sets_short_shared_tmpdir(tmp_path):
+    (tmp_path / "submit").mkdir()
+    got = _run_auto_workdir(tmp_path)
+    if len(got["WORKDIR"]) <= 64:
+        assert got["TMPDIR"] == got["WORKDIR"]
+    else:
+        assert got["TMPDIR"] == f"{tmp_path}/.ezpz/tmp"
+
+
+def test_auto_workdir_respects_ezpz_tmpdir_override(tmp_path):
+    (tmp_path / "submit").mkdir()
+    override = str(tmp_path / "explicit-tmp")
+    got = _run_auto_workdir(tmp_path, EZPZ_TMPDIR=override)
+    assert got["TMPDIR"] == override
+
+
+def test_auto_workdir_long_workdir_falls_back_to_home_tmp(tmp_path):
+    deep = tmp_path / ("deep" * 20)  # > 64 chars
+    deep.mkdir()
+    got = _run_auto_workdir(tmp_path, PBS_O_WORKDIR=str(deep))
+    assert got["TMPDIR"] == f"{tmp_path}/.ezpz/tmp"
