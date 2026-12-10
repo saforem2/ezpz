@@ -136,6 +136,23 @@ no-cov = "pytest tests/"
 [[tool.hatch.envs.test.matrix]]
 python = ["310", "311", "312"]
 
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py", "*_test.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+markers = [
+    "slow: marks tests as slow (deselect with '-m \"not slow\"')",
+    "integration: marks tests as integration tests",
+]
+filterwarnings = [
+    # MPS doesn't support DataLoader pin_memory; the warning is fired
+    # by torch on every macOS run regardless of test correctness.
+    "ignore:'pin_memory' argument is set as true but not supported on MPS:UserWarning",
+    # Internal torch deprecation that we cannot fix from this project.
+    "ignore:`torch\\.jit\\.script_method` is deprecated:DeprecationWarning",
+]
+
 [tool.coverage.run]
 branch = true
 parallel = true

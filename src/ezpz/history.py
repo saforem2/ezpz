@@ -37,7 +37,6 @@ from ezpz.log import get_logger
 from ezpz.tplot import (
     DEFAULT_MARKER,
     # MAX_PLOT_HEIGHT,
-    MAX_PLOT_WIDTH,
     plotext_hist_series,
     plotext_plot_series,
     plotext_prepare_figure,
@@ -2322,7 +2321,6 @@ class History:
                 **plot_kwargs,
             )
 
-        axes = (ax, ax1)
         sns.kdeplot(y=xarr.values.flatten(), ax=ax1, color=color, shade=True)
         ax1.set_xticks([])
         ax1.set_xticklabels([])
@@ -2883,7 +2881,6 @@ class History:
                 # Fallback: use the flat dataset if no groups exist
                 grouped = {"": dataset}
             for group_prefix, group_ds in sorted(grouped.items()):
-                group_suffix = f"_{group_prefix}" if group_prefix else ""
                 group_tplotdir = (
                     tplotdir / group_prefix if group_prefix else tplotdir
                 )

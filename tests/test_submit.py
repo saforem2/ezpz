@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
-import pytest
 
 from ezpz.submit import (
     detect_env_setup,
@@ -229,7 +228,7 @@ class TestSubmitJob:
 class TestSubmit:
     def test_dry_run_does_not_call_subprocess(self, capsys):
         with patch("ezpz.submit.subprocess.run") as mock_run:
-            result = submit(
+            job_id = submit(
                 command=["python3", "-m", "ezpz.examples.test"],
                 nodes=2,
                 queue="debug",
@@ -237,7 +236,7 @@ class TestSubmit:
                 dry_run=True,
             )
         mock_run.assert_not_called()
-        assert result is None
+        assert job_id is None
         output = capsys.readouterr().out
         assert "#PBS -l select=2" in output
         assert "dry-run" in output
@@ -254,7 +253,7 @@ class TestSubmit:
 
     def test_account_env_fallback(self, capsys):
         with patch.dict(os.environ, {"PBS_ACCOUNT": "fallback_proj"}):
-            result = submit(
+            submit(
                 command=["echo", "hello"],
                 scheduler="PBS",
                 dry_run=True,
@@ -264,10 +263,10 @@ class TestSubmit:
 
     def test_no_scheduler_prints_error(self, capsys):
         with patch("ezpz.configs.get_scheduler", return_value="UNKNOWN"):
-            result = submit(
+            job_id = submit(
                 command=["echo", "hello"],
             )
-        assert result is None
+        assert job_id is None
 
     def test_job_name_derived_from_module(self, capsys):
         submit(

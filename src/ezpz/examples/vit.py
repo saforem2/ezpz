@@ -889,9 +889,7 @@ def train_fn(
     # --8<-- [end:train_fn_warmup]
     # data["train"].to(ezpz.distributed.get_torch_device_type())
     # --8<-- [start:train_fn_loop]
-    last_step = -1
     for step, batch in enumerate(dataset_dict["train"]["loader"]):
-        last_step = step
         if args.max_iters is not None and step > int(args.max_iters):
             break
         if step < warmup_iters:

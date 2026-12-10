@@ -422,7 +422,7 @@ class MLflowBackend(TrackerBackend):
         try:
             from dotenv import find_dotenv, load_dotenv
         except Exception:
-            logger.warning(f"python-dotenv not available, skipping .env loading for mlflow credentials")
+            logger.warning("python-dotenv not available, skipping .env loading for mlflow credentials")
 
         try:
             # Load ~/.amsc.env first (user-level credentials), then

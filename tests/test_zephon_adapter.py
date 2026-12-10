@@ -7,7 +7,6 @@
   stream across checkpoint/restore.
 """
 
-import tempfile
 import pytest
 
 try:

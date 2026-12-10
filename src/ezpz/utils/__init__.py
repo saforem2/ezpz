@@ -239,17 +239,8 @@ def format_pair(k: str, v: Any, precision: int = 6) -> str:
     Returns a newline-joined string if multiple leaf pairs are produced.
     """
 
-    def _is_int_like(x: Any) -> bool:
-        return (
-            isinstance(x, (bool, int, np.integer))
-            and not isinstance(x, (bool,)) is False
-        )  # keep bool distinct below
-
     def _is_bool_like(x: Any) -> bool:
         return isinstance(x, (bool, np.bool_))
-
-    def _is_float_like(x: Any) -> bool:
-        return isinstance(x, (float, np.floating))
 
     def _scalar_str(key: str, val: Any) -> str:
         # numpy scalar -> python scalar (helps consistent isinstance checks)
@@ -1399,9 +1390,9 @@ def get_deepspeed_config_json(
     train_batch_size: str = "auto",
     train_micro_batch_size_per_gpu: str = "auto",
     wall_clock_breakdown: bool = False,
-    wandb: bool = True,  # NOTE: Opinionated, W&B is enabled by default
-    bf16: bool = True,  # NOTE: Opinionated, BF16 is enabled by default
-    fp16: Optional[bool] = None,
+    wandb: Union[bool, dict] = True,  # NOTE: W&B on by default
+    bf16: Union[bool, dict] = True,  # NOTE: BF16 on by default
+    fp16: Union[bool, dict, None] = None,
     flops_profiler: Optional[dict] = None,
     optimizer: Optional[dict] = None,
     scheduler: Optional[dict] = None,
@@ -1437,9 +1428,17 @@ def get_deepspeed_config_json(
     """
     import json
 
-    wandb_config = {"enabled": wandb}
-    bf16_config = {"enabled": bf16}
-    fp16_config = {"enabled": fp16}
+    wandb_config = (
+        {"enabled": wandb} if isinstance(wandb, bool) else wandb
+    )
+    bf16_config = (
+        {"enabled": bf16} if isinstance(bf16, bool) else bf16
+    )
+    fp16_config = (
+        None
+        if fp16 is None
+        else ({"enabled": fp16} if isinstance(fp16, bool) else fp16)
+    )
     flops_profiler_config = (
         get_flops_profiler_config_json()
         if flops_profiler is None
@@ -1495,10 +1494,10 @@ def get_deepspeed_config_json(
         "train_batch_size": train_batch_size,
         "train_micro_batch_size_per_gpu": train_micro_batch_size_per_gpu,
         "wall_clock_breakdown": wall_clock_breakdown,
-        "wandb": wandb,
-        "bf16": bf16,
-        "fp16": fp16,
-        "flops_profiler": flops_profiler,
+        "wandb": wandb_config,
+        "bf16": bf16_config,
+        "fp16": fp16_config,
+        "flops_profiler": flops_profiler_config,
         "optimizer": optimizer,
         "scheduler": scheduler,
         "zero_optimization": zero_optimization,

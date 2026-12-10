@@ -1,12 +1,37 @@
 """Tests for the Sirius CUDA module selection in utils.sh."""
 
 import os
+import shutil
 import subprocess
 
+import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def _find_bash() -> str | None:
+    for cand in (shutil.which("bash"), "/opt/homebrew/bin/bash", "/bin/bash"):
+        if not cand:
+            continue
+        try:
+            proc = subprocess.run(
+                [cand, "-c", "[[ ${BASH_VERSINFO[0]} -ge 4 ]]"],
+                capture_output=True,
+            )
+        except OSError:
+            continue
+        if proc.returncode == 0:
+            return cand
+    return None
+
+
+BASH = _find_bash()
+requires_bash4 = pytest.mark.skipif(
+    BASH is None, reason="no bash >= 4 available (utils.sh requires it)"
+)
+
+
+@requires_bash4
 def test_sirius_uses_cuda13_conda_module(tmp_path):
     module_root = tmp_path / "modulefiles"
     module_root.mkdir()
@@ -22,7 +47,7 @@ ezpz_sirius_load_cuda13_stack
         EZPZ_SIRIUS_MODULE_ROOT=str(module_root),
         MODULE_CALLS=str(calls),
     )
-    run = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+    run = subprocess.run([BASH, "-c", script], env=env, capture_output=True, text=True)
 
     assert run.returncode == 0, run.stdout + run.stderr
     assert calls.read_text().splitlines() == [
@@ -32,6 +57,7 @@ ezpz_sirius_load_cuda13_stack
     ]
 
 
+@requires_bash4
 def test_existing_env_still_loads_cuda13_runtime(tmp_path):
     """`return ezpz_sirius_load_cuda13_modules` was a bash error (status 2,
     "numeric argument required"), so the CUDA 13 modules never loaded for a
@@ -51,7 +77,7 @@ ezpz_setup_conda_sirius
         EZPZ_SIRIUS_MODULE_ROOT=str(module_root),
         MODULE_CALLS=str(calls),
     )
-    run = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+    run = subprocess.run([BASH, "-c", script], env=env, capture_output=True, text=True)
 
     assert run.returncode == 0, run.stdout + run.stderr
     assert "numeric argument required" not in run.stderr

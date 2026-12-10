@@ -1,9 +1,12 @@
 """Happy-path for ezpz status --watch (mocked SSH)."""
 
 import importlib.util
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
 
 spec = importlib.util.spec_from_file_location(
-    "watch_mod", "src/ezpz/cli/watch_cmd.py"
+    "watch_mod", ROOT / "src" / "ezpz" / "cli" / "watch_cmd.py"
 )
 w = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(w)

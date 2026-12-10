@@ -19,9 +19,29 @@ import ezpz.pbs as pbs
 
 ROOT = Path(__file__).resolve().parents[1]
 UTILS = ROOT / "src" / "ezpz" / "bin" / "utils.sh"
-# utils.sh needs bash >= 4.2 (`[[ -v`); macOS /bin/bash is 3.2. Resolve the
-# runner's bash up front so the child PATH can stay minimal (no stray mpiexec).
-BASH = shutil.which("bash") or "bash"
+# utils.sh needs bash >= 4 (`[[ -v`); macOS /bin/bash is 3.2.
+# Pick a bash that can actually parse the file: prefer whatever's on PATH,
+# fall back to Homebrew's location, skip rather than fail on old bash.
+def _find_bash() -> str | None:
+    for cand in (shutil.which("bash"), "/opt/homebrew/bin/bash", "/bin/bash"):
+        if not cand:
+            continue
+        try:
+            proc = subprocess.run(
+                [cand, "-c", "[[ ${BASH_VERSINFO[0]} -ge 4 ]]"],
+                capture_output=True,
+            )
+        except OSError:
+            continue
+        if proc.returncode == 0:
+            return cand
+    return None
+
+
+BASH = _find_bash()
+requires_bash4 = pytest.mark.skipif(
+    BASH is None, reason="no bash >= 4 available (utils.sh requires it)"
+)
 
 
 def _fake_mpiexec(tmp_path: Path, layout: str | None) -> str:
@@ -67,6 +87,7 @@ def _shell_says_no_transfer(path: str, env_value: str | None) -> bool:
     ],
 )
 @pytest.mark.parametrize("env_value", [None, "1", "TRUE", "0", "no", "bogus"])
+@requires_bash4
 def test_shell_matches_python(tmp_path, monkeypatch, layout, env_value):
     path = _fake_mpiexec(tmp_path, layout)
     monkeypatch.setenv("PATH", path)
@@ -78,6 +99,7 @@ def test_shell_matches_python(tmp_path, monkeypatch, layout, env_value):
     assert _shell_says_no_transfer(path, env_value) is expected
 
 
+@requires_bash4
 def test_pals_default_is_no_transfer(tmp_path):
     """The case that broke: PALS on PATH, no override."""
     path = _fake_mpiexec(tmp_path, "opt/cray/pals/1.8/bin/mpiexec")

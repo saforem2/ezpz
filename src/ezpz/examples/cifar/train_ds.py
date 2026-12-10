@@ -274,7 +274,7 @@ def test(model_engine, testset, local_device, target_dtype, test_batch_size=4):
     with torch.no_grad():
         for data in testloader:
             images, labels = data
-            if target_dtype != None:
+            if target_dtype is not None:
                 images = images.to(target_dtype)
             outputs = model_engine(images.to(local_device))
             _, predicted = torch.max(outputs.data, 1)
@@ -303,7 +303,7 @@ def test(model_engine, testset, local_device, target_dtype, test_batch_size=4):
 
 def main(args):
     """Entrypoint: initialize DeepSpeed, load CIFAR10, train and evaluate."""
-    rank = ezpz.setup_torch(backend="deepspeed")
+    ezpz.setup_torch(backend="deepspeed")
     # Initialize DeepSpeed distributed backend.
     deepspeed.init_distributed()
     _local_rank = int(os.environ.get("LOCAL_RANK"))
@@ -397,7 +397,7 @@ def main(args):
             inputs, labels = data[0].to(local_device), data[1].to(local_device)
 
             # Try to convert to target_dtype if needed.
-            if target_dtype != None:
+            if target_dtype is not None:
                 inputs = inputs.to(target_dtype)
 
             outputs = model_engine(inputs)

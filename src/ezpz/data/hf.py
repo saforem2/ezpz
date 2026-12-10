@@ -23,7 +23,6 @@ from pathlib import Path
 from transformers import AutoTokenizer
 
 from ezpz.configs import (
-    HfModelArguments,
     HfDataTrainingArguments,
 )
 
@@ -432,7 +431,6 @@ def get_hf_datasets(
     # download the dataset.
     train_split_name = data_args.train_split_name
     validation_split_name = data_args.validation_split_name
-    test_split_name = data_args.test_split_name
     cache_dir = (
         Path("./.cache/hf/datasets") if cache_dir is None else cache_dir
     )

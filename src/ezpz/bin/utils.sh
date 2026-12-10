@@ -248,7 +248,7 @@ fi
 
 # Print (but DO NOT EXECUTE !!) each command that would be run.
 # Usage: NOOP=1 source utils_modern.sh
-if [[ -v NOOP ]]; then
+if [[ -n "${NOOP+x}" ]]; then
 	log_message WARN "!! RUNNING IN NOOP MODE (Dry Run) !!"
 	set -o noexec # Read commands but do not execute them.
 fi
@@ -2965,7 +2965,7 @@ ezpz_write_job_info() {
 }
 
 ezpz_launch() {
-	if [[ -v WORLD_SIZE ]]; then
+	if [[ -n "${WORLD_SIZE:-}" ]]; then
 		dlaunch="$(echo "${DIST_LAUNCH}" | sed "s/-n\ ${NGPUS}/-n\ ${WORLD_SIZE}/g")"
 	else
 		dlaunch="${DIST_LAUNCH}"

@@ -296,7 +296,7 @@ def try_import_wandb() -> object | None:
     if not WANDB_DISABLED and WANDB_MODE != "disabled":
         try:
             import wandb
-        except Exception as e:
+        except Exception:
             wandb = None
     else:
         wandb = None

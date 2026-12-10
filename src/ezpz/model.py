@@ -140,7 +140,7 @@ def train(device: str):
 @hydra.main(version_base=None, config_path="./conf", config_name="config")
 def test_ddp(cfg: DictConfig) -> None:
     torch.xpu.manual_seed(123)
-    config = setup_training(cfg)
+    setup_training(cfg)
     device = f"xpu:{LOCAL_RANK}"
     train(device=device)
 

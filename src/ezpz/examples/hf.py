@@ -276,8 +276,6 @@ def main() -> None:
     model_args, data_args, training_args = parse_args()
 
     output_dir = training_args.output_dir or os.getcwd()
-    wandb = None
-    report_to = training_args.report_to
     # --8<-- [end:main_setup]
 
     # --8<-- [start:fsdp_plugin]

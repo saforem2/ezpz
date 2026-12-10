@@ -1,11 +1,9 @@
 """Tests for the ezpz.launch module."""
 
 import os
-import subprocess
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
-import pytest
 
 import ezpz.launch as launch
 # try:
@@ -361,8 +359,6 @@ class TestKillExistingProcesses:
         mock_process.returncode = 0
         mock_process.__enter__ = lambda self: self
         mock_process.__exit__ = lambda self, *a: None
-
-        original_popen = launch.subprocess.Popen
 
         def tracking_popen(cmd, **kwargs):
             recorded_cmds.append(cmd)

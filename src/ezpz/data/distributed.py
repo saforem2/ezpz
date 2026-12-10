@@ -3,7 +3,7 @@ ezpz/data/distributed.py
 """
 
 from __future__ import absolute_import, division, print_function, annotations
-from typing import Any, Dict, Iterable, Iterator, Optional
+from typing import Any, Dict, Iterator, Optional
 import torch
 import torch.distributed
 

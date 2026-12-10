@@ -29,6 +29,32 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
+# utils.sh uses `[[ -v ... ]]` and other bash 4+ features; the stock
+# macOS /bin/bash is 3.2 and rejects the file with a parse error that
+# surfaces as every function "missing". Prefer a newer bash if one is
+# on PATH ahead of /bin (Homebrew), otherwise skip rather than fail.
+def _find_bash() -> str | None:
+    candidates = [shutil.which("bash"), "/opt/homebrew/bin/bash", "/bin/bash"]
+    for cand in candidates:
+        if not cand:
+            continue
+        try:
+            proc = subprocess.run(
+                [cand, "-c", '[[ ${BASH_VERSINFO[0]} -ge 4 ]]'],
+                capture_output=True,
+            )
+        except OSError:
+            continue
+        if proc.returncode == 0:
+            return cand
+    return None
+
+
+BASH = _find_bash()
+requires_bash4 = pytest.mark.skipif(
+    BASH is None, reason="no bash >= 4 available (utils.sh requires it)"
+)
+
 SHELL_SUITES = [
     "test_ezpz_setup_venv.sh",
     "test_failover_lib.sh",
@@ -40,23 +66,19 @@ SHELL_SUITES = [
     "test_machine_detection.sh",
 ]
 
-pytestmark = [
-    pytest.mark.skipif(
-        os.name != "posix", reason="bash suites assume POSIX"
-    ),
-    pytest.mark.skipif(
-        shutil.which("bash") is None, reason="bash not available"
-    ),
-]
+pytestmark = pytest.mark.skipif(
+    os.name != "posix", reason="bash suites assume POSIX"
+)
 
 
+@requires_bash4
 @pytest.mark.parametrize("suite", SHELL_SUITES)
 def test_shell_suite_passes(suite: str) -> None:
     script = REPO_ROOT / "tests" / suite
     if not script.is_file():
         pytest.skip(f"{suite} not present")
     proc = subprocess.run(
-        ["bash", str(script)],
+        [BASH, str(script)],
         cwd=REPO_ROOT,  # suites resolve src/ezpz/bin/utils.sh from the root
         capture_output=True,
         text=True,

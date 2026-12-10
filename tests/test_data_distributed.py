@@ -6,10 +6,8 @@ Covers TP-aware distributed data loading helpers and the
 
 from __future__ import annotations
 
-from typing import Any
 from unittest.mock import MagicMock, patch
 
-import pytest
 import torch
 
 import ezpz.data.distributed as ddist
