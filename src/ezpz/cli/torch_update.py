@@ -431,12 +431,32 @@ def uninstall_libpath_fix(python: str | None = None) -> list[str]:
     return removed
 
 
-def libpath_fix_status(python: str | None = None) -> dict[str, bool]:
-    module_path, pth_path = libpath_fix_targets(python)
+def libpath_fix_status(python: str | None = None) -> dict:
+    """Report the preload state without writing anything.
+
+    Never raises: on a shared or read-only interpreter (for example a
+    system conda base) the preload simply cannot be installed, and
+    callers such as ``ezpz update --check`` must still succeed. The
+    returned dict carries ``isolated``/``writable`` and, when the
+    environment cannot host the preload, a human-readable ``error``.
+    """
+    try:
+        module_path, pth_path = libpath_fix_targets(python)
+    except RuntimeError as exc:
+        return {
+            "module": False,
+            "pth": False,
+            "module_path": None,
+            "pth_path": None,
+            "isolated": is_isolated_python(python),
+            "error": str(exc),
+        }
     return {
         "module": module_path.exists(),
         "pth": pth_path.exists(),
         "module_path": str(module_path),
         "pth_path": str(pth_path),
+        "isolated": True,
+        "error": None,
     }
 

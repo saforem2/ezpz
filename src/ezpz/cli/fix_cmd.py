@@ -59,6 +59,9 @@ def fix_ld_library_path(uninstall: bool, dry_run: bool) -> None:
     if uninstall:
         if dry_run:
             status = torch_update.libpath_fix_status()
+            if status.get("error"):
+                click.echo(f"preload unavailable ({status['error']}); dry run — nothing to remove.")
+                return
             if not status["module"] and not status["pth"]:
                 click.echo("nothing installed; dry run — nothing to remove.")
                 return

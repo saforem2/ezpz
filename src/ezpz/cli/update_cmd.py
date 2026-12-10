@@ -528,6 +528,9 @@ def _unfix_libpath(*, dry_run: bool) -> None:
     from ezpz.cli import torch_update
 
     status = torch_update.libpath_fix_status()
+    if status.get("error"):
+        click.echo(f"LD_LIBRARY_PATH preload: unavailable ({status['error']})")
+        return
     if not (status["module"] and status["pth"]):
         click.echo("LD_LIBRARY_PATH preload not fully installed; nothing to do.")
         return
@@ -591,7 +594,10 @@ def _update_torch(
         click.echo(f"torch backend: {chosen}  ({reason})")
         click.echo(f"would run: {printable}")
         status = torch_update.libpath_fix_status()
-        state = "installed" if (status["pth"] and status["module"]) else "not installed"
+        if status.get("error"):
+            state = f"unavailable ({status['error']})"
+        else:
+            state = "installed" if (status["pth"] and status["module"]) else "not installed"
         click.echo(f"ld-library-path preload: {state}")
         if fix_ld_library_path:
             _fix_libpath(dry_run=True)
