@@ -256,6 +256,14 @@ Remote workdir selection is independent of the environment overrides and always
 happens first. Slurm jobs also get a job-ID suffix, including when `$HOME` is
 the fallback base. Explicit `--workdir` directories are not suffixed.
 
+Generated scripts also export a shared `TMPDIR`. PBS defaults it to a
+node-local `/var/tmp/pbs.<id>...` path, and `/tmp` is node-local too — both
+break cross-node rendezvous through files under `$TMPDIR` (for example the
+multiprocessing resource-sharer sockets torch creates). The generated script
+uses a shared path: `$PWD` when it is short enough for `AF_UNIX` sockets
+(`sun_path` is 107 bytes and torch appends ~38), otherwise `~/.ezpz/tmp`.
+Set `EZPZ_TMPDIR` to override.
+
 ## Example: `ezpz benchmark` on Aurora
 
 The benchmark controller launches its own distributed payloads. Run it once

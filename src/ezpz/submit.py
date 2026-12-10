@@ -40,6 +40,28 @@ __all__ = [
     "submit_job",
 ]
 
+# ── Shared TMPDIR ────────────────────────────────────────────────────────────
+# PBS sets TMPDIR to a node-local /var/tmp/pbs.<id>... path, and /tmp is
+# node-local too. Both break cross-node rendezvous through files under
+# $TMPDIR (e.g. the multiprocessing resource-sharer sockets torch creates).
+# The job working directory lives on shared storage, so prefer it — but only
+# while it leaves room for the ~38 bytes multiprocessing appends to an
+# AF_UNIX socket path (sun_path is 107 bytes). Deeper workdirs fall back to a
+# short shared dir under $HOME. EZPZ_TMPDIR overrides everything.
+_SHARED_TMPDIR_LINES = [
+    "",
+    "# Shared TMPDIR (PBS default is node-local); override with EZPZ_TMPDIR",
+    'if [ -n "${EZPZ_TMPDIR:-}" ]; then',
+    '  export TMPDIR="$EZPZ_TMPDIR"',
+    'elif [ ${#PWD} -le 64 ]; then',
+    '  export TMPDIR="$PWD"',
+    'else',
+    '  TMPDIR="$HOME/.ezpz/tmp"; mkdir -p "$TMPDIR" && export TMPDIR',
+    "fi",
+]
+
+
+
 
 # ── Environment detection ────────────────────────────────────────────────────
 
@@ -161,6 +183,7 @@ def generate_pbs_script(
         "set -eo pipefail" if strict else "set -o pipefail",
         *([f"cd {shlex.quote(working_dir)}"] if working_dir else []),
     ]
+    lines += _SHARED_TMPDIR_LINES
     if env_setup:
         lines += ["", "# ── Environment setup ──", env_setup]
 
@@ -252,6 +275,7 @@ def generate_slurm_script(
         "set -eo pipefail" if strict else "set -o pipefail",
         *([f"cd {shlex.quote(working_dir)}"] if working_dir else []),
     ]
+    lines += _SHARED_TMPDIR_LINES
     if env_setup:
         lines += ["", "# ── Environment setup ──", env_setup]
 
