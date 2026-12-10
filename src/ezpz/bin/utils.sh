@@ -1067,19 +1067,32 @@ ezpz_sirius_load_cuda13_stack() {
 # Load only the system runtime modules needed by custom Python environments.
 # The dated conda module includes a prebuilt Python environment and is reserved
 # for ezpz_setup_conda_sirius; the bare-module flow must not import that env.
+#
+# cudnn is pinned to 9.26.0 by default (the CUDA 13 runtime Sirius shipped
+# for its 2026-10 stack) but can be overridden with EZPZ_SIRIUS_CUDNN_MODULE
+# when the site bumps or retires that build. Set EZPZ_SIRIUS_CUDNN_MODULE=none
+# to skip the cudnn module entirely -- wheels such as nvidia-cudnn-cu13 bundle
+# cuDNN 9.x and are enough for a bare-venv flow that never dlopens the system
+# cuDNN.
 ezpz_sirius_load_cuda13_modules() {
 	local _module_root="${EZPZ_SIRIUS_MODULE_ROOT:-/soft/modulefiles}"
+	local _cudnn_module="${EZPZ_SIRIUS_CUDNN_MODULE:-cudnn/9.26.0}"
 	if [[ ! -d "${_module_root}" ]]; then
 		log_message ERROR "ezpz_sirius_load_cuda13_modules: ${_module_root} not found -- are you on Sirius?"
 		return 1
 	fi
 	module use "${_module_root}"
-	if ! module load PrgEnv-gnu craype-x86-milan cray-hdf5-parallel cudnn/9.26.0 gcc-native; then
-		log_message ERROR "ezpz_sirius_load_cuda13_modules: failed to load the CUDA 13 system runtime modules"
+	local _modules=(PrgEnv-gnu craype-x86-milan cray-hdf5-parallel)
+	if [[ "${_cudnn_module}" != "none" ]]; then
+		_modules+=("${_cudnn_module}")
+	fi
+	_modules+=(gcc-native)
+	if ! module load "${_modules[@]}"; then
+		log_message ERROR "ezpz_sirius_load_cuda13_modules: failed to load the CUDA 13 system runtime modules (${_modules[*]})"
 		return 1
 	fi
-	if ! module is-loaded cudnn/9.26.0; then
-		log_message ERROR "ezpz_sirius_load_cuda13_modules: module load returned success but cudnn/9.26.0 is not active"
+	if [[ "${_cudnn_module}" != "none" ]] && ! module is-loaded "${_cudnn_module}"; then
+		log_message ERROR "ezpz_sirius_load_cuda13_modules: module load returned success but ${_cudnn_module} is not active"
 		return 1
 	fi
 }

@@ -83,3 +83,55 @@ ezpz_setup_conda_sirius
     assert "numeric argument required" not in run.stderr
     lines = calls.read_text().splitlines()
     assert any(line.startswith("load ") and "cudnn/9.26.0" in line for line in lines), lines
+
+
+@requires_bash4
+def test_cudnn_module_override_is_used(tmp_path):
+    """EZPZ_SIRIUS_CUDNN_MODULE should select a different cudnn module."""
+    module_root = tmp_path / "modulefiles"
+    module_root.mkdir()
+    calls = tmp_path / "module-calls.txt"
+    script = """
+source "$EZPZ_UTILS_FILE"
+module() { printf '%s\\n' "$*" >> "$MODULE_CALLS"; }
+ezpz_sirius_load_cuda13_modules
+"""
+    env = dict(os.environ, SHELL="/bin/bash")
+    env.update(
+        EZPZ_UTILS_FILE=os.path.join(ROOT, "src", "ezpz", "bin", "utils.sh"),
+        EZPZ_SIRIUS_MODULE_ROOT=str(module_root),
+        EZPZ_SIRIUS_CUDNN_MODULE="cudnn/9.13.0",
+        MODULE_CALLS=str(calls),
+    )
+    run = subprocess.run([BASH, "-c", script], env=env, capture_output=True, text=True)
+
+    assert run.returncode == 0, run.stdout + run.stderr
+    lines = calls.read_text().splitlines()
+    assert any(line == "load PrgEnv-gnu craype-x86-milan cray-hdf5-parallel cudnn/9.13.0 gcc-native" for line in lines), lines
+    assert any(line == "is-loaded cudnn/9.13.0" for line in lines), lines
+
+
+@requires_bash4
+def test_cudnn_module_none_skips_cudnn(tmp_path):
+    """EZPZ_SIRIUS_CUDNN_MODULE=none loads no cudnn module at all."""
+    module_root = tmp_path / "modulefiles"
+    module_root.mkdir()
+    calls = tmp_path / "module-calls.txt"
+    script = """
+source "$EZPZ_UTILS_FILE"
+module() { printf '%s\\n' "$*" >> "$MODULE_CALLS"; }
+ezpz_sirius_load_cuda13_modules
+"""
+    env = dict(os.environ, SHELL="/bin/bash")
+    env.update(
+        EZPZ_UTILS_FILE=os.path.join(ROOT, "src", "ezpz", "bin", "utils.sh"),
+        EZPZ_SIRIUS_MODULE_ROOT=str(module_root),
+        EZPZ_SIRIUS_CUDNN_MODULE="none",
+        MODULE_CALLS=str(calls),
+    )
+    run = subprocess.run([BASH, "-c", script], env=env, capture_output=True, text=True)
+
+    assert run.returncode == 0, run.stdout + run.stderr
+    lines = calls.read_text().splitlines()
+    assert any(line == "load PrgEnv-gnu craype-x86-milan cray-hdf5-parallel gcc-native" for line in lines), lines
+    assert not any("cudnn/" in line for line in lines if line.startswith(("load", "is-loaded"))), lines
