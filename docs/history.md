@@ -401,6 +401,14 @@ if history.tracker.wandb_run is not None:
 history.tracker.log_image("sample", "outputs/sample.png", caption="Epoch 10")
 ```
 
+> **FSDP2 / sharded models:** `watch()` is a silent no-op when any
+> parameter is a `torch.distributed.tensor.DTensor`. wandb's forward
+> hook flattens parameters with `reshape(-1)`, which cannot be applied
+> to a dim-0-sharded tensor, so it raises `RuntimeError` inside the
+> training loop. `WandbBackend.watch` detects sharded parameters and
+> skips registration instead. Metric and config logging are unaffected;
+> only parameter/gradient histograms are unavailable.
+
 ## Finalization
 
 ```python
