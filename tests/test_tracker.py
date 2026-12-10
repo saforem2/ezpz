@@ -359,10 +359,12 @@ class TestWandbBackendBehavior:
         backend._run.watch.assert_not_called()
 
     def test_watch_skips_non_module_with_dtensor_like_params(self, backend):
-        param = MagicMock()
-        type(param).__module__ = "torch.distributed.tensor"
+        class FakeDTensorParam:
+            pass
+
+        FakeDTensorParam.__module__ = "torch.distributed.tensor"
         model = MagicMock()
-        model.parameters.return_value = iter([param])
+        model.parameters.return_value = iter([FakeDTensorParam()])
         backend.watch(model, log="all")
         backend._run.watch.assert_not_called()
 
