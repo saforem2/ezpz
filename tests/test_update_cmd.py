@@ -25,6 +25,23 @@ from ezpz.cli.update_cmd import _in_batch_job, _pip_install_cmd, update_cmd
 def runner():
     return CliRunner()
 
+BATCH_VARS = ("PBS_NODEFILE", "PBS_JOBID", "SLURM_JOB_ID", "SLURM_JOBID")
+
+
+@pytest.fixture(autouse=True)
+def _no_ambient_batch_env(monkeypatch):
+    """Sandbox tests from the scheduler env of the machine running pytest.
+
+    Compute nodes always export PBS_JOBID / PBS_NODEFILE, so any test that
+    exercises the non-batch path (or mocks the network probe) sees a
+    "skipped: inside a batch job" result instead. Tests that *set* these
+    vars still work: this fixture deletes them first, their own
+    setenv wins.
+    """
+    for v in BATCH_VARS:
+        monkeypatch.delenv(v, raising=False)
+
+
 
 # ── refusing to run on a compute node ────────────────────────────────────
 
