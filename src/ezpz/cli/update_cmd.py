@@ -419,7 +419,8 @@ def update_cmd(
 
     # Refuse in batch jobs before doing any network I/O: the version check
     # below would block for the proxy timeout and only then refuse.
-    if _in_batch_job() and not dry_run:
+    in_batch = _in_batch_job()
+    if in_batch and not dry_run:
         if check:
             click.echo("installed: (not checked)")
             click.echo("latest on PyPI: not checked (inside a batch job; no outbound network)")
@@ -428,19 +429,26 @@ def update_cmd(
             "refusing to update inside a batch job: compute nodes have no "
             "outbound network. Run this on a login node."
         )
-        raise click.ClickException(
-            "refusing to update inside a batch job: compute nodes have no "
-            "outbound network. Run this on a login node."
-        )
 
     installed = _installed_version()
-    latest = None if ref else _latest_release()
+    if in_batch:
+        # --dry-run is allowed inside a job, but do not touch the network:
+        # report "not checked" rather than hang on the proxy timeout.
+        latest = None
+        if not ref:
+            dry_run_note = True
+        else:
+            dry_run_note = False
+    else:
+        latest = None if ref else _latest_release()
+        dry_run_note = False
 
     if check:
         if ref:  # pragma: no cover - guarded above
             raise click.UsageError("--check takes no --ref")
         click.echo(f"installed: {installed or 'not installed'}")
-        click.echo(f"latest on PyPI: {latest or 'unknown (could not reach PyPI)'}")
+        unknown = "not checked (inside a batch job; no outbound network)" if dry_run_note else "unknown (could not reach PyPI)"
+        click.echo(f"latest on PyPI: {latest or unknown}")
         if installed and latest:
             if _version_key(installed) >= _version_key(latest):
                 click.echo("status: up to date")
@@ -483,9 +491,13 @@ def update_cmd(
         if latest:
             click.echo(f"installed: {installed or 'not installed'}   latest: {latest}")
         elif not ref:
+            why = (
+                "not checked (inside a batch job; no outbound network)"
+                if dry_run_note
+                else "unknown (could not reach PyPI; proceeding anyway)"
+            )
             click.echo(
-                f"installed: {installed or 'not installed'}   "
-                "latest: unknown (could not reach PyPI; proceeding anyway)"
+                f"installed: {installed or 'not installed'}   latest: {why}"
             )
         if already:
             click.echo("ezpz-ai is already at the latest release; nothing to do.")

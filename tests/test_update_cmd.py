@@ -588,3 +588,23 @@ def test_backend_from_torch_build_xpu_and_cuda():
     assert _backend_from_torch_build("2.15.0.dev+xpu", None) == "xpu"
     assert _backend_from_torch_build("2.15.0+cu126", "12.6") == "cu126"
     assert _backend_from_torch_build("2.5.1", "12.4") == "cu124"
+
+
+def test_dry_run_in_batch_job_makes_no_network_call(runner, monkeypatch, tmp_path):
+    """A compute node has no outbound route; --dry-run must not hang on one."""
+    import sys
+
+    mod = sys.modules["ezpz.cli.update_cmd"]
+    monkeypatch.setenv("PBS_NODEFILE", "/var/spool/pbs/aux/123")
+    monkeypatch.setenv("EZPZ_SHARE_DIR", str(tmp_path))
+    called = []
+
+    def _boom(*a, **k):
+        called.append((a, k))
+        raise AssertionError("network lookup attempted inside a batch job")
+
+    monkeypatch.setattr(mod, "_latest_release", _boom)
+    result = runner.invoke(mod.update_cmd, ["--dry-run"])
+    assert result.exit_code == 0
+    assert not called
+    assert "not checked (inside a batch job" in result.output
