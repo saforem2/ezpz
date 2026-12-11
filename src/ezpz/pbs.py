@@ -304,6 +304,18 @@ def _infer_topology(
     ngpu_per_host_max = ezpz.get_gpus_per_node()
     nhosts_max = ezpz.get_num_nodes(hostfile=hostfile)
 
+    # A zero from get_gpus_per_node() means "accelerator count unknown on
+    # this host" (torch absent or unimportable), never "zero GPUs". Only
+    # take it as authoritative when the caller asked for nothing at all.
+    unknown_ngpu = ngpu_per_host_max == 0
+    if unknown_ngpu and ngpu_per_host is None and ngpus is None:
+        raise ValueError(
+            "cannot infer GPU topology: the accelerator count is unknown on "
+            "this host (torch is missing or failed to import, and no "
+            "NGPU_PER_HOST/GPU_COUNT/etc. hint is set). Pass --ngpus/--ngpu-per-host "
+            "explicitly, or set NGPU_PER_HOST."
+        )
+
     if nhosts is not None and not (0 < nhosts <= nhosts_max):
         raise ValueError(
             f"`nhosts` must be > 0 and <= {nhosts_max}, got {nhosts}."
@@ -329,8 +341,12 @@ def _infer_topology(
         assert nhosts is not None
         if ngpu_per_host is None:
             # Use all GPUs on all hosts
+            if ngpu_per_host_max <= 0:
+                raise ValueError(
+                    "cannot infer `ngpu_per_host`: the accelerator count is "
+                    "unknown on this host. Pass --ngpu-per-host explicitly."
+                )
             ngpu_per_host = ngpu_per_host_max
-            assert ngpu_per_host is not None
             ngpus = nhosts * ngpu_per_host
         else:
             # ngpu_per_host given, nhosts known (we just set it)

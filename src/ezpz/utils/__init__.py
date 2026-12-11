@@ -31,26 +31,35 @@ from ezpz.configs import PathLike, ScalarLike, ZeroConfig
 # name 'torch' is not defined` when called — that's clearer than the
 # old behavior where the whole module silently failed to import and
 # every util appeared "missing" from `ezpz.<attr>` lookups.
-try:
-    import numpy as np
-except ImportError:
-    np = None  # type: ignore[assignment]
-try:
-    import torch
-except ImportError:
-    torch = None  # type: ignore[assignment]
-try:
-    import tqdm
-except ImportError:
-    tqdm = None  # type: ignore[assignment]
-try:
-    import xarray as xr
-except ImportError:
-    xr = None  # type: ignore[assignment]
-try:
-    from torchinfo import ModelStatistics
-except ImportError:
-    ModelStatistics = None  # type: ignore[assignment,misc]
+# A broken binary dependency (e.g. a stale oneAPI libsycl on LD_LIBRARY_PATH)
+# raises OSError, not ImportError: "libsycl.so.9: cannot open shared object
+# file" or "undefined symbol: urGraphGetIdExp". Catch both so `ezpz doctor`
+# can still report the problem instead of dying at import.
+def _import_or_none(name, attr=None):
+    try:
+        module = __import__(name)
+    except Exception:
+        return None
+    if attr is None:
+        return module
+    return getattr(module, attr, None)
+
+
+np = _import_or_none("numpy")
+torch = _import_or_none("torch")
+tqdm = _import_or_none("tqdm")
+xr = _import_or_none("xarray")
+
+
+def _torchinfo_model_statistics():
+    try:
+        from torchinfo import ModelStatistics
+    except Exception:
+        return None
+    return ModelStatistics
+
+
+ModelStatistics = _torchinfo_model_statistics()
 
 if TYPE_CHECKING:
     # Re-import unconditionally for static type checkers (TYPE_CHECKING

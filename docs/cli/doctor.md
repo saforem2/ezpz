@@ -25,6 +25,13 @@ Explicitly, this checks:
   Copper currently exists only on Aurora and Sunspot; Polaris and Sirius do not
   ship a `copper` module, so the check will report `warning` there even when
   the rest of the environment is healthy.
+- `LD_LIBRARY_PATH` hygiene: does the active venv ship its own `libsycl`/
+  `libur_loader` while `LD_LIBRARY_PATH` points at an older system oneAPI?
+- Intel MPI (`impi-rt`): detects the Intel MPI runtime pulled in by packages
+  such as `oneccl`, which shadows the system MPICH and can hang `MPI_Init`.
+- `torch-update` / `ezpz-update`: warns when PyPI has a newer `torch` or
+  `ezpz-ai` than the one installed. Skipped entirely inside batch jobs
+  (`PBS_JOBID`/`SLURM_JOB_ID` set) so it never blocks an allocation.
 
   This includes the number of available nodes, how many accelerators per node,
   and the total number of accelerators.
@@ -36,9 +43,16 @@ Explicitly, this checks:
 | `wandb`       | Detects the `wandb` Python package plus credentials or offline mode.                     | Recommends `WANDB_MODE=offline` when credentials are absent.      |
 | `torch`       | Validates the PyTorch install and accelerator visibility (`cuda`, `xpu`, `mps`, or CPU). | Advises setting `TORCH_DEVICE` for CPU-only runs.                 |
 | `copper`      | Reports whether the Copper launch/stop scripts (or `module load copper`) are available. | Run `module load copper` before `ezpz launch --copper ...`. On Polaris/Sirius, absent module is expected. |
+| `ld-library-path` | Compares the venv's UR/SYCL/UR-adapter runtime against oneAPI dirs on `LD_LIBRARY_PATH`; errors when torch actually fails to import for symbol-version reasons. | `ezpz fix ld-library-path` (or `ezpz update torch --fix-ld-library-path`). |
+| `intel-mpi`  | Warns when `impi-rt` is installed; notes reverse dependencies (e.g. `oneccl`).         | `ezpz fix mpi` (refuses with reverse deps unless `--force`). |
+| `torch-update` | Compares installed `torch` against PyPI. Skipped in batch jobs.                       | `ezpz update torch` (add `--fix-ld-library-path` on Aurora/Sunspot). |
+| `ezpz-update`  | Compares installed `ezpz-ai` against PyPI. Skipped in batch jobs.                    | `ezpz update`. |
 
 Each line is reported with a severity (`OK`, `WARNING`, `ERROR`) and, when
-relevant, an actionable remediation hint.
+relevant, an actionable remediation hint. `unknown` (network unreachable) is
+reported as a warning, never as an error.
+
+See [`ezpz fix`](fix.md) for the subcommands that remediate these checks.
 
 ## Example Output
 

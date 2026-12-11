@@ -25,6 +25,23 @@ from ezpz.cli.update_cmd import _in_batch_job, _pip_install_cmd, update_cmd
 def runner():
     return CliRunner()
 
+BATCH_VARS = ("PBS_NODEFILE", "PBS_JOBID", "SLURM_JOB_ID", "SLURM_JOBID")
+
+
+@pytest.fixture(autouse=True)
+def _no_ambient_batch_env(monkeypatch):
+    """Sandbox tests from the scheduler env of the machine running pytest.
+
+    Compute nodes always export PBS_JOBID / PBS_NODEFILE, so any test that
+    exercises the non-batch path (or mocks the network probe) sees a
+    "skipped: inside a batch job" result instead. Tests that *set* these
+    vars still work: this fixture deletes them first, their own
+    setenv wins.
+    """
+    for v in BATCH_VARS:
+        monkeypatch.delenv(v, raising=False)
+
+
 
 # ── refusing to run on a compute node ────────────────────────────────────
 
@@ -277,3 +294,317 @@ def test_truncated_but_valid_shell_is_rejected(tmp_path, monkeypatch):
     assert b"ezpz_setup_env" in good.read_bytes(), (
         "a rejected download must leave the existing file untouched"
     )
+
+
+# ── release awareness ────────────────────────────────────────────────────
+
+
+def _pypi_payload(releases):
+    """Build a minimal PyPI JSON document.
+
+    ``releases`` maps version -> list of file dicts (each with a
+    ``yanked`` flag).
+    """
+    return {"releases": releases}
+
+
+class _PyPIResp:
+    def __init__(self, payload):
+        import json as _json
+
+        self._body = _json.dumps(payload).encode()
+
+    def read(self):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def test_latest_release_ignores_yanked_only_releases(monkeypatch):
+    import sys
+
+    mod = sys.modules["ezpz.cli.update_cmd"]
+    payload = _pypi_payload(
+        {
+            "0.40.0": [{"yanked": False}],
+            "0.41.0": [{"yanked": True}],
+            "0.39.0": [{"yanked": False}],
+        }
+    )
+    monkeypatch.setattr(
+        "urllib.request.urlopen", lambda *a, **k: _PyPIResp(payload)
+    )
+    assert mod._latest_release() == "0.40.0"
+
+
+def test_latest_release_none_when_pypi_unreachable(monkeypatch):
+    import sys
+    import urllib.error
+
+    mod = sys.modules["ezpz.cli.update_cmd"]
+
+    def boom(*a, **k):
+        raise urllib.error.URLError("no route")
+
+    monkeypatch.setattr("urllib.request.urlopen", boom)
+    assert mod._latest_release() is None
+
+
+def test_version_key_orders_releases():
+    import sys
+
+    mod = sys.modules["ezpz.cli.update_cmd"]
+    assert mod._version_key("0.40.0") > mod._version_key("0.9.0")
+    assert mod._version_key("0.40.0") > mod._version_key("0.39.9")
+
+
+def test_check_reports_up_to_date(runner, monkeypatch, capsys):
+    import sys
+
+    mod = sys.modules["ezpz.cli.update_cmd"]
+    monkeypatch.setattr(mod, "_installed_version", lambda *a, **k: "0.40.0")
+    monkeypatch.setattr(mod, "_latest_release", lambda *a, **k: "0.40.0")
+    result = runner.invoke(mod.update_cmd, ["--check"])
+    assert result.exit_code == 0
+    assert "up to date" in result.output
+
+
+def test_check_reports_update_available(runner, monkeypatch):
+    import sys
+
+    mod = sys.modules["ezpz.cli.update_cmd"]
+    monkeypatch.setattr(mod, "_installed_version", lambda *a, **k: "0.39.0")
+    monkeypatch.setattr(mod, "_latest_release", lambda *a, **k: "0.40.0")
+    result = runner.invoke(mod.update_cmd, ["--check"])
+    assert result.exit_code == 0
+    assert "update available" in result.output
+    assert "0.39.0 -> 0.40.0" in result.output
+
+
+def test_check_tolerates_unreachable_pypi(runner, monkeypatch):
+    import sys
+
+    mod = sys.modules["ezpz.cli.update_cmd"]
+    monkeypatch.setattr(mod, "_installed_version", lambda *a, **k: "0.40.0")
+    monkeypatch.setattr(mod, "_latest_release", lambda *a, **k: None)
+    result = runner.invoke(mod.update_cmd, ["--check"])
+    assert result.exit_code == 0
+    assert "unknown" in result.output
+
+
+def test_already_latest_skips_reinstall(runner, monkeypatch, tmp_path):
+    import sys
+
+    mod = sys.modules["ezpz.cli.update_cmd"]
+    monkeypatch.delenv("PBS_NODEFILE", raising=False)
+    monkeypatch.setenv("EZPZ_SHARE_DIR", str(tmp_path))
+    monkeypatch.setattr(mod, "_installed_version", lambda *a, **k: "0.40.0")
+    monkeypatch.setattr(mod, "_latest_release", lambda *a, **k: "0.40.0")
+    monkeypatch.setattr(mod, "_is_our_legacy_ezpz", lambda: (False, ""))
+    called = []
+
+    class _Ok:
+        returncode = 0
+
+    def _ok():
+        return _Ok()
+
+    monkeypatch.setattr(
+        "subprocess.run", lambda *a, **k: called.append(a) or _ok()
+    )
+    result = runner.invoke(mod.update_cmd, ["--package-only"])
+    assert result.exit_code == 0
+    assert "already at the latest release" in result.output
+    assert "pip install" not in result.output
+    assert called == []
+
+
+def test_check_rejects_mixing_with_ref(runner):
+    result = runner.invoke(
+        __import__("ezpz.cli.update_cmd", fromlist=["update_cmd"]).update_cmd,
+        ["--check", "--ref", "v0.40.0"],
+    )
+    assert result.exit_code != 0
+
+
+# ── torch target ───────────────────────────────────────────────────────
+
+
+def test_update_torch_dry_run_prints_backend(runner, monkeypatch, tmp_path):
+    import sys
+
+    mod = sys.modules["ezpz.cli.update_cmd"]
+    monkeypatch.delenv("PBS_NODEFILE", raising=False)
+    monkeypatch.setenv("EZPZ_SHARE_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        "ezpz.cli.torch_update.detect_torch_backend",
+        lambda: ("xpu", "xpu-smi found on PATH"),
+    )
+    monkeypatch.setattr(
+        "ezpz.cli.torch_update.installed_torch_packages",
+        lambda: ["torch", "torchvision"],
+    )
+    # The emitted command depends on whether `uv` is on PATH: with uv it
+    # prints `--torch-backend xpu`; the pip fallback pins the xpu wheel index.
+    monkeypatch.setattr("ezpz.cli.torch_update.shutil.which", lambda name: "/usr/bin/uv")
+    result = runner.invoke(mod.update_cmd, ["torch", "--dry-run"])
+    assert result.exit_code == 0
+    assert "xpu" in result.output
+    assert "--torch-backend xpu" in result.output
+    assert "dry run" in result.output
+
+
+def test_update_torch_dry_run_pip_fallback_uses_wheel_index(
+    runner, monkeypatch, tmp_path
+):
+    """Without `uv` on PATH, the dry-run falls back to pip with the xpu index."""
+    import sys
+
+    mod = sys.modules["ezpz.cli.update_cmd"]
+    monkeypatch.delenv("PBS_NODEFILE", raising=False)
+    monkeypatch.setenv("EZPZ_SHARE_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        "ezpz.cli.torch_update.detect_torch_backend",
+        lambda: ("xpu", "xpu-smi found on PATH"),
+    )
+    monkeypatch.setattr(
+        "ezpz.cli.torch_update.installed_torch_packages",
+        lambda: ["torch", "torchvision"],
+    )
+    monkeypatch.setattr("ezpz.cli.torch_update.shutil.which", lambda name: None)
+    result = runner.invoke(mod.update_cmd, ["torch", "--dry-run"])
+    assert result.exit_code == 0
+    assert "download.pytorch.org/whl/xpu" in result.output
+    assert "--torch-backend" not in result.output
+
+
+def test_update_torch_check_does_not_invoke_installer(
+    runner, monkeypatch, tmp_path
+):
+    import sys
+
+    mod = sys.modules["ezpz.cli.update_cmd"]
+    monkeypatch.setenv("EZPZ_SHARE_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        "ezpz.cli.torch_update.detect_torch_backend",
+        lambda: ("cpu", "forced for test"),
+    )
+    monkeypatch.setattr(
+        "ezpz.cli.torch_update.installed_torch_packages",
+        lambda: ["torch"],
+    )
+    monkeypatch.setattr(
+        "ezpz.cli.torch_update.installed_torch_info",
+        lambda: ("2.5.1", None),
+    )
+    called = []
+    monkeypatch.setattr(
+        "subprocess.run",
+        lambda *a, **k: called.append(a) or (_ for _ in ()).throw(AssertionError("must not run installer")),
+    )
+    result = runner.invoke(mod.update_cmd, ["torch", "--check"])
+    assert result.exit_code == 0
+    assert "would run" in result.output
+    assert called == []
+
+
+def test_update_torch_rejects_package_flags(runner):
+    import sys
+
+    mod = sys.modules["ezpz.cli.update_cmd"]
+    result = runner.invoke(mod.update_cmd, ["torch", "--package-only"])
+    assert result.exit_code != 0
+
+
+def test_update_torch_rejects_unknown_backend(runner, monkeypatch, tmp_path):
+    import sys
+
+    mod = sys.modules["ezpz.cli.update_cmd"]
+    monkeypatch.setenv("EZPZ_SHARE_DIR", str(tmp_path))
+    result = runner.invoke(mod.update_cmd, ["torch", "--torch-backend", "bogus"])
+    assert result.exit_code != 0
+    assert "unknown --torch-backend" in result.output
+
+
+def test_update_torch_refuses_inside_batch_job(runner, monkeypatch, tmp_path):
+    import sys
+
+    mod = sys.modules["ezpz.cli.update_cmd"]
+    monkeypatch.setenv("PBS_NODEFILE", "/var/spool/pbs/aux/123")
+    monkeypatch.setenv("EZPZ_SHARE_DIR", str(tmp_path))
+    monkeypatch.setattr(
+        "ezpz.cli.torch_update.detect_torch_backend",
+        lambda: ("cpu", "forced for test"),
+    )
+    monkeypatch.setattr(
+        "ezpz.cli.torch_update.installed_torch_packages",
+        lambda: ["torch"],
+    )
+    monkeypatch.setattr(
+        "ezpz.cli.torch_update.torch_install_cmd",
+        lambda backend, pkgs, python=None: ["true"],
+    )
+    result = runner.invoke(mod.update_cmd, ["torch"])
+    assert result.exit_code != 0
+    assert "compute nodes have no outbound network" in result.output
+
+
+def test_torch_install_cmd_prefers_uv(monkeypatch):
+    from ezpz.cli import torch_update
+
+    monkeypatch.setattr("shutil.which", lambda n: "/usr/bin/uv" if n == "uv" else None)
+    cmd = torch_update.torch_install_cmd("cu126", ["torch"], python="/py")
+    assert cmd[:3] == ["/usr/bin/uv", "pip", "install"]
+    assert "--torch-backend" in cmd
+    assert cmd[cmd.index("--torch-backend") + 1] == "cu126"
+
+
+def test_torch_install_cmd_pip_fallback(monkeypatch):
+    from ezpz.cli import torch_update
+
+    monkeypatch.setattr("shutil.which", lambda n: None)
+    cmd = torch_update.torch_install_cmd("xpu", ["torch"], python="/py")
+    assert cmd[:3] == ["/py", "-m", "pip"]
+    assert any("download.pytorch.org/whl/xpu" in part for part in cmd)
+
+
+def test_nearest_cuda_backend_picks_floor():
+    from ezpz.cli.torch_update import _nearest_cuda_backend
+
+    assert _nearest_cuda_backend(12, 9) == "cu129"
+    assert _nearest_cuda_backend(12, 3) == "cu123"
+    assert _nearest_cuda_backend(13, 0) == "cu130"
+    assert _nearest_cuda_backend(9, 0) == "cu90"
+    assert _nearest_cuda_backend(7, 0) is None
+
+
+def test_backend_from_torch_build_xpu_and_cuda():
+    from ezpz.cli.torch_update import _backend_from_torch_build
+
+    assert _backend_from_torch_build("2.15.0.dev+xpu", None) == "xpu"
+    assert _backend_from_torch_build("2.15.0+cu126", "12.6") == "cu126"
+    assert _backend_from_torch_build("2.5.1", "12.4") == "cu124"
+
+
+def test_dry_run_in_batch_job_makes_no_network_call(runner, monkeypatch, tmp_path):
+    """A compute node has no outbound route; --dry-run must not hang on one."""
+    import sys
+
+    mod = sys.modules["ezpz.cli.update_cmd"]
+    monkeypatch.setenv("PBS_NODEFILE", "/var/spool/pbs/aux/123")
+    monkeypatch.setenv("EZPZ_SHARE_DIR", str(tmp_path))
+    called = []
+
+    def _boom(*a, **k):
+        called.append((a, k))
+        raise AssertionError("network lookup attempted inside a batch job")
+
+    monkeypatch.setattr(mod, "_latest_release", _boom)
+    result = runner.invoke(mod.update_cmd, ["--dry-run"])
+    assert result.exit_code == 0
+    assert not called
+    assert "not checked (inside a batch job" in result.output

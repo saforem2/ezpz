@@ -462,3 +462,29 @@ class TestLaunchArgs:
             launch_args="--copper",
         )
         assert "ezpz launch --copper echo hi" in capsys.readouterr().out
+
+
+# ── Shared TMPDIR ────────────────────────────────────────────────────────────
+
+
+class TestSharedTmpdir:
+    def test_pbs_exports_shared_tmpdir(self):
+        script = generate_pbs_script("echo hi", env_setup="")
+        assert 'export TMPDIR="${EZPZ_TMPDIR:-$HOME/.ezpz/tmp}"' not in script
+        assert 'export TMPDIR="$PWD"' in script
+        assert "${#PWD} -le 64" in script
+
+    def test_slurm_exports_shared_tmpdir(self):
+        script = generate_slurm_script("echo hi", env_setup="")
+        assert 'export TMPDIR="$PWD"' in script
+        assert "EZPZ_TMPDIR" in script
+
+    def test_tmpdir_override_wins(self):
+        script = generate_pbs_script("echo hi", env_setup="")
+        assert 'if [ -n "${EZPZ_TMPDIR:-}" ]; then' in script
+
+    def test_tmpdir_is_shared_not_node_local(self):
+        for gen in (generate_pbs_script, generate_slurm_script):
+            script = gen("echo hi", env_setup="")
+            # must not silently keep a node-local default
+            assert "/tmp" not in script.split("TMPDIR", 1)[1].splitlines()[1]

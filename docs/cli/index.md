@@ -37,6 +37,8 @@ Explicitly, these are `ezpz <command>`:
       Package current Python environment as a tarball
 - 🩺 [`ezpz doctor`](./doctor.md):
   Health check your environment
+- 🔧 [`ezpz fix`](./fix.md):
+  Fix common environment problems `doctor` reports (oneAPI runtime shadowing, Intel MPI)
 - 💀 [`ezpz kill`](./kill.md):
   Kill ezpz-launched python processes (local node or `--all-nodes`)
 - ⬆️ [`ezpz update`](./update.md):
@@ -71,6 +73,7 @@ Explicitly, these are `ezpz <command>`:
           export-amsc  Export a finished run as one AmSC at-scale benchmarks CSV...
           extend       Extend or retarget a queued job (IRI PUT / SSH qalter).
           fetch        Fetch stdout/stderr for a job.
+          fix          Fix common environment problems in the active environment.
           incidents    List IRI incidents (maintenance/outages).
           kill         Kill ezpz-launched python processes (or any matching...
           launch       Launch a command across the active scheduler.

@@ -111,20 +111,31 @@ exits 0 — always pin the version.
 #### `libsycl.so` undefined symbol on XPU
 
 When a `torch+xpu` wheel is installed in a venv, it ships its own
-`libsycl` / `libur_loader` under `${VIRTUAL_ENV}/lib`. If you load a
-system oneAPI module (e.g. via `ezpz_load_modules`) **after** activating
-the venv, the module's older copy lands first on `LD_LIBRARY_PATH` and
-shadows the wheel's, so `import torch` dies with:
+`libsycl` / `libur_loader` / `libur_adapter_level_zero` under
+`${VIRTUAL_ENV}/lib`. If you load a system oneAPI module (e.g. via
+`ezpz_load_modules`) **after** activating the venv, the module's older copy
+lands first on `LD_LIBRARY_PATH` and shadows the wheel's, so `import torch`
+dies with:
 
 ```
 ImportError: .../torch/lib/../../../../libsycl.so.9: undefined symbol: urDeviceWaitExp, version LIBUR_LOADER_0.12
 ```
 
+A related, nastier variant: `import torch` succeeds but the process dies with
+`Segmentation fault` inside `urDeviceGet` the first time torch queries the
+GPU. That happens when the UR loader is resolved from the venv but the
+`ur_adapter_level_zero` it dlopens is picked up from the stale system
+directory — the adapter and loader versions no longer match.
+
 `LD_LIBRARY_PATH` wins over a library's own `RUNPATH`, so the fix is to put
 the wheel's runtime on it — but not the whole `lib/`, which also shadows the
 system MPI / libfabric and breaks PMIx on multi-node runs. Use
 `ezpz_setup` / `ezpz_activate_venv` (see the next section), which manage a
-narrow symlink farm for exactly the libraries that need to win.
+narrow symlink farm for exactly the libraries that need to win. For the
+pip-wheel/oneAPI mismatch inside a plain venv, `ezpz fix ld-library-path`
+preloads the venv's `libumf`/`libur_loader`/`libur_adapter_level_zero`/
+`libsycl` with `RTLD_GLOBAL` at first `import torch`, which covers both
+failure modes above.
 
 #### Accelerator library paths (XPU + Cray CUDA) — `ezpz_fix_accelerator_libpaths`
 

@@ -229,12 +229,16 @@ def _load_module(module_name: str) -> ModuleType | None:
         return None
     try:
         module = import_module(module_name)
-    except ImportError as exc:
+    except BaseException as exc:
         # Catch ImportError (not just ModuleNotFoundError) so failures
         # inside the imported module itself — e.g. `import torch`
         # failing inside `ezpz.utils.__init__` — are also stashed and
-        # reported, not silently swallowed.
-        _IMPORT_ERRORS[module_name] = exc
+        # reported, not silently swallowed. A stale runtime raises
+        # OSError ("libsycl.so.9: cannot open shared object file",
+        # "undefined symbol: urGraphGetIdExp"), which is not an
+        # ImportError subclass, so catch broadly: the whole point of the
+        # lazy loader is that `import ezpz` survives a broken torch.
+        _IMPORT_ERRORS[module_name] = exc  # type: ignore[assignment]
         return None
     _IMPORT_CACHE[module_name] = module
     return module
