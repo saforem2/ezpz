@@ -198,7 +198,9 @@ a different conda.
   and fails at the first convolution with
   `CUDNN_STATUS_SUBLIBRARY_LOADING_FAILED` — don't `module load conda`
   by hand. Overrides: `EZPZ_SIRIUS_CONDA_MODULE`,
-  `EZPZ_SIRIUS_MODULE_ROOT`. `ezpz_load_modules_sirius` loads only the
+  `EZPZ_SIRIUS_MODULE_ROOT`, `EZPZ_SIRIUS_CUDNN_MODULE` (set to `none` to
+  skip the `cudnn/9.26.0` module when the venv ships its own cuDNN).
+  `ezpz_load_modules_sirius` loads only the
   CUDA 13 runtime (`PrgEnv-gnu craype-x86-milan cray-hdf5-parallel
   cudnn/9.26.0 gcc-native`) for custom envs.
 - `ezpz submit --remote sirius` is PBS over SSH (no IRI resource) and

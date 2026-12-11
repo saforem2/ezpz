@@ -457,8 +457,12 @@ provides the CUDA 13.0 / cuDNN 9.26 Python stack. Override it with
 `EZPZ_SIRIUS_CONDA_MODULE`; override the module tree with
 `EZPZ_SIRIUS_MODULE_ROOT`. `ezpz_load_modules_sirius` loads only the system
 runtime modules for custom environments and checks that `cudnn/9.26.0` became
-active. If a Python environment is already active, Sirius setup preserves it
-and loads that CUDA 13 system runtime.
+active. The cudnn module can be swapped with `EZPZ_SIRIUS_CUDNN_MODULE`
+(e.g. `EZPZ_SIRIUS_CUDNN_MODULE=cudnn/9.13.0`), or skipped entirely with
+`EZPZ_SIRIUS_CUDNN_MODULE=none` — useful when the Python environment ships its
+own cuDNN (PyTorch wheels bundle `nvidia-cudnn-cu13`) and the site tree lacks a
+matching `cudnn` module. If a Python environment is already active, Sirius
+setup preserves it and loads that CUDA 13 system runtime.
 
 The Polaris helper reverse-engineers the env vars the canonical
 conda module sets (`/soft/modulefiles/conda/<DATE>.lua`) — CUDA
