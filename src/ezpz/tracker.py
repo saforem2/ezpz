@@ -282,9 +282,54 @@ class WandbBackend(TrackerBackend):
             {key: self._wandb.Image(str(image_path), caption=caption)}
         )
 
+    @staticmethod
+    def _has_dtensor_parameters(model: Any) -> bool:
+        """Return True if any parameter is a DTensor / sharded tensor subclass.
+
+        FSDP2 (``fully_shard``) replaces parameters with ``DTensor``s, and
+        older/other tensor subclasses appear in TP setups. wandb's
+        ``_wandb_parameter_log_hook`` flattens the parameter with
+        ``.reshape(-1)`` plus ``.cpu()``, which raises ``RuntimeError: This
+        operation would remove or reshape sharded dimension 0`` on such
+        tensors. The hook runs inside forward on the owning rank, so no
+        wrapper on our side can make that flatten valid — detect the
+        sharding and skip watching instead.
+        """
+        try:
+            from torch.distributed.tensor import DTensor
+        except Exception:  # noqa: BLE001 - torch absent or pre-2.x
+            DTensor = None  # type: ignore[assignment]
+
+        parameters = getattr(model, "parameters", None)
+        if callable(parameters):
+            try:
+                params = list(parameters())
+            except Exception:  # noqa: BLE001 - never let a probe kill training
+                return False
+        else:
+            params = []
+        for param in params:
+            if DTensor is not None and isinstance(param, DTensor):
+                return True
+            module = type(param).__module__ or ""
+            if module.startswith(
+                ("torch.distributed.tensor", "torch.distributed._tensor")
+            ):
+                return True
+        return False
+
     def watch(self, model: Any, **kwargs: Any) -> None:
-        if self._run is not None:
-            self._run.watch(model, **kwargs)
+        if self._run is None:
+            return
+        if self._has_dtensor_parameters(model):
+            logger.warning(
+                "wandb.watch skipped: model has DTensor/FSDP2-sharded "
+                "parameters, which wandb cannot flatten for histograms "
+                "(it raises 'remove or reshape sharded dimension 0'). "
+                "Metrics logging is unaffected."
+            )
+            return
+        self._run.watch(model, **kwargs)
 
 
 # ── CSV backend ──────────────────────────────────────────────────────────────

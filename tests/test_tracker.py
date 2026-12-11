@@ -345,6 +345,39 @@ class TestWandbBackendBehavior:
         backend.watch(model, log="all")
         backend._run.watch.assert_called_once_with(model, log="all")
 
+    def test_watch_skips_dtensor_module_parameters(self, backend):
+        import torch
+
+        class _Shard(torch.nn.Parameter):
+            pass
+
+        _Shard.__module__ = "torch.distributed.tensor"
+        model = torch.nn.Linear(4, 4)
+        model.weight = _Shard(model.weight.detach().clone())
+        model.bias = _Shard(model.bias.detach().clone())
+        backend.watch(model, log="all")
+        backend._run.watch.assert_not_called()
+
+    def test_watch_skips_non_module_with_dtensor_like_params(self, backend):
+        class FakeDTensorParam:
+            pass
+
+        FakeDTensorParam.__module__ = "torch.distributed.tensor"
+        model = MagicMock()
+        model.parameters.return_value = iter([FakeDTensorParam()])
+        backend.watch(model, log="all")
+        backend._run.watch.assert_not_called()
+
+    def test_watch_calls_run_for_plain_model(self, backend):
+        import torch
+
+        model = torch.nn.Linear(4, 4)
+        backend.watch(model, log="all")
+        backend._run.watch.assert_called_once_with(model, log="all")
+
+    def test_has_dtensor_parameters_handles_paramless(self):
+        assert WandbBackend._has_dtensor_parameters(object()) is False
+
     def test_init_failure_all_methods_noop(self, mock_wandb, monkeypatch):
         """wandb.init() failure ⇒ _run is None ⇒ all methods are silent."""
         mock_wandb.init.side_effect = RuntimeError("boom")
