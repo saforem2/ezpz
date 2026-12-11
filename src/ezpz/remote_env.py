@@ -22,10 +22,33 @@ export NO_PROXY="$no_proxy"
 
 # When --workdir is not given, use a shared-fs path (NOT /tmp — node-local, would shard output).
 # Require shared FS: flare/eagle/grand on ALCF, $SCRATCH on NERSC, /home fallback.
+#
+# The job id is truncated at the first '.', because PBS_JOBID is the fully
+# qualified `<id>.<scheduler-host>` (e.g. `9187725.aurora-pbs-0001.hostmgmt.cm.aurora.alcf.anl.gov`,
+# ~60 chars). Deep workdirs push the per-rank AF_UNIX
+# `multiprocessing` resource-sharer socket
+# (`<tmpdir>/pymp-XXXXXXXX/listener-XXXXXXXX`, ~33 chars on top of TMPDIR)
+# over Linux's 107-byte sun_path limit, killing every rank with
+# "OSError: AF_UNIX path too long" the moment a tensor is handed to a
+# multiprocessing.Queue (observed on Aurora, job 9187725).
+#
+# Keep TMPDIR short and shared across ranks: prefer an explicit EZPZ_TMPDIR,
+# then the (short) workdir itself, then $HOME/.ezpz/tmp.
+_SHARED_TMPDIR = (
+    'if [ -n "${EZPZ_TMPDIR:-}" ]; then export TMPDIR="$EZPZ_TMPDIR"; '
+    'elif [ ${#PWD} -le 64 ]; then export TMPDIR="$PWD"; '
+    'else TMPDIR="$HOME/.ezpz/tmp"; mkdir -p "$TMPDIR" && export TMPDIR; fi'
+)
+
 REMOTE_WORKDIR_AUTO = (
+    # Strip the scheduler's domain suffix: `12345.aurora-pbs-0001...` -> `12345`,
+    # `12345[3].host` -> `12345[3]` (array element index preserved).
+    '_EZPZ_JOBID="${PBS_JOBID:-${SLURM_JOB_ID:-$$}}"; '
+    '_EZPZ_JOBID="${_EZPZ_JOBID%%.*}"; '
     'WORKDIR="${PBS_O_WORKDIR:-${SLURM_SUBMIT_DIR:-$HOME}}/'
-    'ezpz-${PBS_JOBID:-${SLURM_JOB_ID:-$$}}"; '
-    'mkdir -p "$WORKDIR" && cd "$WORKDIR" || exit 1'
+    'ezpz-${_EZPZ_JOBID}"; '
+    'mkdir -p "$WORKDIR" && cd "$WORKDIR" || exit 1; '
+    + _SHARED_TMPDIR
 )
 
 REMOTE_ENV_SETUP = """\
@@ -274,7 +297,8 @@ def build_remote_env_setup(
     parts = [REMOTE_PROLOG] if alcf_proxies else []
     if workdir:
         parts.append(
-            f'WORKDIR={shlex.quote(workdir)}; cd "$WORKDIR" || exit 1'
+            f'WORKDIR={shlex.quote(workdir)}; cd "$WORKDIR" || exit 1; '
+            + _SHARED_TMPDIR
         )
     else:
         parts.append(REMOTE_WORKDIR_AUTO)
