@@ -1111,12 +1111,13 @@ def get_job_status_via_ssh(
     import shlex as _sx2
     import subprocess as _sp2
 
+    xflag = "-x " if historical else ""
     argv = [
         "ssh",
         "-o",
         "BatchMode=yes",
         host,
-        f"/opt/pbs/bin/qstat -f -F json {_sx2.quote(job_id)} 2>/dev/null",
+        f"/opt/pbs/bin/qstat {xflag}-f -F json {_sx2.quote(job_id)} 2>/dev/null",
     ]
     proc = _sp2.run(argv, capture_output=True, text=True, timeout=15)  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-audit
     if proc.returncode == 255:
