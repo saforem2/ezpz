@@ -328,10 +328,22 @@ def generate_report(outdir: Path) -> str:
         name = row["name"]
         rc = int(row["exit_code"])
         wall = int(row["wall_seconds"])
-        status = "\u2705" if rc == 0 else f"\u274c ({rc})"
+        logfile = outdir / f"{name}.log"
+        teardown = None
+        if rc != 0:
+            try:
+                from ezpz.examples.run_all import _classify_nonzero_exit
+                teardown = _classify_nonzero_exit(logfile, rc)
+            except Exception:
+                teardown = None
+        if rc == 0:
+            status = "\u2705"
+        elif teardown is not None:
+            status = f"\u26a0\ufe0f ({rc}, teardown)"
+        else:
+            status = f"\u274c ({rc})"
         wall_str = _fmt_time(wall)
 
-        logfile = outdir / f"{name}.log"
         wandb_url = _find_wandb_url(logfile)
         mlflow_url = _find_mlflow_url(logfile)
         # Use short reference-style links: [run_id][run_id]
@@ -382,6 +394,11 @@ def generate_report(outdir: Path) -> str:
         ])
 
     lines += ["## Results", "", *_align_table(results_headers, results_rows)]
+    if any("teardown" in row[1] for row in results_rows):
+        lines += [
+            "",
+            "⚠️ `teardown` = training completed and artifacts were written, then the process aborted in distributed teardown (see ezpz#266). Counts as a pass for the example but exit code was preserved in `timings.csv`.",
+        ]
 
     # ── Per-example log paths ────────────────────────────────────────────
     lines += [
