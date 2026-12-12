@@ -11,6 +11,8 @@ Explicitly, these are `ezpz <command>`:
       Run simple distributed smoke test[^wrapper].
     - 📊 [`ezpz benchmark`](./benchmark.md):
       Run all examples and generate a report
+    - 🗄️ [`ezpz bench-fleet`](./bench-fleet.md):
+      Submit/collect the benchmark across Aurora, Sunspot, Polaris, Sirius
     - 📮 [`ezpz submit`](./submit.md):
       Submit jobs to PBS (`qsub`) or SLURM (`sbatch`); generates job scripts
       automatically

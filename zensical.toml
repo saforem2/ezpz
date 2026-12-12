@@ -86,6 +86,7 @@ nav = [
         { "🟤 <code>ezpz launch --copper</code>" = "cli/launch/copper.md" },
         { "💯 <code>ezpz test</code>" = "cli/test.md" },
         { "📊 <code>ezpz benchmark</code>" = "cli/benchmark.md" },
+        { "🗄️ <code>ezpz bench-fleet</code>" = "cli/bench-fleet.md" },
         { "📮 <code>ezpz submit</code>" = "cli/submit.md" },
         { "📊 <code>ezpz status</code>" = "cli/status.md" },
         { "👀 <code>ezpz watch</code>" = "cli/watch.md" },

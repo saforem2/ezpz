@@ -94,6 +94,12 @@ def _ssh(
     )
 
 
+def _dist_version() -> str:
+    from ezpz import __version__
+
+    return __version__
+
+
 def _now_stamp() -> str:
     import uuid
 
@@ -418,7 +424,8 @@ def run_fleet(
     )
     out_root.mkdir(parents=True, exist_ok=True)
     if dry_run:
-        wheel = out_root / "dist" / "ezpz_ai-dryrun-py3-none-any.whl"
+        # Dry-run prints the job scripts; no wheel is built or needed.
+        wheel = out_root / "dist" / f"ezpz_ai-{_dist_version()}-py3-none-any.whl"
     else:
         wheel = build_wheel(out_root / "dist")
     fleet = FleetResult(run_id=run_id)
