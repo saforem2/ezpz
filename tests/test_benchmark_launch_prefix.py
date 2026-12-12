@@ -98,3 +98,36 @@ def test_build_command_has_no_bare_ezpz_token():
         f"got {cmd!r}"
     )
     assert "launch" in cmd
+
+
+def test_run_example_survives_non_utf8_child_output(tmp_path):
+    """A child that emits bytes that are not valid UTF-8 must not kill the
+    benchmark.
+
+    Repro from Sunspot job 12487662: ``hf_trainer`` emitted tqdm blocks
+    whose UTF-8 sequence was split across a read boundary, producing a
+    lone ``0xe2``. The harness opened the pipe with ``text=True`` and no
+    ``errors=``, so ``for line in proc.stdout`` raised
+    ``UnicodeDecodeError: 'utf-8' codec can't decode byte 0xe2 in position 0``
+    and the benchmark died mid-run, losing the report.
+    """
+    from ezpz.examples import run_all
+
+    script = (
+        "import sys; "
+        "sys.stdout.buffer.write(b'\\xe2\\x96\\x88partial'); "
+        "sys.stdout.buffer.flush(); "
+        "sys.stdout.buffer.write(b'\\xe2'); "
+        "sys.stdout.buffer.flush(); "
+        "sys.exit(0)"
+    )
+    result = run_all.run_example(
+        name="test",
+        cmd=[sys.executable, "-c", script],
+        bench_dir=tmp_path,
+        index=1,
+        total=1,
+    )
+    assert result["exit_code"] == 0
+    logged = (tmp_path / "test.log").read_text(encoding="utf-8")
+    assert "\ufffd" in logged

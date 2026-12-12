@@ -133,3 +133,21 @@ class TestTPlot:
         assert outfile.exists(), "tplot scatter should write output file"
         content = outfile.read_text()
         assert len(content) > 0, "Scatter output should not be empty"
+
+
+def test_plotext_hist_series_survives_bin_edge(tmp_path, capsys):
+    """plotext 5.3.2/6.1.0 indexes one past the bin array when a sample lands
+    on the upper edge (their `int((el - m) / (M - m) * bins) == bins`).
+
+    Regression for the Polaris fsdp_tp `IndexError: list index out of range`
+    in `_tplot_metric_group` during `history.finalize()`: training finished,
+    then plotting crashed the process with exit code 1.
+    """
+    import plotext
+
+    series = np.array(
+        [86563517.97648074, 237573696.08950362, 237573696.0895036]
+    )
+    # Must not raise; a warning is fine.
+    tplot.plotext_hist_series(plotext, series, label=None)
+    capsys.readouterr()
