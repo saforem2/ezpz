@@ -420,6 +420,10 @@ def run_example(
             stderr=subprocess.STDOUT,
             text=True,
             bufsize=1,
+            # A child that prints raw bytes from a partial UTF-8 sequence
+            # (e.g. a tqdm bar split across a read boundary) must not kill
+            # the whole benchmark.
+            errors="replace",
         ) as proc:
             assert proc.stdout is not None
             for line in proc.stdout:
