@@ -433,6 +433,7 @@ def run_example(
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
+            encoding="utf-8",
             bufsize=1,
             # A child that prints raw bytes from a partial UTF-8 sequence
             # (e.g. a tqdm bar split across a read boundary) must not kill

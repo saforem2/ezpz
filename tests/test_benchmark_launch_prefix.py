@@ -100,7 +100,7 @@ def test_build_command_has_no_bare_ezpz_token():
     assert "launch" in cmd
 
 
-def test_run_example_survives_non_utf8_child_output(tmp_path, monkeypatch):
+def test_run_example_survives_non_utf8_child_output(tmp_path):
     """A child that emits bytes that are not valid UTF-8 must not kill the
     benchmark.
 
@@ -129,3 +129,5 @@ def test_run_example_survives_non_utf8_child_output(tmp_path, monkeypatch):
         total=1,
     )
     assert result["exit_code"] == 0
+    logged = (tmp_path / "test.log").read_text(encoding="utf-8")
+    assert "\ufffd" in logged
