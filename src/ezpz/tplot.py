@@ -3,6 +3,7 @@ tplot.py
 """
 
 import os
+import warnings
 from typing import Optional, Union
 
 import numpy as np
@@ -194,16 +195,24 @@ def plotext_hist_series(
     if not finite_mask.any():
         return
     series = series[finite_mask]
-    if label:
-        if bins is not None:
-            plotext.hist(series, bins=bins, label=label)
+    try:
+        if label:
+            if bins is not None:
+                plotext.hist(series, bins=bins, label=label)
+            else:
+                plotext.hist(series, label=label)
         else:
-            plotext.hist(series, label=label)
-    else:
-        if bins is not None:
-            plotext.hist(series, bins=bins)
-        else:
-            plotext.hist(series)
+            if bins is not None:
+                plotext.hist(series, bins=bins)
+            else:
+                plotext.hist(series)
+    except (IndexError, ValueError, ZeroDivisionError) as exc:
+        # plotext (observed 5.3.2, also present in 6.1.0) can index one past
+        # the end of the bin array when a sample lands on the upper edge,
+        # e.g. (el - m) / (M - m) * bins == bins exactly due to float
+        # rounding. A plotting glitch must never fail an otherwise
+        # completed training run.
+        warnings.warn(f"skipping histogram ({exc!r})", stacklevel=2)
 
 
 def plotext_subplots(
