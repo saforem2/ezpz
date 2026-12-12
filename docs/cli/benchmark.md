@@ -33,6 +33,11 @@ ezpz benchmark --outdir outputs/my-benchmark
 
 `test`, `fsdp`, `vit`, `fsdp_tp`, `diffusion`, `hf`, `hf_trainer`
 
+## Robustness notes
+
+- **Non-UTF-8 output is tolerated.** If an example emits bytes that are not valid UTF-8 on its merged stdout/stderr (e.g. truncated tqdm/progress-bar bytes), those bytes are replaced rather than raising; the example keeps running and `timings.csv` / `report.md` are still produced.
+- **Teardown aborts render as warnings, not failures.** "Teardown" is the phase after training has emitted its final metrics (`train_runtime` / `Writing model shards`) and the distributed runtime shuts down. If that phase aborts — e.g. XPU/oneCCL `urEventWait must not be called for an internal event` followed by a non-zero exit such as 143 — the example's row in `report.md` is rendered as `⚠️ (rc, teardown)` with a footnote referencing ezpz#266 instead of a hard failure. `timings.csv` still records the raw exit code. A ❌ still means a real failure. Note the marker is not a proof that post-training eval finished: a crash after metrics were printed but before the final eval completes is classified the same way.
+
 ## Output
 
 Each run creates a timestamped directory with:

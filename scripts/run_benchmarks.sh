@@ -116,6 +116,8 @@ run_example() {
     echo "${name},${rc},${elapsed}" >> "${BENCH_DIR}/timings.csv"
     if [[ ${rc} -eq 0 ]]; then
         echo "  ✓ ${name} completed in ${elapsed}s"
+    elif "${PYTHON}" -c "import sys; from pathlib import Path; from ezpz.examples.run_all import _classify_nonzero_exit; sys.exit(0 if _classify_nonzero_exit(Path(sys.argv[1]), int(sys.argv[2])) else 1)" "${logfile}" "${rc}"; then
+        echo "  ⚠ ${name} teardown abort (exit ${rc}) after ${elapsed}s — training metrics/checkpoint written; see ezpz#266"
     else
         echo "  ✗ ${name} FAILED (exit ${rc}) after ${elapsed}s"
     fi

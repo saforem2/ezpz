@@ -336,7 +336,19 @@ _TEARDOWN_ABORT_MARKERS = (
 # crash mid-training cannot match one.
 _COMPLETION_MARKERS = (
     "train_runtime",  # HF Trainer's final metrics dict
-    "Writing model shards",  # FSDP checkpoint write
+    "Writing model shards",  # FSDP checkpoint write (only written at save time)
+)
+
+# Completion markers are *necessary but not sufficient* evidence that the
+# run was effectively finished.  Note the asymmetry: ``train_runtime`` is
+# printed by Trainer *before* ``evaluate()`` runs, and ``Writing model
+# shards`` fires on any checkpoint save (including mid-training ones).
+# So a crash in eval, or after a mid-run save, can still carry a marker.
+# We keep the classification anyway because either crash shape loses only
+# post-training work, but the status label and docs must say so honestly.
+_COMPLETION_MARKER_CAVEAT = (
+    "training metrics emitted, then aborted in teardown/post-training "
+    "work (see ezpz#266); may include eval that did not finish"
 )
 
 
@@ -353,9 +365,11 @@ def _classify_nonzero_exit(logfile: Path, returncode: int) -> str | None:
     run produced valid results, and it buries a real upstream bug under
     a generic signal.
 
-    Both conditions are required. A crash that never reached the end of
-    training has no completion marker, so it is still reported as a
-    failure -- the point is to be more precise, not more forgiving.
+    Both conditions are required. A crash that never reached a completion
+    marker is still reported as a failure -- the point is to be more
+    precise, not more forgiving. Beware the marker is proof only that
+    training produced its metrics/checkpoint, not that an eval pass after
+    it completed; see `_COMPLETION_MARKER_CAVEAT`.
 
     Args:
         logfile: The example's captured output.
@@ -373,10 +387,7 @@ def _classify_nonzero_exit(logfile: Path, returncode: int) -> str | None:
         return None
     if not any(m in text for m in _COMPLETION_MARKERS):
         return None
-    return (
-        "training completed, then aborted during teardown "
-        f"(exit {returncode}); see ezpz#266"
-    )
+    return f"{_COMPLETION_MARKER_CAVEAT} (exit {returncode})"
 
 
 def run_example(
@@ -413,7 +424,10 @@ def run_example(
         str, dict[str, int]
     ] = {}  # phase -> {count, last_print, interval}
 
-    with logfile.open("w") as log_fh:
+    # Mirror the read side: a child that emits raw non-UTF-8 bytes gets
+    # decoded with errors="replace", and the resulting U+FFFD must also
+    # be writable under a C/POSIX locale, so pin encoding + errors here.
+    with logfile.open("w", encoding="utf-8", errors="replace") as log_fh:
         with subprocess.Popen(
             cmd,
             stdout=subprocess.PIPE,

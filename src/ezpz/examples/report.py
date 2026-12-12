@@ -22,6 +22,7 @@ import csv
 import json
 import re
 import statistics
+import sys
 from pathlib import Path
 from typing import Any, Optional
 
@@ -87,12 +88,12 @@ def _strip_ansi(text: str) -> str:
 
 
 def _read_json(path: Path) -> dict[str, Any]:
-    with path.open() as f:
+    with path.open(encoding="utf-8") as f:
         return json.load(f)
 
 
 def _read_csv(path: Path) -> list[dict[str, str]]:
-    with path.open(newline="") as f:
+    with path.open(newline="", encoding="utf-8") as f:
         return list(csv.DictReader(f))
 
 
@@ -158,7 +159,7 @@ def _parse_jsonl(path: Path) -> list[dict[str, Any]]:
     We extract the ``metrics`` dict from rank-0 entries only.
     """
     entries: list[dict[str, Any]] = []
-    with path.open() as f:
+    with path.open(encoding="utf-8", errors="replace") as f:
         for line in f:
             line = line.strip()
             if not line:
@@ -334,7 +335,11 @@ def generate_report(outdir: Path) -> str:
             try:
                 from ezpz.examples.run_all import _classify_nonzero_exit
                 teardown = _classify_nonzero_exit(logfile, rc)
-            except Exception:
+            except ImportError as exc:
+                print(f"warning: teardown classifier unavailable ({exc}); leaving {name} as failure", file=sys.stderr)
+                teardown = None
+            except Exception as exc:  # classifier bug must not kill the report
+                print(f"warning: teardown classifier failed for {name}: {exc}", file=sys.stderr)
                 teardown = None
         if rc == 0:
             status = "\u2705"
@@ -397,7 +402,7 @@ def generate_report(outdir: Path) -> str:
     if any("teardown" in row[1] for row in results_rows):
         lines += [
             "",
-            "⚠️ `teardown` = training completed and artifacts were written, then the process aborted in distributed teardown (see ezpz#266). Counts as a pass for the example but exit code was preserved in `timings.csv`.",
+            "⚠️ `teardown` = training printed its final metrics, then the process aborted in teardown/post-training work (e.g. eval or distributed shutdown) (see ezpz#266). Exit code was preserved in `timings.csv`; an eval that crashed after training shows up here too.",
         ]
 
     # ── Per-example log paths ────────────────────────────────────────────
