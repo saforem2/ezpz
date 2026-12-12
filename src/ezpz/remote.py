@@ -850,6 +850,12 @@ def _pbs_json_to_status(
     if note and note.lower().startswith("not running:"):
         note = note[len("Not Running:") :].strip()
 
+    exit_status = info.get("Exit_status", info.get("exit_status"))
+    try:
+        exit_code = int(exit_status) if exit_status is not None else None
+    except (TypeError, ValueError):
+        exit_code = None
+
     raw_host = str(info.get("exec_host") or info.get("exec_vnode") or "")
     exec_hosts: list[str] | None = None
     if raw_host:
@@ -870,7 +876,7 @@ def _pbs_json_to_status(
     return RemoteJobStatus(
         job_id=jid,
         state=state,
-        exit_code=None,
+        exit_code=exit_code,
         queue=queue,
         account=account,
         owner=owner,

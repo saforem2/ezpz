@@ -1,0 +1,345 @@
+"""``ezpz bench-fleet`` — submit the full ``ezpz benchmark`` suite across ALCF.
+
+Builds a wheel from the current checkout, stages it on Aurora, Sunspot,
+Polaris and/or Sirius, submits a PBS job per host that runs ``ezpz
+benchmark`` there, optionally waits for completion, and fetches the
+per-example ``timings.csv`` / ``report.md`` back into
+``.bench-fleet/<run-id>/<host>/``.
+
+The whole point is regression testing ezpz itself: the remote job installs
+the wheel with ``--no-deps --force-reinstall`` on top of the site stack, so
+the exact code in the current tree is what runs on 12-PVC and A100 nodes.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import click
+
+from ezpz.bench_profiles import FLEET_HOSTS
+from ezpz import bench_fleet as bf
+
+_STATE = "state.json"
+
+
+def _state_path(out_root: Path) -> Path:
+    return out_root / _STATE
+
+
+def _write_state(out_root: Path, run_id: str, fleet) -> None:
+    out_root.mkdir(parents=True, exist_ok=True)
+    data = {
+        "run_id": run_id,
+        "hosts": {
+            r.host: {
+                "job_id": r.job_id,
+                "workdir": r.workdir,
+                "status": r.status,
+            }
+            for r in fleet.results
+        },
+    }
+    _state_path(out_root).write_text(
+        json.dumps(data, indent=2) + "\n", encoding="utf-8"
+    )
+
+
+def _read_state(out_root: Path) -> dict:
+    return json.loads(_state_path(out_root).read_text(encoding="utf-8"))
+
+
+def _default_out_root(run_id: str) -> Path:
+    return Path.cwd() / ".bench-fleet" / run_id
+
+
+def _latest_run() -> Path | None:
+    base = Path.cwd() / ".bench-fleet"
+    if not base.is_dir():
+        return None
+    runs = sorted(
+        (p for p in base.iterdir() if (p / _STATE).is_file()),
+        key=lambda p: p.stat().st_mtime,
+    )
+    return runs[-1] if runs else None
+
+
+def _resolve_hosts(hosts: tuple[str, ...]) -> list[str]:
+    if not hosts:
+        return list(FLEET_HOSTS)
+    unknown = [h for h in hosts if h.lower() not in FLEET_HOSTS]
+    if unknown:
+        raise click.UsageError(
+            f"unknown host(s) {', '.join(unknown)}; known: {', '.join(FLEET_HOSTS)}"
+        )
+    return [h.lower() for h in hosts]
+
+
+def _overrides(
+    nodes, queue, account, walltime, filesystems, workdir_root
+) -> dict[str, dict] | None:
+    common: dict[str, object] = {}
+    if nodes is not None:
+        common["nodes"] = nodes
+    if queue is not None:
+        common["queue"] = queue
+    if account is not None:
+        common["account"] = account
+    if walltime is not None:
+        common["walltime"] = walltime
+    if filesystems is not None:
+        common["filesystems"] = filesystems
+    if workdir_root is not None:
+        common["workdir_root"] = workdir_root
+    if not common:
+        return None
+    return {h: dict(common) for h in FLEET_HOSTS}
+
+
+@click.group(
+    invoke_without_command=True,
+    context_settings={"help_option_names": ["-h", "--help"]},
+)
+@click.pass_context
+def bench_fleet_cmd(ctx: click.Context) -> None:
+    """Run the full ``ezpz benchmark`` suite across ALCF machines."""
+    if ctx.invoked_subcommand is None:
+        ctx.invoke(run_cmd)
+
+
+_common_options = [
+    click.argument("hosts", nargs=-1),
+    click.option(
+        "--examples",
+        "examples",
+        default=None,
+        metavar="NAMES",
+        help="Comma/space separated examples for `ezpz benchmark --run` (default: all).",
+    ),
+    click.option(
+        "--out-root",
+        type=click.Path(file_okay=False, path_type=Path),
+        default=None,
+        help="Local dir for logs/state (default: ./.bench-fleet/<run-id>).",
+    ),
+    click.option(
+        "--workdir-root",
+        default=None,
+        metavar="PATH",
+        help="Remote parent for bench dirs on every host (default: per-host scratch).",
+    ),
+    click.option(
+        "--nodes",
+        type=int,
+        default=None,
+        help="Override node count on every host.",
+    ),
+    click.option(
+        "--queue", default=None, help="Override PBS queue on every host."
+    ),
+    click.option(
+        "--account", default=None, help="Override PBS account on every host."
+    ),
+    click.option(
+        "--walltime",
+        default=None,
+        help="Override walltime (HH:MM:SS) on every host.",
+    ),
+    click.option(
+        "--filesystems",
+        default=None,
+        help="Override PBS filesystems= on every host.",
+    ),
+    click.option(
+        "--run-id",
+        default=None,
+        help="Name for this run (default: timestamp).",
+    ),
+    click.option(
+        "--model",
+        default=None,
+        metavar="SIZE",
+        help="Model size preset passed to `ezpz benchmark --model` "
+        "(default: benchmark's own default).",
+    ),
+]
+
+
+def _add_common(fn):
+    for opt in reversed(_common_options):
+        fn = opt(fn)
+    return fn
+
+
+@bench_fleet_cmd.command(name="run")
+@_add_common
+@click.option(
+    "--wait/--no-wait",
+    default=True,
+    help="Wait for jobs to finish, then collect results (default: wait).",
+)
+@click.option(
+    "--poll-interval",
+    type=float,
+    default=30.0,
+    help="Seconds between qstat polls.",
+)
+@click.option(
+    "--timeout",
+    type=float,
+    default=7200.0,
+    help="Max seconds to wait per host (0 = single check, no waiting; <0 = wait forever).",
+)
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    help="Print the job scripts without submitting anything.",
+)
+def run_cmd(
+    hosts,
+    examples,
+    out_root,
+    workdir_root,
+    nodes,
+    queue,
+    account,
+    walltime,
+    filesystems,
+    run_id,
+    wait,
+    poll_interval,
+    timeout,
+    dry_run,
+    model,
+) -> None:
+    """Build a wheel, submit the benchmark to each host, collect results."""
+    host_list = _resolve_hosts(hosts)
+    overrides = _overrides(
+        nodes, queue, account, walltime, filesystems, workdir_root
+    )
+    run_examples = examples.replace(" ", ",") if examples else None
+    fleet = bf.run_fleet(
+        host_list,
+        run_id=run_id,
+        run_examples=run_examples,
+        out_root=out_root,
+        overrides=overrides,
+        wait=wait,
+        poll_interval=poll_interval,
+        timeout=timeout,
+        dry_run=dry_run,
+        model=model,
+    )
+    out_root = out_root or (Path.cwd() / ".bench-fleet" / fleet.run_id)
+    if not dry_run:
+        _write_state(out_root, fleet.run_id, fleet)
+    report = bf.format_report(fleet)
+    click.echo("\n" + report)
+    if not dry_run:
+        report_path = out_root / "report.md"
+        report_path.write_text(report + "\n", encoding="utf-8")
+        click.echo(f"report: {report_path}")
+        state_path = _state_path(out_root)
+        click.echo(f"state:  {state_path}")
+        click.echo(
+            f"collect later with: ezpz bench-fleet collect --out-root {out_root}"
+        )
+    if not fleet.ok and not dry_run:
+        raise SystemExit(1)
+
+
+@bench_fleet_cmd.command(name="submit")
+@_add_common
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    help="Print the job scripts without submitting anything.",
+)
+def submit_cmd(
+    hosts,
+    examples,
+    out_root,
+    workdir_root,
+    nodes,
+    queue,
+    account,
+    walltime,
+    filesystems,
+    run_id,
+    dry_run,
+    model,
+) -> None:
+    """Submit without waiting. Prints job ids; collect with `bench-fleet collect`."""
+    host_list = _resolve_hosts(hosts)
+    overrides = _overrides(
+        nodes, queue, account, walltime, filesystems, workdir_root
+    )
+    run_examples = examples.replace(" ", ",") if examples else None
+    fleet = bf.run_fleet(
+        host_list,
+        run_id=run_id,
+        run_examples=run_examples,
+        out_root=out_root,
+        overrides=overrides,
+        wait=False,
+        dry_run=dry_run,
+        model=model,
+    )
+    out_root = out_root or (Path.cwd() / ".bench-fleet" / fleet.run_id)
+    if not dry_run:
+        _write_state(out_root, fleet.run_id, fleet)
+        click.echo(f"\nstate: {_state_path(out_root)}")
+    click.echo(fleet.summary())
+
+
+@bench_fleet_cmd.command(name="collect")
+@click.option(
+    "--out-root",
+    type=click.Path(exists=True, file_okay=False, path_type=Path),
+    default=None,
+    help="Run dir containing state.json (default: latest ./.bench-fleet/*).",
+)
+@click.option(
+    "--timeout",
+    type=float,
+    default=0.0,
+    help="Seconds to wait for unfinished jobs (0 = don't wait).",
+)
+def collect_cmd(out_root, timeout) -> None:
+    """Fetch logs/timings for a previously submitted run and print the report."""
+    out_root = out_root or _latest_run()
+    if out_root is None:
+        raise click.UsageError(
+            "no previous run found under ./.bench-fleet; pass --out-root"
+        )
+    state = _read_state(out_root)
+    run_id = state["run_id"]
+    hosts = list(state["hosts"])
+    job_ids = {
+        h: v["job_id"] for h, v in state["hosts"].items() if v.get("job_id")
+    }
+    workdirs = {h: v["workdir"] for h, v in state["hosts"].items()}
+    fleet = bf.collect_fleet(
+        hosts,
+        run_id=run_id,
+        workdir_root=workdirs,
+        out_root=out_root,
+        job_ids=job_ids,
+        poll_timeout=timeout,
+    )
+    _write_state(out_root, run_id, fleet)
+    report = bf.format_report(fleet)
+    click.echo("\n" + report)
+    (out_root / "report.md").write_text(report + "\n", encoding="utf-8")
+    if not fleet.ok:
+        raise SystemExit(1)
+
+
+@bench_fleet_cmd.command(name="hosts")
+def hosts_cmd() -> None:
+    """Show the built-in per-host profiles (queue, account, walltime, notes)."""
+    click.echo(bf.host_table())
+    click.echo(
+        "\nOverride any of these via: ezpz bench-fleet run --queue ... --account ... --nodes N --walltime HH:MM:SS --filesystems ..."
+    )
