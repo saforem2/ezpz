@@ -37,6 +37,7 @@ def _write_state(out_root: Path, run_id: str, fleet) -> None:
                 "job_id": r.job_id,
                 "workdir": r.workdir,
                 "status": r.status,
+                "exit_code": r.exit_code,
             }
             for r in fleet.results
         },

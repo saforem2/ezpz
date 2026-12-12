@@ -367,6 +367,10 @@ def collect_host(res: HostResult, *, out_root: Path) -> HostResult:
     """Fetch bench outputs from a (finished) job into ``out_root/<host>/``."""
     dest = out_root / res.host
     dest.mkdir(parents=True, exist_ok=True)
+    # Drop artifacts from any previous collect so a failed re-fetch cannot be
+    # mistaken for fresh results.
+    for stale in ("timings.csv", "report.md"):
+        (dest / stale).unlink(missing_ok=True)
     bench_dir = posixpath.join(res.workdir, "bench")
     res.bench_dir = bench_dir
     cp = subprocess.run(
@@ -403,7 +407,17 @@ def collect_host(res: HostResult, *, out_root: Path) -> HostResult:
     log = _remote_cat(res.host, posixpath.join(res.workdir, "logs", "job.log"))
     if log:
         res.log_tail = log.splitlines()[-60:]
-    if res.status in {"submitted", "running"}:
+    if res.status in {"submitted", "running", "done"} and res.timings_csv is None:
+        # The job ended without producing the benchmark output we asked for
+        # (e.g. setup.sh aborted before `ezpz benchmark` ran). Report it as a
+        # failure with the log tail rather than a silent "done".
+        res.status = "failed"
+        tail = " | ".join(res.log_tail[-5:]) if res.log_tail else "no job.log output"
+        res.error = (
+            (res.error + "; " if res.error else "")
+            + f"no bench/timings.csv produced (exit={res.exit_code}); log tail: {tail}"
+        )
+    elif res.status in {"submitted", "running"}:
         res.status = "done"
     return res
 
@@ -481,7 +495,13 @@ def collect_fleet(
     job_ids: dict[str, str] | None = None,
     poll_timeout: float = 0.0,
 ) -> FleetResult:
-    """Re-check / fetch a previously submitted run."""
+    """Re-check / fetch a previously submitted run.
+
+    ``workdir_root`` may be either the per-host remote parent directory
+    (``$PARENT/bench-<run_id>`` is appended) or the full per-host run
+    directory recorded in ``state.json`` (used verbatim when it already ends
+    with ``bench-<run_id>``).
+    """
     fleet = FleetResult(run_id=run_id)
     for host in hosts:
         root = (
@@ -490,9 +510,9 @@ def collect_fleet(
             else workdir_root
         )
         if not root:
-            prof = get_profile(host)
-            root = prof.workdir_root
-        workdir = posixpath.join(root, f"bench-{run_id}")
+            root = get_profile(host).workdir_root
+        suffix = f"bench-{run_id}"
+        workdir = root if root.rstrip("/").endswith(suffix) else posixpath.join(root, suffix)
         res = HostResult(
             host=host, workdir=workdir, job_id=(job_ids or {}).get(host)
         )

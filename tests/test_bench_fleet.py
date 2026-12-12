@@ -145,3 +145,74 @@ def test_cli_rejects_unknown_host():
     )
     assert result.exit_code != 0
     assert "unknown host" in result.output.lower()
+
+
+def test_collect_host_flags_missing_timings(tmp_path, monkeypatch):
+    """A job that produced no bench/timings.csv must not be reported as done."""
+
+    class _Result:
+        def __init__(self):
+            self.returncode = 0
+            self.stdout = ""
+            self.stderr = ""
+
+    monkeypatch.setattr(bf.subprocess, "run", lambda *a, **k: _Result())
+    monkeypatch.setattr(bf, "_remote_cat", lambda host, path: "setup exploded")
+
+    res = bf.HostResult(
+        host="aurora", workdir="/scratch/bench-x", status="submitted"
+    )
+    out = bf.collect_host(res, out_root=tmp_path)
+    assert out.status == "failed"
+    assert "timings.csv" in (out.error or "")
+    assert "setup exploded" in (out.error or "")
+
+
+def test_collect_fleet_accepts_full_run_workdir(tmp_path, monkeypatch):
+    """state.json stores the full remote workdir; collect must not re-append it."""
+    seen = {}
+
+    def fake_poll(host, job_id, *, timeout=0, interval=30.0):
+        return ("done", 0)
+
+    def fake_collect(res, *, out_root):
+        seen[res.host] = res.workdir
+        res.status = "done"
+        res.exit_code = 0
+        return res
+
+    monkeypatch.setattr(bf, "poll_host", fake_poll)
+    monkeypatch.setattr(bf, "collect_host", fake_collect)
+
+    bf.collect_fleet(
+        ["aurora"],
+        run_id="bench-x",
+        workdir_root={"aurora": "/scratch/bench-bench-x"},
+        out_root=tmp_path,
+        job_ids={"aurora": "1.aurora"},
+    )
+    assert seen["aurora"] == "/scratch/bench-bench-x"
+
+
+def test_collect_fleet_appends_run_suffix_to_parent(tmp_path, monkeypatch):
+    seen = {}
+
+    def fake_poll(host, job_id, *, timeout=0, interval=30.0):
+        return ("done", 0)
+
+    def fake_collect(res, *, out_root):
+        seen[res.host] = res.workdir
+        res.status = "done"
+        return res
+
+    monkeypatch.setattr(bf, "poll_host", fake_poll)
+    monkeypatch.setattr(bf, "collect_host", fake_collect)
+
+    bf.collect_fleet(
+        ["aurora"],
+        run_id="bench-x",
+        workdir_root={"aurora": "/scratch"},
+        out_root=tmp_path,
+        job_ids={"aurora": "1.aurora"},
+    )
+    assert seen["aurora"] == "/scratch/bench-bench-x"

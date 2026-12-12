@@ -46,10 +46,14 @@ export no_proxy="${no_proxy:-localhost,127.0.0.1,*.alcf.anl.gov,*.anl.gov}"
 _LMOD = """\
 # Make `module` available in non-interactive shells.
 if ! type module >/dev/null 2>&1; then
+  # Lmod init references unset vars under `set -u`; relax nounset while sourcing.
+  _had_u=0; case "$-" in *u*) _had_u=1 ;; esac; set +u
   for _rc in /etc/profile.d/lmod.sh /etc/profile.d/z00_lmod.sh \\
              /opt/cray/pe/lmod/lmod/init/bash /usr/share/lmod/lmod/init/bash; do
     if [ -f "$_rc" ]; then . "$_rc"; break; fi
   done
+  [ "$_had_u" = 1 ] && set -u
+  unset _had_u _rc
 fi
 """
 
