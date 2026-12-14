@@ -25,15 +25,19 @@ ezpz bench-fleet hosts
 
 ## Requirements
 
-Each host must be reachable without interactive prompts from the machine
-running `bench-fleet`: an `ssh <host>` entry in `~/.ssh/config` (including any
-`ProxyJump`) that authenticates non-interactively (key in agent / `BatchMode`
-clean). Hosts that fail the SSH check are reported as `unreachable` in the
-report and in `state.json` with exit code unset; the rest of the fleet still
-runs. Check reachability with `ssh -o BatchMode=yes <host> true` before a run.
+SSH access to each host as configured in your `~/.ssh/config` (the same
+aliases used by [`ezpz submit`](./submit.md) and
+[`ezpz status`](./status.md)) and allocation on them. The host must
+authenticate **without interactive prompts** (key in agent / `BatchMode`
+clean), because every remote call uses `BatchMode=yes`:
 
-Note Sirius is reached through a `ProxyJump` via Polaris; if Polaris rejects
-the agent or the jump host is down, Sirius is reported `unreachable`.
+```bash
+ssh -o BatchMode=yes <host> true   # must succeed with no prompt
+```
+
+Unreachable hosts are reported as `unreachable` and the rest of the fleet
+continues. Sirius is reached through a `ProxyJump` via Polaris, so Polaris
+must also accept the agent for Sirius to work.
 
 ## Subcommands
 
@@ -90,7 +94,7 @@ ezpz bench-fleet run polaris --workdir-root /lus/grand/projects/datascience/$USE
 | `--nodes`, `--queue`, `--account`, `--walltime`, `--filesystems` | PBS overrides |
 | `--workdir-root PATH` | Remote parent directory for the run directory |
 | `--out-root PATH` | Local directory for fetched artifacts (default `./.bench-fleet/<run-id>`) |
-| `--run-id ID` | Use a specific run id instead of a timestamp |
+| `--run-id ID` | Use a specific run id (letters, digits, `.`, `_`, `-` only; also names the remote/local run dir) |
 | `--no-wait` | Return after submitting (`submit` is exactly this) |
 | `--timeout SECONDS` | Max wait for jobs in `run` (default 7200; `0` checks once, negative waits forever) |
 | `--dry-run` | Print the job scripts; build nothing, submit nothing |
@@ -100,17 +104,39 @@ ezpz bench-fleet run polaris --workdir-root /lus/grand/projects/datascience/$USE
 
 ## Exit behavior
 
-`run` and `collect` exit non-zero if any host did not finish successfully.
-The job script itself propagates the benchmark's own exit code through
-`set -eo pipefail`, so a failing example fails the PBS job and shows up as a
-non-zero `exit_code` in the report.
+- `run` (waiting) exits non-zero if any host did not finish successfully.
+  The job script propagates the benchmark's exit code through
+  `set -eo pipefail`, so a failing example fails the PBS job and shows up as
+  a non-zero `exit_code`.
+- `submit` and `run --no-wait` exit non-zero only when a host is `failed` or
+  `unreachable`. Successfully queued jobs that are still running exit 0.
+- `collect` exits non-zero while any host has no completed `timings.csv`
+  (e.g. still queued, or the job produced none).
 
-## Requirements
+## Recovery and failure modes
 
-SSH access to the hosts as configured in your `~/.ssh/config` (the same
-aliases used by [`ezpz submit`](./submit.md) and [`ezpz status`](./status.md)),
-and allocation on them. `qsub`/`qstat` are invoked remotely; nothing is
-submitted from your workstation.
+State is written to `.bench-fleet/<run-id>/state.json` **after every host
+submission**, so a `run` interrupted while waiting (Ctrl-C, ssh drop) does
+not lose already-submitted job ids:
+
+```bash
+# Recover and keep waiting / collecting after an interrupted run:
+ezpz bench-fleet collect --out-root .bench-fleet/<run-id> --timeout 600
+```
+
+`collect` is idempotent: it re-fetches `timings.csv`, `report.md`,
+`<example>.log`, and `env.json` for each host and rewrites the state, so it
+can be run repeatedly. Already-fetched artifacts are replaced, not mixed.
+
+What a run actually looks like when things go wrong:
+
+| Symptom in report | Meaning | Exit |
+|---|---|---|
+| `unreachable` + SSH error | Host not reachable over `BatchMode` ssh (bad key, down, or jump host). Other hosts continue. | failed/nonzero |
+| `failed` + `qsub: would exceed queue ... limit` | Host reachable, PBS rejected the job; wait for your queue slot and re-run. | failed/nonzero |
+| `failed` + `no bench/timings.csv produced (exit=1)` | Job ran but setup/benchmark aborted (e.g. module/env failure); the log tail is in the report. | failed/nonzero |
+| `done` with `exit_code=0` | Timings and `report.md` fetched to `.bench-fleet/<run-id>/<host>/`. | success |
+| `running`/`-` after `--timeout` | Still queued/running; `collect --timeout N` later. | nonzero |
 
 !!! note "Aurora account"
     The default Aurora profile targets the `AuroraGPT` project on `debug`.
