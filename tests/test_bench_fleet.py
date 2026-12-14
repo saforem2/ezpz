@@ -558,3 +558,174 @@ def test_collect_metrics_jsonl_downloads_and_redownloads(
     first = len(calls)
     bf.collect_metrics_jsonl(res, out_root=tmp_path)
     assert len(calls) == first * 2  # re-fetch, not skipped
+
+
+def _write_metrics(path, entries):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        "\n".join(json.dumps({"rank": 0, "metrics": m}) for m in entries)
+        + "\n"
+    )
+
+
+def test_metrics_report_skips_hosts_without_metrics_dir(tmp_path):
+    # `dist` has no metrics dir; a host with metrics but no timings still
+    # renders with an em dash for wall time.
+    (tmp_path / "dist").mkdir()
+    _write_metrics(
+        tmp_path / "aurora" / "metrics" / "test" / "metrics.jsonl",
+        [{"loss": 1.0, "dtf": 0.01, "dtb": 0.02, "tflops": 1.5, "mfu": 0.25}],
+    )
+    md = bf.metrics_report(tmp_path)
+    assert "| aurora | test | — | 0.03 | 1.5 | 25.00 | — |" in md
+    assert "dist" not in md
+
+
+def test_metrics_report_falls_back_for_unknown_examples(tmp_path):
+    """Custom examples still render using the minimal metric map."""
+    _write_metrics(
+        tmp_path / "aurora" / "metrics" / "custom" / "metrics.jsonl",
+        [{"loss": 1.0, "dt": 0.1}],
+    )
+    md = bf.metrics_report(tmp_path)
+    assert "| aurora | custom | — | 0.1 | — | — | — |" in md
+
+
+def test_metrics_report_handles_missing_metrics_values(tmp_path):
+    _write_metrics(
+        tmp_path / "polaris" / "metrics" / "hf" / "metrics.jsonl",
+        [{"loss": 1.0, "dts": 0.02, "tokens_per_sec": 1200.0}],
+    )
+    md = bf.metrics_report(tmp_path)
+    # No tflops/mfu recorded -> em dashes; throughput rendered.
+    assert "| polaris | hf | — | 0.02 | — | — | 1200 |" in md
+
+
+def test_collect_metrics_jsonl_dedups_paths_and_skips_missing_logs(
+    tmp_path, monkeypatch
+):
+    host_dir = tmp_path / "aurora"
+    host_dir.mkdir()
+    remote = "/remote/outputs/ezpz.examples.test/run/metrics.jsonl"
+    (host_dir / "test.log").write_text(
+        f"Metrics JSONL: {remote}\nMetrics JSONL: {remote}\n"
+    )
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        dest = Path(cmd[-1])
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text('{"rank":0,"metrics":{"loss":1.0}}\n')
+
+        class R:
+            returncode = 0
+            stdout = ""
+            stderr = ""
+
+        return R()
+
+    monkeypatch.setattr(bf.subprocess, "run", fake_run)
+    bf.collect_metrics_jsonl(
+        bf.HostResult(host="aurora", workdir="/scratch/bench-t"),
+        out_root=tmp_path,
+    )
+    assert len(calls) == 1  # duplicate path fetched once
+
+
+def test_collect_metrics_jsonl_noop_without_log_dir(tmp_path):
+    out = bf.collect_metrics_jsonl(
+        bf.HostResult(host="sirius", workdir="/scratch/bench-t"),
+        out_root=tmp_path,
+    )
+    assert out == tmp_path / "sirius" / "metrics"
+    assert not out.exists()
+
+
+def test_run_prints_metrics_only_when_collected(tmp_path, monkeypatch):
+    from click.testing import CliRunner
+    import importlib
+
+    cmd = importlib.import_module("ezpz.cli.bench_fleet_cmd")
+    fleet = bf.FleetResult(
+        run_id="bench-t",
+        results=[
+            bf.HostResult(
+                host="aurora",
+                workdir="/w",
+                job_id="1.a",
+                status="done",
+                exit_code=0,
+            )
+        ],
+    )
+    seen = {}
+
+    def fake_metrics(out_root, *, hosts=None):
+        seen["hosts"] = hosts
+        return "METRICS-TABLE\n"
+
+    monkeypatch.setattr(cmd.bf, "run_fleet", lambda *a, **k: fleet)
+    monkeypatch.setattr(cmd.bf, "metrics_report", fake_metrics)
+    result = CliRunner().invoke(
+        cmd.bench_fleet_cmd,
+        ["run", "--run-id", "bench-t", "--out-root", str(tmp_path)],
+    )
+    assert result.exit_code == 0
+    assert "METRICS-TABLE" not in result.output
+    assert "hosts" not in seen
+
+    (tmp_path / "aurora" / bf.METRICS_DIR).mkdir(parents=True)
+    result = CliRunner().invoke(
+        cmd.bench_fleet_cmd,
+        ["run", "--run-id", "bench-t", "--out-root", str(tmp_path)],
+    )
+    assert result.exit_code == 0
+    assert "METRICS-TABLE" in result.output
+    assert seen["hosts"] == ["aurora"]
+
+
+def test_metrics_report_reads_train_prefixed_tflops_and_mfu(tmp_path):
+    _write_metrics(
+        tmp_path / "polaris" / "metrics" / "fsdp_tp" / "metrics.jsonl",
+        [
+            {
+                "train/loss": 1.0,
+                "train/dt": 0.01,
+                "train/tflops": 50.0,
+                "train/mfu": 0.3,
+            }
+        ],
+    )
+    md = bf.metrics_report(tmp_path)
+    assert "| polaris | fsdp_tp | — | 0.01 | 50 | 30.00 | — |" in md
+
+
+def test_metrics_report_tolerates_malformed_jsonl(tmp_path):
+    path = tmp_path / "sirius" / "metrics" / "test" / "metrics.jsonl"
+    path.parent.mkdir(parents=True)
+    path.write_text(
+        "not json\n"
+        + json.dumps(
+            {
+                "rank": 0,
+                "metrics": {
+                    "loss": 1.0,
+                    "dtf": 0.01,
+                    "dtb": 0.02,
+                    "tflops": 1.5,
+                    "mfu": 0.25,
+                },
+            }
+        )
+        + "\n"
+    )
+    md = bf.metrics_report(tmp_path)
+    assert "| sirius | test | — | 0.03 | 1.5 | 25.00 | — |" in md
+
+
+def test_perf_value_formats_significant_digits():
+    assert bf._perf_value([0.02147]) == "0.02147"
+    assert bf._perf_value([1234.0]) == "1234"
+    assert bf._perf_value([1.5, 2.5]) == "2"
+    assert bf._perf_value([]) == "—"
