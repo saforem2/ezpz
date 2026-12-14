@@ -63,6 +63,15 @@ def _latest_run() -> Path | None:
     return runs[-1] if runs else None
 
 
+def _validate_run_id(run_id: str | None) -> None:
+    if run_id is None:
+        return
+    try:
+        bf.validate_run_id(run_id)
+    except ValueError as exc:
+        raise click.UsageError(str(exc)) from exc
+
+
 def _normalize_examples(examples: str | None) -> str | None:
     """Normalize a comma/space-separated example list to ``a,b,c``."""
     if not examples:
@@ -220,6 +229,7 @@ def run_cmd(
     model,
 ) -> None:
     """Build a wheel, submit the benchmark to each host, collect results."""
+    _validate_run_id(run_id)
     host_list = _resolve_hosts(hosts)
     overrides = _overrides(
         nodes, queue, account, walltime, filesystems, workdir_root
@@ -277,6 +287,7 @@ def submit_cmd(
     model,
 ) -> None:
     """Submit without waiting. Prints job ids; collect with `bench-fleet collect`."""
+    _validate_run_id(run_id)
     host_list = _resolve_hosts(hosts)
     overrides = _overrides(
         nodes, queue, account, walltime, filesystems, workdir_root

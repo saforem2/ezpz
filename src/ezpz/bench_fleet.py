@@ -37,6 +37,7 @@ of ezpz's remote code). Nothing is stored locally except the fetched logs.
 from __future__ import annotations
 
 import posixpath
+import re
 import shlex
 import shutil
 import subprocess
@@ -48,6 +49,18 @@ from pathlib import Path
 from ezpz.remote import get_job_status_via_ssh
 
 from ezpz.bench_profiles import HostProfile, get_profile
+
+_SAFE_TOKEN = re.compile(r"[A-Za-z0-9._-]+")
+
+
+def validate_run_id(run_id: str) -> str:
+    """Reject run ids that would break PBS directives or remote paths."""
+    if not _SAFE_TOKEN.fullmatch(run_id):
+        raise ValueError(
+            f"invalid --run-id {run_id!r}: only letters, digits, '.', '_' and '-' are allowed"
+        )
+    return run_id
+
 
 __all__ = [
     "HostResult",
@@ -467,6 +480,7 @@ def run_fleet(
 ) -> FleetResult:
     """Build one wheel and run the benchmark on *hosts*."""
     run_id = run_id or _now_stamp()
+    validate_run_id(run_id)
     out_root = (
         Path(out_root) if out_root else Path.cwd() / ".bench-fleet" / run_id
     )
@@ -482,6 +496,15 @@ def run_fleet(
     for host in hosts:
         profile = get_profile(host, **(overrides or {}).get(host, {}))
         workdir = posixpath.join(profile.workdir_root, f"bench-{run_id}")
+        for label, value in (
+            ("workdir", workdir),
+            ("filesystems", profile.filesystems),
+            ("account", profile.account),
+            ("queue", profile.queue),
+            ("walltime", profile.walltime),
+        ):
+            if any(c in value for c in "\n\r"):
+                raise ValueError(f"{label} contains a newline: {value!r}")
         res = submit_host(
             profile,
             wheel=wheel,
