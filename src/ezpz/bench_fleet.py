@@ -722,20 +722,29 @@ def _perf_value(values: list[float]) -> str:
     return f"{sum(values) / len(values):.4g}"
 
 
+def _metric_value(value: float | None) -> str:
+    return "—" if value is None else f"{value:.4g}"
+
+
+def _percent_value(value: float | None) -> str:
+    return "—" if value is None else f"{value:.2f}"
+
+
 def metrics_report(out_root: Path, *, hosts: list[str] | None = None) -> str:
     """Build a cross-host performance table from collected metrics JSONL.
 
-    Columns: host, example, wall time, mean dt, TFLOPS, MFU (%),
-    throughput (tok/s, when the example records it). Values are means over
-    rank-0 JSONL entries; TFLOPS/MFU are as recorded by the example (they
-    are already per-GPU), and MFU is stored as a fraction and rendered as
-    a percentage.
+    Columns: host, example, wall time, steady-state per-step time,
+    TFLOPS, MFU (%), and throughput (tok/s, when the example records it).
+    TFLOPS/MFU are the per-GPU values the example records; MFU is already
+    a percentage. dt/TFLOPS/MFU/throughput use the median of post-warmup
+    records so one-time setup and periodic spikes do not distort them.
     """
     from ezpz.examples.report import (
         METRIC_KEYS,
         PERF_DT_KEYS,
         _extract_metric,
         _parse_jsonl,
+        _summarize_metric,
     )
 
     hosts = hosts or sorted(
@@ -744,8 +753,8 @@ def metrics_report(out_root: Path, *, hosts: list[str] | None = None) -> str:
         if p.is_dir() and (p / METRICS_DIR).is_dir()
     )
     lines = [
-        "| Host | Example | Wall (s) | Mean dt (s) | TFLOPS | MFU (%) | tok/s |",
-        "|------|---------|---------:|------------:|-------:|--------:|------:|",
+        "| Host | Example | Wall (s) | dt (s, steady) | TFLOPS | MFU (%) | tok/s |",
+        "|------|---------|---------:|---------------:|-------:|--------:|------:|",
     ]
     for host in hosts:
         metrics_root = out_root / host / METRICS_DIR
@@ -770,14 +779,14 @@ def metrics_report(out_root: Path, *, hosts: list[str] | None = None) -> str:
             )
             tp_key = key_map.get("throughput")
             tps = _extract_metric(entries, tp_key) if tp_key else []
-            mfu_str = (
-                f"{100.0 * sum(mfu) / len(mfu):.2f}" if mfu else "—"
-            )
+            # compute_mfu() already returns percent (0-100); do not rescale.
             lines.append(
                 f"| {host} | {example_dir.name} | "
                 f"{_perf_value(_wall_seconds(out_root, host, example_dir.name))} | "
-                f"{_perf_value(dts)} | {_perf_value(tflops)} | {mfu_str} | "
-                f"{_perf_value(tps)} |"
+                f"{_metric_value(_summarize_metric(dts))} | "
+                f"{_metric_value(_summarize_metric(tflops))} | "
+                f"{_percent_value(_summarize_metric(mfu))} | "
+                f"{_metric_value(_summarize_metric(tps))} |"
             )
     return "\n".join(lines) + "\n"
 

@@ -524,7 +524,7 @@ def test_metrics_report_builds_table(tmp_path):
     )
     md = bf.metrics_report(tmp_path, hosts=["aurora"])
     assert "| Host | Example |" in md
-    assert "| aurora | test | 12 | 0.03 | 1.5 | 25.00 | — |" in md
+    assert "| aurora | test | 12 | 0.03 | 1.5 | 0.25 | — |" in md
 
 
 def test_collect_metrics_jsonl_downloads_and_redownloads(
@@ -577,7 +577,7 @@ def test_metrics_report_skips_hosts_without_metrics_dir(tmp_path):
         [{"loss": 1.0, "dtf": 0.01, "dtb": 0.02, "tflops": 1.5, "mfu": 0.25}],
     )
     md = bf.metrics_report(tmp_path)
-    assert "| aurora | test | — | 0.03 | 1.5 | 25.00 | — |" in md
+    assert "| aurora | test | — | 0.03 | 1.5 | 0.25 | — |" in md
     assert "dist" not in md
 
 
@@ -698,7 +698,7 @@ def test_metrics_report_reads_train_prefixed_tflops_and_mfu(tmp_path):
         ],
     )
     md = bf.metrics_report(tmp_path)
-    assert "| polaris | fsdp_tp | — | 0.01 | 50 | 30.00 | — |" in md
+    assert "| polaris | fsdp_tp | — | 0.01 | 50 | 0.30 | — |" in md
 
 
 def test_metrics_report_tolerates_malformed_jsonl(tmp_path):
@@ -721,7 +721,7 @@ def test_metrics_report_tolerates_malformed_jsonl(tmp_path):
         + "\n"
     )
     md = bf.metrics_report(tmp_path)
-    assert "| sirius | test | — | 0.03 | 1.5 | 25.00 | — |" in md
+    assert "| sirius | test | — | 0.03 | 1.5 | 0.25 | — |" in md
 
 
 def test_perf_value_formats_significant_digits():
@@ -729,3 +729,33 @@ def test_perf_value_formats_significant_digits():
     assert bf._perf_value([1234.0]) == "1234"
     assert bf._perf_value([1.5, 2.5]) == "2"
     assert bf._perf_value([]) == "—"
+
+def test_metrics_report_uses_steady_state_median_and_percent_mfu(tmp_path):
+    """Warmup/outliers must not skew the table, and MFU is already percent."""
+    metrics = [
+        # 10 warmup records with huge values that must be discarded.
+        *[
+            {"dt": 100.0, "tflops": 1000.0, "mfu": 99.0}
+            for _ in range(10)
+        ],
+        # Steady-state records: one outlier plus two representative values.
+        {"dt": 0.03, "tflops": 2.0, "mfu": 0.20},
+        {"dt": 0.01, "tflops": 6.0, "mfu": 0.60},
+        {"dt": 0.02, "tflops": 4.0, "mfu": 0.40},
+    ]
+    _write_metrics(
+        tmp_path / "aurora" / "metrics" / "custom" / "metrics.jsonl",
+        metrics,
+    )
+    md = bf.metrics_report(tmp_path)
+    # dt median([0.03, 0.01, 0.02]) = 0.02; tflops median = 4.0;
+    # mfu is already percent, so 0.40 stays 0.40 (not 40.00).
+    assert "| aurora | custom | — | 0.02 | 4 | 0.40 | — |" in md
+
+
+def test_summarize_metric_handles_empty_and_single_records():
+    from ezpz.examples.report import _summarize_metric
+
+    assert _summarize_metric([]) is None
+    assert _summarize_metric([0.5]) == 0.5
+    assert _summarize_metric([100.0, 2.0, 4.0]) == 3.0

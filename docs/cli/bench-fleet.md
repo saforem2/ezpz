@@ -110,8 +110,8 @@ ezpz bench-fleet run polaris --workdir-root /lus/grand/projects/datascience/$USE
 `collect` also pulls the per-example metrics JSONL written by each run (the
 `Metrics JSONL:` path in the example log, under `outputs/...`) into
 `.bench-fleet/<run-id>/<host>/metrics/<example>/`. From those it builds a
-cross-host performance table with wall time, per-step time, TFLOPS, MFU and
-(where the example records it) tokens/s:
+cross-host performance table with wall time, steady-state per-step time,
+TFLOPS, MFU and (where the example records it) tokens/s:
 
 ```bash
 # Print the status report plus the performance table
@@ -123,16 +123,22 @@ ezpz bench-fleet collect --out-root .bench-fleet/<run-id> \
 ```
 
 TFLOPS/MFU are the per-GPU values each example records (fsdp logs
-per-epoch `dt`, so the table uses its `dt_per_step` for step time); MFU is
-rendered as a percentage. Missing values are `—` (the example did not
-record that metric, e.g. `test`/`fsdp` do not log token throughput).
+per-epoch `dt`, so the table uses its `dt_per_step` for step time). MFU is
+already recorded as a percentage; the table does not rescale it. The `dt`,
+TFLOPS, MFU and throughput columns use the **median of post-warmup
+records** (the first 10 are discarded for runs longer than 10 records), so
+one-time setup and periodic logging/eval spikes do not distort the
+steady-state summary. Wall time is the whole example subprocess, including
+startup/eval/teardown. Missing values are `—` (the example did not record
+that metric, e.g. `test`/`fsdp` do not log token throughput).
 `--format report` restores the pre-metrics output.
 
-The table below is generated from the latest **released** ezpz-ai 0.42.0
-validation run on Aurora, Sunspot, Polaris, and Sirius (`debug` model, so
-these numbers describe plumbing, not production throughput). It is a
-checked-in snapshot, `includes/bench-fleet-metrics.md`; regenerate it after
-a new run with:
+The table below is a checked-in snapshot, `includes/bench-fleet-metrics.md`,
+from the 2026-12-14 `--model s` run on Aurora, Sunspot, Polaris, and Sirius
+(`test`, `fsdp`, `vit` on the ezpz-ai 0.42.3 wheel). These are real
+~100M-parameter workloads, but small-model/short-run numbers — useful for
+comparing hosts, not for quoting peak production throughput. Regenerate it
+after a new run with:
 
 ```bash
 ezpz bench-fleet collect --out-root .bench-fleet/<run-id> \

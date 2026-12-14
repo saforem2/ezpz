@@ -77,6 +77,27 @@ PERF_DT_KEYS: dict[str, str | tuple[str, ...]] = {
 }
 
 
+# Number of leading metric records to discard for steady-state summaries.
+# Long runs drop this many; short runs drop one; a single record is kept.
+WARMUP_RECORDS = 10
+
+
+def _steady_state(
+    values: list[float], *, warmup: int = WARMUP_RECORDS
+) -> list[float]:
+    """Return post-warmup *values* (one warmup record for short runs)."""
+    if not values:
+        return []
+    drop = warmup if len(values) > warmup else (1 if len(values) > 1 else 0)
+    return values[drop:]
+
+
+def _summarize_metric(values: list[float]) -> Optional[float]:
+    """Median of post-warmup values (robust to setup and periodic spikes)."""
+    steady = _steady_state(values)
+    return statistics.median(steady) if steady else None
+
+
 # Maps example names to their output directory names under outputs/.
 _EXAMPLE_OUTPUT_DIRS: dict[str, str] = {
     "test": "ezpz.examples.test",
@@ -328,7 +349,7 @@ def generate_report(outdir: Path) -> str:
     # ── Per-example results ──────────────────────────────────────────────
     results_headers = [
         "Example", "Status", "Wall Time", "Steps",
-        "Final Loss", "Mean dt (s)", "Throughput", "W&B", "MLflow",
+        "Final Loss", "dt (s, steady)", "Throughput (steady)", "W&B", "MLflow",
     ]
     results_rows: list[list[str]] = []
     link_refs: list[str] = []
@@ -395,15 +416,14 @@ def generate_report(outdir: Path) -> str:
         throughputs = _extract_metric(entries, tp_key) if tp_key else []  # type: ignore[arg-type]
 
         final_loss = _fmt(losses[-1]) if losses else "\u2014"
-        mean_dt = _fmt(statistics.mean(dts)) if dts else "\u2014"
+        steady_dt = _summarize_metric(dts)
+        steady_tp = _summarize_metric(throughputs)
         num_steps = str(len(entries)) if entries else "\u2014"
-        tp_str = (
-            f"{statistics.mean(throughputs):.0f} tok/s" if throughputs else "\u2014"
-        )
+        tp_str = f"{steady_tp:.0f} tok/s" if steady_tp is not None else "\u2014"
 
         results_rows.append([
             name, status, wall_str, num_steps,
-            final_loss, mean_dt, tp_str, wandb_cell, mlflow_cell,
+            final_loss, _fmt(steady_dt), tp_str, wandb_cell, mlflow_cell,
         ])
 
     lines += ["## Results", "", *_align_table(results_headers, results_rows)]
@@ -437,7 +457,9 @@ def example_metrics(outdir: Path) -> dict[str, dict[str, Optional[float]]]:
     """Extract per-example summary metrics from a benchmark output dir.
 
     Reuses the same JSONL discovery/parsing as :func:`generate_report`, so
-    metrics line up with the report rows.
+    metrics line up with the report rows. ``mean_dt``/``throughput_tok_s``/
+    ``tflops``/``mfu`` are steady-state medians (post-warmup), not means
+    over every record; the key names are retained for API compatibility.
     """
     timings_path = outdir / "timings.csv"
     timings = _read_csv(timings_path) if timings_path.exists() else []
@@ -467,10 +489,10 @@ def example_metrics(outdir: Path) -> dict[str, dict[str, Optional[float]]]:
             "exit_code": float(row.get("exit_code", 0) or 0),
             "steps": float(len(entries)) if entries else None,
             "loss": loss_vals[-1] if loss_vals else None,
-            "mean_dt": statistics.mean(dt_vals) if dt_vals else None,
-            "throughput_tok_s": statistics.mean(tp_vals) if tp_vals else None,
-            "tflops": statistics.mean(tflops) if tflops else None,
-            "mfu": statistics.mean(mfu) if mfu else None,
+            "mean_dt": _summarize_metric(dt_vals),
+            "throughput_tok_s": _summarize_metric(tp_vals),
+            "tflops": _summarize_metric(tflops),
+            "mfu": _summarize_metric(mfu),
         }
     return out
 
