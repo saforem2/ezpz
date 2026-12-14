@@ -592,6 +592,7 @@ def test_metrics_report_falls_back_for_unknown_examples(tmp_path):
 
 
 def test_metrics_report_handles_missing_metrics_values(tmp_path):
+    # Legacy keys must keep working via the alias fallback.
     _write_metrics(
         tmp_path / "polaris" / "metrics" / "hf" / "metrics.jsonl",
         [{"loss": 1.0, "dts": 0.02, "tokens_per_sec": 1200.0}],
@@ -599,6 +600,23 @@ def test_metrics_report_handles_missing_metrics_values(tmp_path):
     md = bf.metrics_report(tmp_path)
     # No tflops/mfu recorded -> em dashes; throughput rendered.
     assert "| polaris | hf | — | 0.02 | — | — | 1200 |" in md
+
+
+def test_metrics_report_reads_hf_train_prefixed_keys(tmp_path):
+    _write_metrics(
+        tmp_path / "polaris" / "metrics" / "hf" / "metrics.jsonl",
+        [
+            {
+                "train/loss": 1.0,
+                "train/dt": 0.02,
+                "train/tokens_per_sec": 1200.0,
+                "train/tflops": 6.7,
+                "train/mfu": 2.25,
+            }
+        ],
+    )
+    md = bf.metrics_report(tmp_path)
+    assert "| polaris | hf | — | 0.02 | 6.7 | 2.25 | 1200 |" in md
 
 
 def test_collect_metrics_jsonl_dedups_paths_and_skips_missing_logs(

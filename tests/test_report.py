@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 from pathlib import Path
 
 from ezpz.examples.report import generate_report
@@ -228,3 +229,87 @@ def test_example_metrics_reads_jsonl(tmp_path: Path) -> None:
     # fsdp logs per-epoch `dt`; perf summary must use `dt_per_step`.
     assert m["fsdp"]["mean_dt"] == 0.02
     assert m["fsdp"]["loss"] == 1.0
+
+
+def test_find_jsonl_prefers_rank_zero_over_newer_rank_file(tmp_path: Path) -> None:
+    from ezpz.examples.report import _find_jsonl
+
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    rank_zero = run_dir / "metrics-0.jsonl"
+    rank_zero.write_text(
+        json.dumps({"rank": 0, "metrics": {"loss": 1.0}}) + "\n",
+        encoding="utf-8",
+    )
+    rank_13 = run_dir / "metrics-13.jsonl"
+    rank_13.write_text(
+        json.dumps({"rank": 13, "metrics": {"loss": 999.0}}) + "\n",
+        encoding="utf-8",
+    )
+    # Make the non-zero rank newer: a plain mtime sort would pick it.
+    os.utime(rank_zero, (1, 1))
+    os.utime(rank_13, (2, 2))
+
+    assert _find_jsonl(run_dir) == rank_zero
+
+
+def test_find_jsonl_accepts_canonical_single_writer_file(tmp_path: Path) -> None:
+    from ezpz.examples.report import _find_jsonl
+
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    canonical = run_dir / "metrics.jsonl"
+    canonical.write_text(
+        json.dumps({"rank": 0, "metrics": {"loss": 1.0}}) + "\n",
+        encoding="utf-8",
+    )
+    newer_rank = run_dir / "metrics-7.jsonl"
+    newer_rank.write_text(
+        json.dumps({"rank": 7, "metrics": {"loss": 9.0}}) + "\n",
+        encoding="utf-8",
+    )
+    os.utime(canonical, (1, 1))
+    os.utime(newer_rank, (2, 2))
+
+    assert _find_jsonl(run_dir) == canonical
+
+
+def test_example_metrics_reads_hf_train_prefixed_keys(tmp_path: Path) -> None:
+    from ezpz.examples.report import example_metrics
+
+    out = tmp_path / "bench"
+    out.mkdir()
+    (out / "timings.csv").write_text(
+        "name,exit_code,wall_seconds\nhf,0,68\n", encoding="utf-8"
+    )
+    run_hf = tmp_path / "run_hf"
+    run_hf.mkdir()
+    (out / "hf.log").write_text(
+        f"Outputs will be saved to {run_hf}\n", encoding="utf-8"
+    )
+    entries = [
+        {
+            "rank": 0,
+            "metrics": {
+                "train/loss": 2.0 / (i + 1),
+                "train/dt": 0.01 * (i + 1),
+                "train/tokens_per_sec": 1000.0 + 100.0 * i,
+                "train/tflops": 6.7,
+                "train/mfu": 2.25,
+            },
+        }
+        for i in range(4)
+    ]
+    (run_hf / "metrics.jsonl").write_text(
+        "\n".join(json.dumps(entry) for entry in entries) + "\n",
+        encoding="utf-8",
+    )
+
+    metrics = example_metrics(out)["hf"]
+    assert metrics["steps"] == 4
+    assert metrics["loss"] == 0.5
+    # Warmup drops the first record, then takes the median.
+    assert metrics["mean_dt"] == 0.03
+    assert metrics["throughput_tok_s"] == 1200.0
+    assert metrics["tflops"] == 6.7
+    assert metrics["mfu"] == 2.25

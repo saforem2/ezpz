@@ -53,14 +53,14 @@ METRIC_KEYS: dict[str, dict[str, str | tuple[str, ...]]] = {
         "dt": "train/dt",
     },
     "hf": {
-        "loss": "loss",
-        "dt": "dts",
-        "throughput": "tokens_per_sec",
+        "loss": "train/loss",
+        "dt": "train/dt",
+        "throughput": "train/tokens_per_sec",
     },
     "hf_trainer": {
-        "loss": "loss",
-        "dt": "dts",
-        "throughput": "tokens_per_sec",
+        "loss": "train/loss",
+        "dt": "train/dt",
+        "throughput": "train/tokens_per_sec",
     },
     "diffusion": {
         "loss": "train/loss",
@@ -74,6 +74,22 @@ METRIC_KEYS: dict[str, dict[str, str | tuple[str, ...]]] = {
 # per-epoch `dt`), whereas performance summaries want per-step time.
 PERF_DT_KEYS: dict[str, str | tuple[str, ...]] = {
     "fsdp": "dt_per_step",
+}
+
+
+# Fallback keys for metric names that changed between example versions.
+# Values are tried in order; the first one present in the JSONL wins.
+METRIC_KEY_ALIASES: dict[str, dict[str, tuple[str | tuple[str, ...], ...]]] = {
+    "hf": {
+        "loss": ("train/loss", "loss"),
+        "dt": ("train/dt", "dts"),
+        "throughput": ("train/tokens_per_sec", "tokens_per_sec"),
+    },
+    "hf_trainer": {
+        "loss": ("train/loss", "loss"),
+        "dt": ("train/dt", "dts"),
+        "throughput": ("train/tokens_per_sec", "tokens_per_sec"),
+    },
 }
 
 
@@ -106,6 +122,8 @@ _EXAMPLE_OUTPUT_DIRS: dict[str, str] = {
     "fsdp_tp": "ezpz.examples.fsdp_tp",
     "diffusion": "ezpz.examples.diffusion",
     "minimal": "ezpz.examples.minimal",
+    "hf": "ezpz.hf",
+    "hf_trainer": "ezpz.hf_trainer",
 }
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[a-zA-Z]")
@@ -147,6 +165,24 @@ def _find_outdir_in_log(logfile: Path) -> Optional[Path]:
     return None
 
 
+def _example_metrics_dir(outdir: Path, name: str, logfile: Path) -> Optional[Path]:
+    """Resolve the directory holding *name*'s metrics JSONL.
+
+    ``bench-fleet collect`` copies metrics into
+    ``<outdir>/metrics/<example>/``.  Prefer that local directory when
+    present; otherwise fall back to the example's logged output path
+    (valid on the machine that ran the benchmark) and then the
+    ``outputs/`` search.
+    """
+    local_metrics = outdir / "metrics" / name
+    if local_metrics.is_dir():
+        return local_metrics
+    from_log = _find_outdir_in_log(logfile)
+    if from_log is not None:
+        return from_log
+    return _find_outdir_by_name(name)
+
+
 def _find_outdir_by_name(name: str) -> Optional[Path]:
     """Fallback: search ``outputs/`` for the most recent run of *name*."""
     dir_name = _EXAMPLE_OUTPUT_DIRS.get(name)
@@ -164,18 +200,61 @@ def _find_outdir_by_name(name: str) -> Optional[Path]:
 
 
 def _find_jsonl(outdir: Path) -> Optional[Path]:
-    """Find the most recently modified ``.jsonl`` file under *outdir*.
+    """Find the rank-0 metrics JSONL file under *outdir*.
 
-    Prefers files named ``metrics*.jsonl`` over logging JSONL files.
+    Distributed history writes one file per rank (``metrics-0.jsonl`` ...
+    ``metrics-N.jsonl``).  Picking the newest file can select a non-zero
+    rank, which then parses to zero entries because ``_parse_jsonl`` keeps
+    rank 0 only.  Prefer the canonical ``metrics.jsonl`` (single-writer
+    runs) or ``metrics-0.jsonl`` (rank 0's shard), then fall back to the
+    newest metrics file for other layouts.
     """
     candidates = list(outdir.rglob("*.jsonl"))
     if not candidates:
         return None
-    # Prefer metrics files over logging JSONL.
     metrics = [c for c in candidates if c.stem.startswith("metrics")]
     pool = metrics if metrics else candidates
+
+    def _rank(path: Path) -> int | None:
+        if path.stem == "metrics":
+            return 0
+        match = re.fullmatch(r"metrics-(\d+)", path.stem)
+        return int(match.group(1)) if match else None
+
+    rank_zero = [path for path in pool if _rank(path) == 0]
+    if rank_zero:
+        rank_zero.sort(key=lambda p: (p.stat().st_mtime, p.name))
+        return rank_zero[-1]
     pool.sort(key=lambda p: p.stat().st_mtime)
     return pool[-1]
+
+
+def _metric_key_candidates(
+    name: str, field: str
+) -> tuple[str | tuple[str, ...], ...]:
+    """Return the canonical key plus any legacy aliases for *name*/*field*."""
+    aliases = METRIC_KEY_ALIASES.get(name, {}).get(field)
+    if aliases:
+        return aliases
+    key_map = METRIC_KEYS.get(name, METRIC_KEYS.get("minimal", {}))
+    if field in key_map:
+        return (key_map[field],)
+    # Loss/dt have a sensible generic fallback; throughput does not.
+    if field == "throughput":
+        return ()
+    return (field,)
+
+
+def _extract_first_metric(
+    entries: list[dict[str, Any]],
+    keys: tuple[str | tuple[str, ...], ...],
+) -> list[float]:
+    """Extract the first non-empty metric among *keys*."""
+    for key in keys:
+        values = _extract_metric(entries, key)
+        if values:
+            return values
+    return []
 
 
 def _parse_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -397,23 +476,28 @@ def generate_report(outdir: Path) -> str:
         else:
             mlflow_cell = "\u2014"
 
-        # Attempt to locate and parse metrics.
-        # Primary: extract output dir from log.  Fallback: search outputs/.
-        example_outdir = _find_outdir_in_log(logfile)
-        if example_outdir is None:
-            example_outdir = _find_outdir_by_name(name)
+        # Attempt to locate and parse metrics.  Prefer the local
+        # metrics/<example>/ dir written by bench-fleet, then the log path
+        # (valid on the machine that ran the benchmark), then outputs/.
+        example_outdir = _example_metrics_dir(outdir, name, logfile)
         jsonl_path = _find_jsonl(example_outdir) if example_outdir else None
         entries = _parse_jsonl(jsonl_path) if jsonl_path else []
 
-        key_map = METRIC_KEYS.get(name, METRIC_KEYS.get("minimal", {}))
-        loss_key = key_map.get("loss", "loss")
-        dt_key = key_map.get("dt", "dt")
-        tp_key = key_map.get("throughput")
-
-        # Extract values
-        losses = _extract_metric(entries, loss_key)  # type: ignore[arg-type]
-        dts = _extract_metric(entries, dt_key)  # type: ignore[arg-type]
-        throughputs = _extract_metric(entries, tp_key) if tp_key else []  # type: ignore[arg-type]
+        # Extract values. PERF_DT_KEYS overrides loss-curve dt (e.g. fsdp
+        # logs per-epoch `dt`, while the report wants per-step time).
+        losses = _extract_first_metric(
+            entries, _metric_key_candidates(name, "loss")
+        )
+        dt_key = PERF_DT_KEYS.get(name)
+        if dt_key is not None:
+            dts = _extract_metric(entries, dt_key)
+        else:
+            dts = _extract_first_metric(
+                entries, _metric_key_candidates(name, "dt")
+            )
+        throughputs = _extract_first_metric(
+            entries, _metric_key_candidates(name, "throughput")
+        )
 
         final_loss = _fmt(losses[-1]) if losses else "\u2014"
         steady_dt = _summarize_metric(dts)
@@ -467,17 +551,22 @@ def example_metrics(outdir: Path) -> dict[str, dict[str, Optional[float]]]:
     for row in timings:
         name = row["name"]
         logfile = outdir / f"{name}.log"
-        example_outdir = _find_outdir_in_log(logfile)
-        if example_outdir is None:
-            example_outdir = _find_outdir_by_name(name)
+        example_outdir = _example_metrics_dir(outdir, name, logfile)
         jsonl_path = _find_jsonl(example_outdir) if example_outdir else None
         entries = _parse_jsonl(jsonl_path) if jsonl_path else []
-        key_map = METRIC_KEYS.get(name, METRIC_KEYS.get("minimal", {}))
-        loss_vals = _extract_metric(entries, key_map.get("loss", "loss"))  # type: ignore[arg-type]
-        dt_key = PERF_DT_KEYS.get(name, key_map.get("dt", "dt"))
-        dt_vals = _extract_metric(entries, dt_key)  # type: ignore[arg-type]
-        tp_key = key_map.get("throughput")
-        tp_vals = _extract_metric(entries, tp_key) if tp_key else []  # type: ignore[arg-type]
+        loss_vals = _extract_first_metric(
+            entries, _metric_key_candidates(name, "loss")
+        )
+        dt_key = PERF_DT_KEYS.get(name)
+        if dt_key is not None:
+            dt_vals = _extract_metric(entries, dt_key)
+        else:
+            dt_vals = _extract_first_metric(
+                entries, _metric_key_candidates(name, "dt")
+            )
+        tp_vals = _extract_first_metric(
+            entries, _metric_key_candidates(name, "throughput")
+        )
         tflops = _extract_metric(entries, "tflops") or _extract_metric(
             entries, "train/tflops"
         )
