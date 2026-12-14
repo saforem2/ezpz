@@ -712,11 +712,14 @@ def test_metrics_report_reads_train_prefixed_tflops_and_mfu(tmp_path):
                 "train/dt": 0.01,
                 "train/tflops": 50.0,
                 "train/mfu": 0.3,
+                "train/tps": 75000.0,
+                "train/tps_per_gpu": 18750.0,
             }
         ],
     )
     md = bf.metrics_report(tmp_path)
-    assert "| polaris | fsdp_tp | — | 0.01 | 50 | 0.30 | — |" in md
+    # fsdp_tp logs both global and per-GPU rates; the table uses global.
+    assert "| polaris | fsdp_tp | — | 0.01 | 50 | 0.30 | 7.5e+04 |" in md
 
 
 def test_metrics_report_tolerates_malformed_jsonl(tmp_path):

@@ -122,23 +122,31 @@ ezpz bench-fleet collect --out-root .bench-fleet/<run-id> \
     --format metrics --metrics-out includes/bench-fleet-metrics.md
 ```
 
-TFLOPS/MFU are the per-GPU values each example records (fsdp logs
+TFLOPS/MFU are the per-GPU values each example records (`fsdp` logs
 per-epoch `dt`, so the table uses its `dt_per_step` for step time). MFU is
 already recorded as a percentage; the table does not rescale it. The `dt`,
 TFLOPS, MFU and throughput columns use the **median of post-warmup
 records** (the first 10 are discarded for runs longer than 10 records), so
 one-time setup and periodic logging/eval spikes do not distort the
 steady-state summary. Wall time is the whole example subprocess, including
-startup/eval/teardown. Missing values are `—` (the example did not record
-that metric, e.g. `test`/`fsdp` do not log token throughput).
-`--format report` restores the pre-metrics output.
+startup/eval/teardown.
+
+For `hf`, `tok/s` is the example's global `train/tokens_per_sec`; for
+`fsdp_tp` it is global `train/tps` (not the per-GPU `train/tps_per_gpu`).
+Missing values are `—` (the example did not record that metric, e.g.
+`test`/`fsdp`/`vit` do not log token throughput). `--format report`
+restores the pre-metrics output.
 
 The table below is a checked-in snapshot, `includes/bench-fleet-metrics.md`,
 from the 2026-12-14 `--model s` run on Aurora, Sunspot, Polaris, and Sirius
-(`test`, `fsdp`, `vit` on the ezpz-ai 0.42.3 wheel). These are real
+(`test`, `fsdp`, `vit`, `fsdp_tp`, and `hf` on the ezpz-ai 0.42.4 wheel).
+All 20 example/host cells exited 0. Aurora and Sunspot ran 2 nodes x 12
+PVC GPUs; Polaris and Sirius ran 1 node x 4 A100 GPUs. These are real
 ~100M-parameter workloads, but small-model/short-run numbers — useful for
-comparing hosts, not for quoting peak production throughput. Regenerate it
-after a new run with:
+comparing hosts, not for quoting peak production throughput. The two
+machine pairs also give `fsdp_tp` different global batch sizes, so compare
+per-step efficiency (TFLOPS/MFU) before wall time or step counts. Regenerate
+the snapshot after a new run with:
 
 ```bash
 ezpz bench-fleet collect --out-root .bench-fleet/<run-id> \

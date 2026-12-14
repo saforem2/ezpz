@@ -51,6 +51,7 @@ METRIC_KEYS: dict[str, dict[str, str | tuple[str, ...]]] = {
     "fsdp_tp": {
         "loss": "train/loss",
         "dt": "train/dt",
+        "throughput": "train/tps",
     },
     "hf": {
         "loss": "train/loss",
@@ -80,6 +81,11 @@ PERF_DT_KEYS: dict[str, str | tuple[str, ...]] = {
 # Fallback keys for metric names that changed between example versions.
 # Values are tried in order; the first one present in the JSONL wins.
 METRIC_KEY_ALIASES: dict[str, dict[str, tuple[str | tuple[str, ...], ...]]] = {
+    "fsdp_tp": {
+        # Global tokens/s across the data-parallel group. Do not use
+        # train/tps_per_gpu here: the column is the global rate.
+        "throughput": ("train/tps", "tokens_per_sec"),
+    },
     "hf": {
         "loss": ("train/loss", "loss"),
         "dt": ("train/dt", "dts"),
