@@ -98,7 +98,7 @@ ezpz bench-fleet run polaris --workdir-root /lus/grand/projects/datascience/$USE
 | `--no-wait` | Return after submitting (`submit` is exactly this) |
 | `--timeout SECONDS` | Max wait for jobs in `run` (default 7200; `0` checks once, negative waits forever) |
 | `--dry-run` | Print the job scripts; build nothing, submit nothing |
-| `--qsub-retries N` | Retries when PBS rejects qsub because the per-user queued-job limit is hit (default 5; `0` disables) |
+| `--qsub-retries N` | Retries when PBS rejects qsub because the per-user queued-job limit is hit (default 20; `0` disables) |
 | `--qsub-retry-interval SECONDS` | Base delay between queue-limit retries, with linear backoff capped at 60s (default 30) |
 
 `collect` accepts `--out-root` (defaults to the most recent

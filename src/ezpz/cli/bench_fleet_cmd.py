@@ -180,7 +180,7 @@ _common_options = [
     click.option(
         "--qsub-retries",
         type=int,
-        default=5,
+        default=20,
         show_default=True,
         help="Retries when PBS rejects qsub for the per-user queued-job "
         "limit (0 disables).",

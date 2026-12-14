@@ -277,7 +277,7 @@ def submit_host(
     run_examples: str | None,
     dry_run: bool = False,
     model: str | None = None,
-    qsub_retries: int = 1,
+    qsub_retries: int = 20,
     qsub_retry_interval: float = 30.0,
 ) -> HostResult:
     """Stage the wheel + scripts on *profile.host* and submit the job."""
@@ -507,7 +507,7 @@ def run_fleet(
     dry_run: bool = False,
     model: str | None = None,
     on_submit: Callable[[FleetResult], None] | None = None,
-    qsub_retries: int = 5,
+    qsub_retries: int = 20,
     qsub_retry_interval: float = 30.0,
 ) -> FleetResult:
     """Build one wheel and run the benchmark on *hosts*."""
