@@ -738,7 +738,11 @@ def metrics_report(out_root: Path, *, hosts: list[str] | None = None) -> str:
         _parse_jsonl,
     )
 
-    hosts = hosts or sorted(p.name for p in out_root.iterdir() if p.is_dir())
+    hosts = hosts or sorted(
+        p.name
+        for p in out_root.iterdir()
+        if p.is_dir() and (p / METRICS_DIR).is_dir()
+    )
     lines = [
         "| Host | Example | Wall (s) | Mean dt (s) | TFLOPS | MFU (%) | tok/s |",
         "|------|---------|---------:|------------:|-------:|--------:|------:|",
