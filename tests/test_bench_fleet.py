@@ -6,6 +6,7 @@ from __future__ import annotations
 import pytest
 
 import ezpz.bench_fleet as bf
+from ezpz.cli.bench_fleet_cmd import _normalize_examples
 from ezpz.bench_profiles import FLEET_HOSTS, get_profile, list_profiles
 from ezpz.remote import RemoteJobStatus
 
@@ -57,7 +58,19 @@ def test_render_job_script_requests_resources_and_exit_code_propagation():
     assert "#PBS -q debug" in job
     assert "#PBS -l filesystems=flare:home" in job
     assert "ezpz benchmark --run test,fsdp --model debug --outdir" in job
-    assert "exit" not in job.lower() or "set -e" in job
+    assert "set -eo pipefail" in job
+    # shared/short TMPDIR guard required for torch multiprocessing AF_UNIX paths
+    assert 'export TMPDIR="$PWD"' in job
+    assert "EZPZ_TMPDIR" in job
+
+    assert "--run test,fsdp" in job
+
+
+def test_normalize_examples_accepts_commas_and_spaces():
+    assert _normalize_examples("test, fsdp") == "test,fsdp"
+    assert _normalize_examples("test  fsdp,,") == "test,fsdp"
+    assert _normalize_examples(" , ") is None
+    assert _normalize_examples(None) is None
 
 
 def test_render_setup_script_substitutes_wheel_name():
@@ -145,6 +158,30 @@ def test_cli_rejects_unknown_host():
     )
     assert result.exit_code != 0
     assert "unknown host" in result.output.lower()
+
+
+def test_collect_host_clears_stale_artifacts(tmp_path, monkeypatch):
+    dest = tmp_path / "aurora"
+    dest.mkdir()
+    stale = dest / "fsdp.log"
+    stale.write_text("old")
+    (dest / "env.json").write_text("{}")
+
+    class _Result:
+        returncode = 1
+        stdout = ""
+        stderr = ""
+
+    monkeypatch.setattr(bf.subprocess, "run", lambda *a, **k: _Result())
+    monkeypatch.setattr(bf, "_remote_cat", lambda host, path: "boom")
+
+    res = bf.HostResult(
+        host="aurora", workdir="/scratch/bench-x", status="submitted"
+    )
+    out = bf.collect_host(res, out_root=tmp_path)
+    assert not stale.exists()
+    assert not (dest / "env.json").exists()
+    assert out.status == "failed"
 
 
 def test_collect_host_flags_missing_timings(tmp_path, monkeypatch):

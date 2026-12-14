@@ -14,6 +14,7 @@ the exact code in the current tree is what runs on 12-PVC and A100 nodes.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import click
@@ -51,10 +52,6 @@ def _read_state(out_root: Path) -> dict:
     return json.loads(_state_path(out_root).read_text(encoding="utf-8"))
 
 
-def _default_out_root(run_id: str) -> Path:
-    return Path.cwd() / ".bench-fleet" / run_id
-
-
 def _latest_run() -> Path | None:
     base = Path.cwd() / ".bench-fleet"
     if not base.is_dir():
@@ -64,6 +61,14 @@ def _latest_run() -> Path | None:
         key=lambda p: p.stat().st_mtime,
     )
     return runs[-1] if runs else None
+
+
+def _normalize_examples(examples: str | None) -> str | None:
+    """Normalize a comma/space-separated example list to ``a,b,c``."""
+    if not examples:
+        return None
+    tokens = [t for t in re.split(r"[\s,]+", examples) if t]
+    return ",".join(tokens) if tokens else None
 
 
 def _resolve_hosts(hosts: tuple[str, ...]) -> list[str]:
@@ -219,7 +224,7 @@ def run_cmd(
     overrides = _overrides(
         nodes, queue, account, walltime, filesystems, workdir_root
     )
-    run_examples = examples.replace(" ", ",") if examples else None
+    run_examples = _normalize_examples(examples)
     fleet = bf.run_fleet(
         host_list,
         run_id=run_id,
@@ -276,7 +281,7 @@ def submit_cmd(
     overrides = _overrides(
         nodes, queue, account, walltime, filesystems, workdir_root
     )
-    run_examples = examples.replace(" ", ",") if examples else None
+    run_examples = _normalize_examples(examples)
     fleet = bf.run_fleet(
         host_list,
         run_id=run_id,
@@ -292,6 +297,8 @@ def submit_cmd(
         _write_state(out_root, fleet.run_id, fleet)
         click.echo(f"\nstate: {_state_path(out_root)}")
     click.echo(fleet.summary())
+    if not dry_run and not fleet.ok:
+        raise SystemExit(1)
 
 
 @bench_fleet_cmd.command(name="collect")
