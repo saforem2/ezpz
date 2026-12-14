@@ -361,3 +361,139 @@ def test_run_no_wait_exits_zero_when_submitted(monkeypatch, tmp_path):
         ],
     )
     assert result.exit_code == 0
+
+
+class _OK:
+    returncode = 0
+    stdout = ""
+    stderr = ""
+
+
+def test_qsub_retries_only_queue_limit_errors(monkeypatch, tmp_path):
+    """A queue-limit rejection is retried; a real qsub error is not."""
+    calls = {"n": 0}
+
+    def fake_ssh(host, cmd, *, timeout=120, stdin=None):
+        class _R:
+            stdout = ""
+            stderr = ""
+            returncode = 0
+
+        if "qsub job.pbs" in cmd:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                _R.returncode = 1
+                _R.stderr = "qsub: would exceed queue generic's per-user limit of jobs in 'Q' state"
+            else:
+                _R.stdout = "123.aurora"
+        return _R()
+
+    sleeps = []
+    monkeypatch.setattr(bf, "_ssh", fake_ssh)
+    monkeypatch.setattr(bf.subprocess, "run", lambda *a, **k: _OK())
+    monkeypatch.setattr(bf.time, "sleep", sleeps.append)
+    profile = get_profile("aurora")
+    res = bf.submit_host(
+        profile,
+        wheel=tmp_path / "w.whl",
+        workdir="/scratch/bench-t",
+        run_id="bench-t",
+        run_examples="test",
+        qsub_retries=3,
+        qsub_retry_interval=0.01,
+    )
+    assert res.status == "submitted"
+    assert res.job_id == "123.aurora"
+    assert res.error is None
+    assert calls["n"] == 2
+    assert sleeps
+
+
+def test_qsub_does_not_retry_real_failures(monkeypatch, tmp_path):
+    calls = {"n": 0}
+
+    def fake_ssh(host, cmd, *, timeout=120, stdin=None):
+        class _R:
+            returncode = 0
+            stdout = ""
+            stderr = ""
+
+        if "qsub job.pbs" in cmd:
+            calls["n"] += 1
+            _R.returncode = 1
+            _R.stderr = "qsub: Illegal queue request"
+        return _R()
+
+    monkeypatch.setattr(bf, "_ssh", fake_ssh)
+    monkeypatch.setattr(bf.subprocess, "run", lambda *a, **k: _OK())
+    monkeypatch.setattr(bf.time, "sleep", lambda s: None)
+    res = bf.submit_host(
+        get_profile("aurora"),
+        wheel=tmp_path / "w.whl",
+        workdir="/scratch/bench-t",
+        run_id="bench-t",
+        run_examples="test",
+        qsub_retries=5,
+        qsub_retry_interval=0.01,
+    )
+    assert res.status == "failed"
+    assert "Illegal queue" in (res.error or "")
+    assert calls["n"] == 1
+
+
+def test_state_preserves_submission_errors_for_collect(tmp_path, monkeypatch):
+    """collect must not relabel a host that failed before qsub as pending."""
+    from click.testing import CliRunner
+
+    import importlib
+
+    cmd = importlib.import_module("ezpz.cli.bench_fleet_cmd")
+    fleet = bf.FleetResult(
+        run_id="bench-t",
+        results=[
+            bf.HostResult(
+                host="polaris",
+                workdir="/scratch/bench-t",
+                status="failed",
+                error="qsub: would exceed queue generic's per-user limit",
+            )
+        ],
+    )
+    cmd._write_state(tmp_path, "bench-t", fleet)
+
+    monkeypatch.setattr(
+        cmd.bf,
+        "collect_fleet",
+        lambda *a, **k: bf.FleetResult(
+            run_id="bench-t",
+            results=[
+                bf.HostResult(host="polaris", workdir="/scratch/bench-t")
+            ],
+        ),
+    )
+    result = CliRunner().invoke(
+        cmd.bench_fleet_cmd,
+        ["collect", "--out-root", str(tmp_path)],
+    )
+    assert result.exit_code == 1
+    assert "pending" not in result.output
+    saved = __import__("json").loads((tmp_path / "state.json").read_text())
+    assert saved["hosts"]["polaris"]["status"] == "failed"
+    assert "per-user limit" in saved["hosts"]["polaris"]["error"]
+
+
+def test_state_writer_records_error_field(tmp_path):
+    import importlib
+
+    cmd = importlib.import_module("ezpz.cli.bench_fleet_cmd")
+    fleet = bf.FleetResult(
+        run_id="bench-t",
+        results=[
+            bf.HostResult(
+                host="polaris", workdir="/w", status="failed", error="boom"
+            )
+        ],
+    )
+    cmd._write_state(tmp_path, "bench-t", fleet)
+    saved = __import__("json").loads((tmp_path / "state.json").read_text())
+    assert saved["hosts"]["polaris"]["error"] == "boom"

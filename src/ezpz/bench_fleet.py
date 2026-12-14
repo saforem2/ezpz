@@ -53,6 +53,21 @@ from ezpz.bench_profiles import HostProfile, get_profile
 
 _SAFE_TOKEN = re.compile(r"[A-Za-z0-9._-]+")
 
+# PBS rejects a submission *before* queueing when the per-user queued-job
+# limit is hit (observed: ``qsub: would exceed queue generic's per-user
+# limit of jobs in 'Q' state``). Unlike other qsub failures, this one is
+# safe to retry: the job was not accepted at all.
+_QUEUE_LIMIT_RE = re.compile(
+    r"would exceed queue .*per-user limit of jobs|queue.*per-user limit"
+    r"|queued_jobs_threshold|too many queued jobs",
+    re.IGNORECASE,
+)
+_RETRY_BACKOFF_CAP_S = 60.0
+
+
+def _is_queue_limit_error(text: str) -> bool:
+    return bool(_QUEUE_LIMIT_RE.search(text or ""))
+
 
 def validate_run_id(run_id: str) -> str:
     """Reject run ids that would break PBS directives or remote paths."""
@@ -262,6 +277,8 @@ def submit_host(
     run_examples: str | None,
     dry_run: bool = False,
     model: str | None = None,
+    qsub_retries: int = 1,
+    qsub_retry_interval: float = 30.0,
 ) -> HostResult:
     """Stage the wheel + scripts on *profile.host* and submit the job."""
     res = HostResult(host=profile.host, workdir=workdir)
@@ -324,23 +341,34 @@ def submit_host(
             res.error = f"upload {name}: {proc.stderr.strip()[:300]}"
             return res
 
-    qsub = _ssh(
-        profile.host,
-        f"cd {shlex_quote(workdir)} && {QSUB} job.pbs",
-        timeout=120,
-    )
-    if qsub.returncode != 0:
-        res.status = "failed"
-        res.error = f"qsub: {(qsub.stderr or qsub.stdout).strip()[:400]}"
+    attempt = 0
+    while True:
+        attempt += 1
+        qsub = _ssh(
+            profile.host,
+            f"cd {shlex_quote(workdir)} && {QSUB} job.pbs",
+            timeout=120,
+        )
+        if qsub.returncode != 0:
+            message = (qsub.stderr or qsub.stdout).strip()[:400]
+            if not (
+                attempt <= qsub_retries and _is_queue_limit_error(message)
+            ):
+                res.status = "failed"
+                res.error = f"qsub: {message}"
+                return res
+            time.sleep(
+                min(_RETRY_BACKOFF_CAP_S, qsub_retry_interval * attempt)
+            )
+            continue
+        job_id = qsub.stdout.strip().split()[0] if qsub.stdout.strip() else None
+        if not job_id:
+            res.status = "failed"
+            res.error = f"qsub produced no job id: stdout={qsub.stdout!r} stderr={qsub.stderr!r}"
+            return res
+        res.job_id = job_id
+        res.status = "submitted"
         return res
-    job_id = qsub.stdout.strip().split()[0] if qsub.stdout.strip() else None
-    if not job_id:
-        res.status = "failed"
-        res.error = f"qsub produced no job id: stdout={qsub.stdout!r} stderr={qsub.stderr!r}"
-        return res
-    res.job_id = job_id
-    res.status = "submitted"
-    return res
 
 
 def poll_host(
@@ -479,6 +507,8 @@ def run_fleet(
     dry_run: bool = False,
     model: str | None = None,
     on_submit: Callable[[FleetResult], None] | None = None,
+    qsub_retries: int = 5,
+    qsub_retry_interval: float = 30.0,
 ) -> FleetResult:
     """Build one wheel and run the benchmark on *hosts*."""
     run_id = run_id or _now_stamp()
@@ -515,6 +545,8 @@ def run_fleet(
             run_examples=run_examples,
             dry_run=dry_run,
             model=model,
+            qsub_retries=qsub_retries,
+            qsub_retry_interval=qsub_retry_interval,
         )
         fleet.results.append(res)
         if on_submit is not None:
