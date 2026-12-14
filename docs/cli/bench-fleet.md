@@ -1,0 +1,145 @@
+# `ezpz bench-fleet`
+
+Build a wheel from the current checkout, submit it to the ALCF machines, run
+`ezpz benchmark` on each one, and pull the per-example timings and report back.
+
+This is the cross-machine companion to [`ezpz benchmark`](./benchmark.md): it
+does not benchmark anything locally, it ships *this* tree to the remotes as a
+wheel and runs the benchmark there, so the code under test is exactly what you
+have checked out.
+
+```bash
+# Build the wheel, submit everywhere, wait, print a table
+ezpz bench-fleet run
+
+# Pick hosts and a cheaper model preset
+ezpz bench-fleet run sunspot polaris --model debug --examples test,fsdp
+
+# Submit without blocking; collect later
+ezpz bench-fleet submit aurora
+ezpz bench-fleet collect --out-root .bench-fleet/<run-id>
+
+# See the built-in per-machine profiles
+ezpz bench-fleet hosts
+```
+
+## Requirements
+
+SSH access to each host as configured in your `~/.ssh/config` (the same
+aliases used by [`ezpz submit`](./submit.md) and
+[`ezpz status`](./status.md)) and allocation on them. The host must
+authenticate **without interactive prompts** (key in agent / `BatchMode`
+clean), because every remote call uses `BatchMode=yes`:
+
+```bash
+ssh -o BatchMode=yes <host> true   # must succeed with no prompt
+```
+
+Unreachable hosts are reported as `unreachable` and the rest of the fleet
+continues. Sirius is reached through a `ProxyJump` via Polaris, so Polaris
+must also accept the agent for Sirius to work.
+
+## Subcommands
+
+| Command | Description |
+|---------|-------------|
+| `run` | Build the wheel, submit to each host, optionally wait, fetch results, print a report |
+| `submit` | Submit and return immediately; prints job ids and the `state.json` path |
+| `collect` | Re-check a previous run and fetch `timings.csv` / `report.md` / logs |
+| `hosts` | Print the built-in per-host profiles |
+
+## What runs on the remote
+
+Each job writes a `setup.sh` and `job.pbs` under
+`<workdir-root>/bench-<run-id>/` on the remote, then submits with `qsub`. The
+job `cd`s into that directory and runs:
+
+```bash
+ezpz benchmark --model <MODEL> --outdir "$WORKDIR/bench"
+```
+
+(the same command `ezpz bench-fleet` builds from `--examples` / `--model`).
+`ezpz_setup_env` is sourced first, then the freshly built wheel is installed
+on top with `pip install --no-deps --force-reinstall`, so site packages match
+your checkout rather than the last release on PyPI.
+
+Artifacts land under `<workdir-root>/bench-<run-id>/bench/` (`timings.csv`,
+`report.md`, `<example>.log`) and are copied back to
+`.bench-fleet/<run-id>/<host>/`. A `report.md` and `state.json` are written in
+the local run directory.
+
+## Built-in profiles
+
+| Host | Queue | Nodes | Walltime | Filesystems | Account | Environment |
+|------|-------|-------|----------|-------------|---------|-------------|
+| `aurora` | `debug` | 2 | 01:00:00 | `flare:home` | `AuroraGPT` | `frameworks/2026.1.0`, `CCL_OP_SYNC=1` |
+| `sunspot` | `workq` | 2 | 02:00:00 | `tegu:home` | `datascience` | `frameworks/2026.1.0`, `CCL_OP_SYNC=1` |
+| `polaris` | `debug` | 2 | 01:00:00 | `eagle:home` | `datascience` | `conda/2026-10-01` |
+| `sirius` | `workq` | 1 | 02:00:00 | `home` | `datascience` | CUDA 13 (`conda/2026-10-09` via `ezpz_setup_env`) |
+
+Every field is overridable per invocation:
+
+```bash
+ezpz bench-fleet run aurora --queue capacity --nodes 4 --walltime 04:00:00 --account AuroraGPT
+ezpz bench-fleet run polaris --workdir-root /lus/grand/projects/datascience/$USER/bench
+```
+
+## Options (`run` / `submit`)
+
+| Flag | Description |
+|------|-------------|
+| `HOSTS...` | Subset of `aurora sunspot polaris sirius` (default: all four) |
+| `--examples NAMES` | Comma/space separated examples for `ezpz benchmark --run` |
+| `--model SIZE` | Model size preset forwarded as `--model` |
+| `--nodes`, `--queue`, `--account`, `--walltime`, `--filesystems` | PBS overrides |
+| `--workdir-root PATH` | Remote parent directory for the run directory |
+| `--out-root PATH` | Local directory for fetched artifacts (default `./.bench-fleet/<run-id>`) |
+| `--run-id ID` | Use a specific run id (letters, digits, `.`, `_`, `-` only; also names the remote/local run dir) |
+| `--no-wait` | Return after submitting (`submit` is exactly this) |
+| `--timeout SECONDS` | Max wait for jobs in `run` (default 7200; `0` checks once, negative waits forever) |
+| `--dry-run` | Print the job scripts; build nothing, submit nothing |
+
+`collect` accepts `--out-root` (defaults to the most recent
+`./.bench-fleet/*`) and `--timeout` (default `0`: single check, no waiting).
+
+## Exit behavior
+
+- `run` (waiting) exits non-zero if any host did not finish successfully.
+  The job script propagates the benchmark's exit code through
+  `set -eo pipefail`, so a failing example fails the PBS job and shows up as
+  a non-zero `exit_code`.
+- `submit` and `run --no-wait` exit non-zero only when a host is `failed` or
+  `unreachable`. Successfully queued jobs that are still running exit 0.
+- `collect` exits non-zero while any host has no completed `timings.csv`
+  (e.g. still queued, or the job produced none).
+
+## Recovery and failure modes
+
+State is written to `.bench-fleet/<run-id>/state.json` **after every host
+submission**, so a `run` interrupted while waiting (Ctrl-C, ssh drop) does
+not lose already-submitted job ids:
+
+```bash
+# Recover and keep waiting / collecting after an interrupted run:
+ezpz bench-fleet collect --out-root .bench-fleet/<run-id> --timeout 600
+```
+
+`collect` is idempotent: it re-fetches `timings.csv`, `report.md`,
+`<example>.log`, and `env.json` for each host and rewrites the state, so it
+can be run repeatedly. Already-fetched artifacts are replaced, not mixed.
+
+What a run actually looks like when things go wrong:
+
+| Symptom in report | Meaning | Exit |
+|---|---|---|
+| `unreachable` + SSH error | Host not reachable over `BatchMode` ssh (bad key, down, or jump host). Other hosts continue. | failed/nonzero |
+| `failed` + `qsub: would exceed queue ... limit` | Host reachable, PBS rejected the job; wait for your queue slot and re-run. | failed/nonzero |
+| `failed` + `no bench/timings.csv produced (exit=1)` | Job ran but setup/benchmark aborted (e.g. module/env failure); the log tail is in the report. | failed/nonzero |
+| `done` with `exit_code=0` | Timings and `report.md` fetched to `.bench-fleet/<run-id>/<host>/`. | success |
+| `running`/`-` after `--timeout` | Still queued/running; `collect --timeout N` later. | nonzero |
+
+!!! note "Aurora account"
+    The default Aurora profile targets the `AuroraGPT` project on `debug`.
+    Pass `--account <your-project>` (and `--queue` / `--workdir-root`) if you
+    need to charge a different allocation; `scratch` defaults under
+    `/lus/flare/projects/AuroraGPT/foremans/scratch` for that reason.

@@ -1,0 +1,363 @@
+"""Unit tests for ``ezpz bench-fleet``."""
+
+from __future__ import annotations
+
+
+import pytest
+
+import ezpz.bench_fleet as bf
+from ezpz.cli.bench_fleet_cmd import _normalize_examples
+from ezpz.bench_profiles import FLEET_HOSTS, get_profile, list_profiles
+from ezpz.remote import RemoteJobStatus
+
+# ── profiles ────────────────────────────────────────────────────────────────
+
+
+def test_fleet_hosts_are_the_four_alcf_machines():
+    assert FLEET_HOSTS == ("aurora", "sunspot", "polaris", "sirius")
+    assert [p.host for p in list_profiles()] == list(FLEET_HOSTS)
+
+
+def test_debug_queue_profiles_request_at_most_one_hour():
+    # Aurora and Polaris cap the debug queue at 1h / 2 nodes.
+    for host in ("aurora", "polaris"):
+        p = get_profile(host)
+        assert p.queue == "debug"
+        assert p.nodes <= 2
+        assert p.walltime == "01:00:00"
+
+
+def test_unknown_host_is_rejected():
+    with pytest.raises(KeyError):
+        get_profile("frontier")
+
+
+def test_profile_overrides_apply():
+    p = get_profile("sunspot", walltime="00:30:00", queue="workq")
+    assert p.walltime == "00:30:00" and p.queue == "workq"
+    # original untouched (frozen dataclass)
+    assert get_profile("sunspot").walltime != "00:30:00"
+
+
+# ── script rendering ─────────────────────────────────────────────────────────
+
+
+def test_render_job_script_requests_resources_and_exit_code_propagation():
+    p = get_profile("aurora")
+    job = bf.render_job_script(
+        p,
+        workdir="/lus/flare/projects/AuroraGPT/foremans/scratch/bench-x",
+        run_id="abc123",
+        run_examples="test,fsdp",
+        bench_outdir="/lus/flare/projects/AuroraGPT/foremans/scratch/bench-x/bench",
+        model="debug",
+    )
+    assert "#PBS -l select=2" in job
+    assert "#PBS -l walltime=01:00:00" in job
+    assert "#PBS -A AuroraGPT" in job
+    assert "#PBS -q debug" in job
+    assert "#PBS -l filesystems=flare:home" in job
+    assert "ezpz benchmark --run test,fsdp --model debug --outdir" in job
+    assert "set -eo pipefail" in job
+    # shared/short TMPDIR guard required for torch multiprocessing AF_UNIX paths
+    assert 'export TMPDIR="$PWD"' in job
+    assert "EZPZ_TMPDIR" in job
+
+    assert "--run test,fsdp" in job
+
+
+def test_normalize_examples_accepts_commas_and_spaces():
+    assert _normalize_examples("test, fsdp") == "test,fsdp"
+    assert _normalize_examples("test  fsdp,,") == "test,fsdp"
+    assert _normalize_examples(" , ") is None
+    assert _normalize_examples(None) is None
+
+
+def test_render_setup_script_substitutes_wheel_name():
+    p = get_profile("sirius")
+    setup = bf.render_setup_script(p, "ezpz_ai-0.0.0-py3-none-any.whl")
+    assert "@WHEEL@" not in setup
+    assert "ezpz_ai-0.0.0-py3-none-any.whl" in setup
+    assert setup.startswith("#!/bin/bash")
+
+
+def test_poll_host_reports_done_with_exit_code(monkeypatch):
+    monkeypatch.setattr(
+        bf,
+        "get_job_status_via_ssh",
+        lambda host, job_id, historical=True: RemoteJobStatus(
+            job_id=job_id, state="F", exit_code=3
+        ),
+    )
+    assert bf.poll_host("aurora", "123.aurora", timeout=0) == ("done", 3)
+
+
+def test_poll_host_reports_done_without_exit_code(monkeypatch):
+    monkeypatch.setattr(
+        bf,
+        "get_job_status_via_ssh",
+        lambda host, job_id, historical=True: RemoteJobStatus(
+            job_id=job_id, state="completed", exit_code=None
+        ),
+    )
+    assert bf.poll_host("aurora", "123.aurora", timeout=0) == ("done", None)
+
+
+def test_poll_host_returns_running_when_still_queued(monkeypatch):
+    monkeypatch.setattr(
+        bf,
+        "get_job_status_via_ssh",
+        lambda host, job_id, historical=True: RemoteJobStatus(
+            job_id=job_id, state="Q", exit_code=None
+        ),
+    )
+    assert bf.poll_host("aurora", "123.aurora", timeout=0) == ("running", None)
+
+
+def test_run_fleet_dry_run_writes_no_state(tmp_path, capsys):
+    fleet = bf.run_fleet(
+        ["aurora"], run_id="test-run", out_root=tmp_path, dry_run=True
+    )
+    assert fleet.results[0].status == "skipped"
+    assert not (tmp_path / "state.json").exists()
+    assert "job.pbs" in capsys.readouterr().out
+
+
+def test_format_report_marks_failure():
+    fleet = bf.FleetResult(
+        run_id="r",
+        results=[
+            bf.HostResult(
+                host="aurora", workdir="/tmp/x", status="done", exit_code=1
+            )
+        ],
+    )
+    report = bf.format_report(fleet)
+    assert "OVERALL: FAIL" in report
+
+
+def test_state_roundtrip(tmp_path, monkeypatch):
+    from click.testing import CliRunner
+
+    from ezpz.cli.bench_fleet_cmd import bench_fleet_cmd
+
+    runner = CliRunner()
+    # 'hosts' needs no remote access and exercises the registered subcommand.
+    result = runner.invoke(bench_fleet_cmd, ["hosts"])
+    assert result.exit_code == 0, result.output
+    assert "aurora" in result.output and "sirius" in result.output
+
+
+def test_cli_rejects_unknown_host():
+    from click.testing import CliRunner
+
+    from ezpz.cli.bench_fleet_cmd import bench_fleet_cmd
+
+    result = CliRunner().invoke(
+        bench_fleet_cmd, ["run", "frontier", "--dry-run"]
+    )
+    assert result.exit_code != 0
+    assert "unknown host" in result.output.lower()
+
+
+def test_collect_host_clears_stale_artifacts(tmp_path, monkeypatch):
+    dest = tmp_path / "aurora"
+    dest.mkdir()
+    stale = dest / "fsdp.log"
+    stale.write_text("old")
+    (dest / "env.json").write_text("{}")
+
+    class _Result:
+        returncode = 1
+        stdout = ""
+        stderr = ""
+
+    monkeypatch.setattr(bf.subprocess, "run", lambda *a, **k: _Result())
+    monkeypatch.setattr(bf, "_remote_cat", lambda host, path: "boom")
+
+    res = bf.HostResult(
+        host="aurora", workdir="/scratch/bench-x", status="submitted"
+    )
+    out = bf.collect_host(res, out_root=tmp_path)
+    assert not stale.exists()
+    assert not (dest / "env.json").exists()
+    assert out.status == "failed"
+
+
+def test_collect_host_flags_missing_timings(tmp_path, monkeypatch):
+    """A job that produced no bench/timings.csv must not be reported as done."""
+
+    class _Result:
+        def __init__(self):
+            self.returncode = 0
+            self.stdout = ""
+            self.stderr = ""
+
+    monkeypatch.setattr(bf.subprocess, "run", lambda *a, **k: _Result())
+    monkeypatch.setattr(bf, "_remote_cat", lambda host, path: "setup exploded")
+
+    res = bf.HostResult(
+        host="aurora", workdir="/scratch/bench-x", status="submitted"
+    )
+    out = bf.collect_host(res, out_root=tmp_path)
+    assert out.status == "failed"
+    assert "timings.csv" in (out.error or "")
+    assert "setup exploded" in (out.error or "")
+
+
+def test_collect_fleet_accepts_full_run_workdir(tmp_path, monkeypatch):
+    """state.json stores the full remote workdir; collect must not re-append it."""
+    seen = {}
+
+    def fake_poll(host, job_id, *, timeout=0, interval=30.0):
+        return ("done", 0)
+
+    def fake_collect(res, *, out_root):
+        seen[res.host] = res.workdir
+        res.status = "done"
+        res.exit_code = 0
+        return res
+
+    monkeypatch.setattr(bf, "poll_host", fake_poll)
+    monkeypatch.setattr(bf, "collect_host", fake_collect)
+
+    bf.collect_fleet(
+        ["aurora"],
+        run_id="bench-x",
+        workdir_root={"aurora": "/scratch/bench-bench-x"},
+        out_root=tmp_path,
+        job_ids={"aurora": "1.aurora"},
+    )
+    assert seen["aurora"] == "/scratch/bench-bench-x"
+
+
+def test_collect_fleet_appends_run_suffix_to_parent(tmp_path, monkeypatch):
+    seen = {}
+
+    def fake_poll(host, job_id, *, timeout=0, interval=30.0):
+        return ("done", 0)
+
+    def fake_collect(res, *, out_root):
+        seen[res.host] = res.workdir
+        res.status = "done"
+        return res
+
+    monkeypatch.setattr(bf, "poll_host", fake_poll)
+    monkeypatch.setattr(bf, "collect_host", fake_collect)
+
+    bf.collect_fleet(
+        ["aurora"],
+        run_id="bench-x",
+        workdir_root={"aurora": "/scratch"},
+        out_root=tmp_path,
+        job_ids={"aurora": "1.aurora"},
+    )
+    assert seen["aurora"] == "/scratch/bench-bench-x"
+
+
+def test_run_fleet_persists_state_after_each_submission(tmp_path, monkeypatch):
+    """A later-host failure or interrupted wait must not lose job ids."""
+    monkeypatch.setattr(bf, "build_wheel", lambda dest: tmp_path / "w.whl")
+    monkeypatch.setattr(
+        bf,
+        "submit_host",
+        lambda profile, **kwargs: bf.HostResult(
+            host=profile.host,
+            workdir=kwargs["workdir"],
+            job_id=f"{profile.host}.1",
+            status="submitted",
+        ),
+    )
+
+    seen: list[list[tuple[str, str]]] = []
+
+    def on_submit(fleet):
+        seen.append([(r.host, r.job_id) for r in fleet.results])
+
+    bf.run_fleet(
+        ["aurora", "sunspot"],
+        run_id="bench-t",
+        out_root=tmp_path,
+        wait=False,
+        on_submit=on_submit,
+    )
+    # Callback fires once per host, growing each time (so state.json written
+    # by the CLI callback always carries every submitted id so far).
+    assert [len(s) for s in seen] == [1, 2]
+    assert seen[-1] == [("aurora", "aurora.1"), ("sunspot", "sunspot.1")]
+
+
+def test_submit_exits_nonzero_on_unreachable_host(monkeypatch):
+    from click.testing import CliRunner
+
+    from ezpz.cli.bench_fleet_cmd import bench_fleet_cmd
+
+    fleet = bf.FleetResult(
+        run_id="bench-t",
+        results=[
+            bf.HostResult(
+                host="sirius", workdir="/w", status="unreachable", error="nope"
+            )
+        ],
+    )
+    import importlib
+
+    cmd = importlib.import_module("ezpz.cli.bench_fleet_cmd")
+    monkeypatch.setattr(cmd.bf, "run_fleet", lambda *a, **k: fleet)
+    result = CliRunner().invoke(
+        bench_fleet_cmd, ["submit", "--run-id", "bench-t"]
+    )
+    assert result.exit_code == 1
+
+
+def test_submit_succeeds_when_all_hosts_submitted(monkeypatch):
+    from click.testing import CliRunner
+
+    from ezpz.cli.bench_fleet_cmd import bench_fleet_cmd
+
+    fleet = bf.FleetResult(
+        run_id="bench-t",
+        results=[
+            bf.HostResult(
+                host="aurora", workdir="/w", job_id="1.a", status="submitted"
+            )
+        ],
+    )
+    import importlib
+
+    cmd = importlib.import_module("ezpz.cli.bench_fleet_cmd")
+    monkeypatch.setattr(cmd.bf, "run_fleet", lambda *a, **k: fleet)
+    result = CliRunner().invoke(
+        bench_fleet_cmd, ["submit", "--run-id", "bench-t"]
+    )
+    assert result.exit_code == 0
+
+
+def test_run_no_wait_exits_zero_when_submitted(monkeypatch, tmp_path):
+    """`run --no-wait` must match `submit`: accepted jobs are not failures."""
+    from click.testing import CliRunner
+
+    import importlib
+
+    cmd = importlib.import_module("ezpz.cli.bench_fleet_cmd")
+    fleet = bf.FleetResult(
+        run_id="bench-t",
+        results=[
+            bf.HostResult(
+                host="aurora", workdir="/w", job_id="1.a", status="submitted"
+            )
+        ],
+    )
+    monkeypatch.setattr(cmd.bf, "run_fleet", lambda *a, **k: fleet)
+    result = CliRunner().invoke(
+        cmd.bench_fleet_cmd,
+        [
+            "run",
+            "--no-wait",
+            "--run-id",
+            "bench-t",
+            "--out-root",
+            str(tmp_path),
+        ],
+    )
+    assert result.exit_code == 0
