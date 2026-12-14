@@ -272,7 +272,12 @@ def run_cmd(
         click.echo(
             f"collect later with: ezpz bench-fleet collect --out-root {out_root}"
         )
-    if not fleet.ok and not dry_run:
+    if dry_run:
+        return
+    if wait:
+        if not fleet.ok:
+            raise SystemExit(1)
+    elif any(r.status in {"failed", "unreachable"} for r in fleet.results):
         raise SystemExit(1)
 
 

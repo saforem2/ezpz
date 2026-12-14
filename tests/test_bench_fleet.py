@@ -331,3 +331,33 @@ def test_submit_succeeds_when_all_hosts_submitted(monkeypatch):
         bench_fleet_cmd, ["submit", "--run-id", "bench-t"]
     )
     assert result.exit_code == 0
+
+
+def test_run_no_wait_exits_zero_when_submitted(monkeypatch, tmp_path):
+    """`run --no-wait` must match `submit`: accepted jobs are not failures."""
+    from click.testing import CliRunner
+
+    import importlib
+
+    cmd = importlib.import_module("ezpz.cli.bench_fleet_cmd")
+    fleet = bf.FleetResult(
+        run_id="bench-t",
+        results=[
+            bf.HostResult(
+                host="aurora", workdir="/w", job_id="1.a", status="submitted"
+            )
+        ],
+    )
+    monkeypatch.setattr(cmd.bf, "run_fleet", lambda *a, **k: fleet)
+    result = CliRunner().invoke(
+        cmd.bench_fleet_cmd,
+        [
+            "run",
+            "--no-wait",
+            "--run-id",
+            "bench-t",
+            "--out-root",
+            str(tmp_path),
+        ],
+    )
+    assert result.exit_code == 0
