@@ -23,6 +23,18 @@ ezpz bench-fleet collect --out-root .bench-fleet/<run-id>
 ezpz bench-fleet hosts
 ```
 
+## Requirements
+
+Each host must be reachable without interactive prompts from the machine
+running `bench-fleet`: an `ssh <host>` entry in `~/.ssh/config` (including any
+`ProxyJump`) that authenticates non-interactively (key in agent / `BatchMode`
+clean). Hosts that fail the SSH check are reported as `unreachable` in the
+report and in `state.json` with exit code unset; the rest of the fleet still
+runs. Check reachability with `ssh -o BatchMode=yes <host> true` before a run.
+
+Note Sirius is reached through a `ProxyJump` via Polaris; if Polaris rejects
+the agent or the jump host is down, Sirius is reported `unreachable`.
+
 ## Subcommands
 
 | Command | Description |
