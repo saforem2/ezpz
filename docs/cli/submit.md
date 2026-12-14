@@ -496,7 +496,7 @@ took: 5s
 | PyTorch    | 2.10.0a0+git449b176                                           |
 | ezpz       | 0.11.3                                                        |
 
-| Example    | Status | Wall Time | Steps | Final Loss | Mean dt (s) | Throughput   | W&B                                                                                       |
+| Example    | Status | Wall Time | Steps | Final Loss | dt (s, steady) | Throughput (steady) | W&B                                                                                       |
 |------------|--------|-----------|-------|------------|-------------|--------------|-------------------------------------------------------------------------------------------|
 | test       | ✅      | 2m36s     | 199   | 0.2045     | 0.0151      | —            | [link](https://wandb.ai/aurora_gpt/ezpz.examples.test/runs/1z5ossno)                      |
 | fsdp       | ✅      | 40s       | —     | —          | —           | —            | [link](https://wandb.ai/aurora_gpt/ezpz.examples.fsdp/runs/14qby73f)                      |
