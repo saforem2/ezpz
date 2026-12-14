@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 
 import pytest
 
@@ -497,3 +499,62 @@ def test_state_writer_records_error_field(tmp_path):
     cmd._write_state(tmp_path, "bench-t", fleet)
     saved = __import__("json").loads((tmp_path / "state.json").read_text())
     assert saved["hosts"]["polaris"]["error"] == "boom"
+
+
+def test_metrics_report_builds_table(tmp_path):
+    host_dir = tmp_path / "aurora" / "metrics" / "test"
+    host_dir.mkdir(parents=True)
+    (host_dir / "metrics.jsonl").write_text(
+        json.dumps(
+            {
+                "rank": 0,
+                "metrics": {
+                    "loss": 1.0,
+                    "dtf": 0.01,
+                    "dtb": 0.02,
+                    "tflops": 1.5,
+                    "mfu": 0.25,
+                },
+            }
+        )
+        + "\n"
+    )
+    (tmp_path / "aurora" / "timings.csv").write_text(
+        "name,exit_code,wall_seconds\ntest,0,12\n"
+    )
+    md = bf.metrics_report(tmp_path, hosts=["aurora"])
+    assert "| Host | Example |" in md
+    assert "| aurora | test | 12 | 0.03 | 1.5 | 25.00 | — |" in md
+
+
+def test_collect_metrics_jsonl_downloads_and_redownloads(
+    tmp_path, monkeypatch
+):
+    host_dir = tmp_path / "aurora"
+    host_dir.mkdir()
+    (host_dir / "test.log").write_text(
+        "Metrics JSONL: /remote/outputs/ezpz.examples.test/run/metrics.jsonl\n"
+    )
+    res = bf.HostResult(host="aurora", workdir="/scratch/bench-t")
+    calls = []
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        dest = Path(cmd[-1])
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text('{"rank":0,"metrics":{"loss":1.0}}\n')
+
+        class R:
+            returncode = 0
+            stdout = ""
+            stderr = ""
+
+        return R()
+
+    monkeypatch.setattr(bf.subprocess, "run", fake_run)
+    bf.collect_metrics_jsonl(res, out_root=tmp_path)
+    p = tmp_path / "aurora" / "metrics" / "test" / "metrics.jsonl"
+    assert p.is_file()
+    first = len(calls)
+    bf.collect_metrics_jsonl(res, out_root=tmp_path)
+    assert len(calls) == first * 2  # re-fetch, not skipped

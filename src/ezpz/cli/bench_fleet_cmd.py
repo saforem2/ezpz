@@ -279,6 +279,7 @@ def run_cmd(
         qsub_retry_interval=qsub_retry_interval,
     )
     out_root = out_root or (Path.cwd() / ".bench-fleet" / fleet.run_id)
+    fleet_hosts = [r.host for r in fleet.results]
     if not dry_run:
         _write_state(out_root, fleet.run_id, fleet)
     report = bf.format_report(fleet)
@@ -292,6 +293,11 @@ def run_cmd(
         click.echo(
             f"collect later with: ezpz bench-fleet collect --out-root {out_root}"
         )
+        if wait and any(
+            (out_root / h / bf.METRICS_DIR).is_dir() for h in fleet_hosts
+        ):
+            click.echo("\n## Performance metrics\n")
+            click.echo(bf.metrics_report(out_root, hosts=fleet_hosts))
     if dry_run:
         return
     if wait:
@@ -362,12 +368,26 @@ def submit_cmd(
     help="Run dir containing state.json (default: latest ./.bench-fleet/*).",
 )
 @click.option(
+    "--format",
+    "fmt",
+    type=click.Choice(["report", "metrics", "both"], case_sensitive=False),
+    default="both",
+    show_default=True,
+    help="What to print: status report, performance metrics, or both.",
+)
+@click.option(
+    "--metrics-out",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=None,
+    help="Also write the performance table to this file (for docs include).",
+)
+@click.option(
     "--timeout",
     type=float,
     default=0.0,
     help="Seconds to wait for unfinished jobs (0 = don't wait).",
 )
-def collect_cmd(out_root, timeout) -> None:
+def collect_cmd(out_root, timeout, fmt, metrics_out) -> None:
     """Fetch logs/timings for a previously submitted run and print the report."""
     out_root = out_root or _latest_run()
     if out_root is None:
@@ -402,8 +422,18 @@ def collect_cmd(out_root, timeout) -> None:
             r.exit_code = prior.get("exit_code")
     _write_state(out_root, run_id, fleet)
     report = bf.format_report(fleet)
-    click.echo("\n" + report)
+    if fmt in {"report", "both"}:
+        click.echo("\n" + report)
     (out_root / "report.md").write_text(report + "\n", encoding="utf-8")
+    if fmt in {"metrics", "both"}:
+        metrics_md = bf.metrics_report(out_root, hosts=hosts)
+        if fmt == "metrics":
+            click.echo(metrics_md)
+        else:
+            click.echo("\n## Performance metrics\n")
+            click.echo(metrics_md)
+        if metrics_out:
+            metrics_out.write_text(metrics_md, encoding="utf-8")
     if not fleet.ok:
         raise SystemExit(1)
 

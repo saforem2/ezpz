@@ -102,7 +102,37 @@ ezpz bench-fleet run polaris --workdir-root /lus/grand/projects/datascience/$USE
 | `--qsub-retry-interval SECONDS` | Base delay between queue-limit retries, with linear backoff capped at 60s (default 30) |
 
 `collect` accepts `--out-root` (defaults to the most recent
-`./.bench-fleet/*`) and `--timeout` (default `0`: single check, no waiting).
+`./.bench-fleet/*`), `--timeout` (default `0`: single check, no waiting),
+`--format report|metrics|both` (default `both`) and `--metrics-out`.
+
+## Performance metrics
+
+`collect` also pulls the per-example metrics JSONL written by each run (the
+`Metrics JSONL:` path in the example log, under `outputs/...`) into
+`.bench-fleet/<run-id>/<host>/metrics/<example>/`. From those it builds a
+cross-host performance table with wall time, per-step time, TFLOPS, MFU and
+(where the example records it) tokens/s:
+
+```bash
+# Print the status report plus the performance table
+ezpz bench-fleet collect --out-root .bench-fleet/<run-id> --format both
+
+# Metrics only, and write them somewhere the docs can include
+ezpz bench-fleet collect --out-root .bench-fleet/<run-id> \
+    --format metrics --metrics-out includes/bench-fleet-metrics.md
+```
+
+TFLOPS/MFU are the per-GPU values each example records (fsdp logs
+per-epoch `dt`, so the table uses its `dt_per_step` for step time); MFU is
+rendered as a percentage. Missing values are `—` (the example did not
+record that metric, e.g. `test`/`fsdp` do not log token throughput).
+`--format report` restores the pre-metrics output.
+
+The table below is generated from the latest **released** ezpz-ai 0.42.0
+validation run on Aurora, Sunspot, Polaris, and Sirius (`debug` model, so
+these numbers describe plumbing, not production throughput):
+
+--8<-- "includes/bench-fleet-metrics.md"
 
 ## Exit behavior
 

@@ -69,6 +69,14 @@ METRIC_KEYS: dict[str, dict[str, str | tuple[str, ...]]] = {
 }
 
 
+# Per-step wall time keys used for performance reporting. The report's
+# `METRIC_KEYS[...]["dt"]` is tuned for loss-curve context (e.g. fsdp logs
+# per-epoch `dt`), whereas performance summaries want per-step time.
+PERF_DT_KEYS: dict[str, str | tuple[str, ...]] = {
+    "fsdp": "dt_per_step",
+}
+
+
 # Maps example names to their output directory names under outputs/.
 _EXAMPLE_OUTPUT_DIRS: dict[str, str] = {
     "test": "ezpz.examples.test",
@@ -423,6 +431,48 @@ def generate_report(outdir: Path) -> str:
 
     lines.append("")
     return "\n".join(lines)
+
+
+def example_metrics(outdir: Path) -> dict[str, dict[str, Optional[float]]]:
+    """Extract per-example summary metrics from a benchmark output dir.
+
+    Reuses the same JSONL discovery/parsing as :func:`generate_report`, so
+    metrics line up with the report rows.
+    """
+    timings_path = outdir / "timings.csv"
+    timings = _read_csv(timings_path) if timings_path.exists() else []
+    out: dict[str, dict[str, Optional[float]]] = {}
+    for row in timings:
+        name = row["name"]
+        logfile = outdir / f"{name}.log"
+        example_outdir = _find_outdir_in_log(logfile)
+        if example_outdir is None:
+            example_outdir = _find_outdir_by_name(name)
+        jsonl_path = _find_jsonl(example_outdir) if example_outdir else None
+        entries = _parse_jsonl(jsonl_path) if jsonl_path else []
+        key_map = METRIC_KEYS.get(name, METRIC_KEYS.get("minimal", {}))
+        loss_vals = _extract_metric(entries, key_map.get("loss", "loss"))  # type: ignore[arg-type]
+        dt_key = PERF_DT_KEYS.get(name, key_map.get("dt", "dt"))
+        dt_vals = _extract_metric(entries, dt_key)  # type: ignore[arg-type]
+        tp_key = key_map.get("throughput")
+        tp_vals = _extract_metric(entries, tp_key) if tp_key else []  # type: ignore[arg-type]
+        tflops = _extract_metric(entries, "tflops") or _extract_metric(
+            entries, "train/tflops"
+        )
+        mfu = _extract_metric(entries, "mfu") or _extract_metric(
+            entries, "train/mfu"
+        )
+        out[name] = {
+            "wall_seconds": float(row.get("wall_seconds", 0) or 0),
+            "exit_code": float(row.get("exit_code", 0) or 0),
+            "steps": float(len(entries)) if entries else None,
+            "loss": loss_vals[-1] if loss_vals else None,
+            "mean_dt": statistics.mean(dt_vals) if dt_vals else None,
+            "throughput_tok_s": statistics.mean(tp_vals) if tp_vals else None,
+            "tflops": statistics.mean(tflops) if tflops else None,
+            "mfu": statistics.mean(mfu) if mfu else None,
+        }
+    return out
 
 
 def main() -> None:
