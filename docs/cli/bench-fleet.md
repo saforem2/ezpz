@@ -130,7 +130,14 @@ record that metric, e.g. `test`/`fsdp` do not log token throughput).
 
 The table below is generated from the latest **released** ezpz-ai 0.42.0
 validation run on Aurora, Sunspot, Polaris, and Sirius (`debug` model, so
-these numbers describe plumbing, not production throughput):
+these numbers describe plumbing, not production throughput). It is a
+checked-in snapshot, `includes/bench-fleet-metrics.md`; regenerate it after
+a new run with:
+
+```bash
+ezpz bench-fleet collect --out-root .bench-fleet/<run-id> \
+    --format metrics --metrics-out includes/bench-fleet-metrics.md
+```
 
 --8<-- "includes/bench-fleet-metrics.md"
 
