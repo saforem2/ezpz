@@ -44,6 +44,7 @@ import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
+from collections.abc import Callable
 from pathlib import Path
 
 from ezpz.remote import get_job_status_via_ssh
@@ -477,6 +478,7 @@ def run_fleet(
     timeout: float = 5400,
     dry_run: bool = False,
     model: str | None = None,
+    on_submit: Callable[[FleetResult], None] | None = None,
 ) -> FleetResult:
     """Build one wheel and run the benchmark on *hosts*."""
     run_id = run_id or _now_stamp()
@@ -515,6 +517,10 @@ def run_fleet(
             model=model,
         )
         fleet.results.append(res)
+        if on_submit is not None:
+            # Persist every submitted job id immediately so an interrupted
+            # run (or a later host failure) is recoverable via `collect`.
+            on_submit(fleet)
         print(f"[{host}] {res.status} job={res.job_id or '-'}", flush=True)
     if dry_run or not wait:
         return fleet

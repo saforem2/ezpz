@@ -253,3 +253,81 @@ def test_collect_fleet_appends_run_suffix_to_parent(tmp_path, monkeypatch):
         job_ids={"aurora": "1.aurora"},
     )
     assert seen["aurora"] == "/scratch/bench-bench-x"
+
+
+def test_run_fleet_persists_state_after_each_submission(tmp_path, monkeypatch):
+    """A later-host failure or interrupted wait must not lose job ids."""
+    monkeypatch.setattr(bf, "build_wheel", lambda dest: tmp_path / "w.whl")
+    monkeypatch.setattr(
+        bf,
+        "submit_host",
+        lambda profile, **kwargs: bf.HostResult(
+            host=profile.host,
+            workdir=kwargs["workdir"],
+            job_id=f"{profile.host}.1",
+            status="submitted",
+        ),
+    )
+
+    seen: list[list[tuple[str, str]]] = []
+
+    def on_submit(fleet):
+        seen.append([(r.host, r.job_id) for r in fleet.results])
+
+    bf.run_fleet(
+        ["aurora", "sunspot"],
+        run_id="bench-t",
+        out_root=tmp_path,
+        wait=False,
+        on_submit=on_submit,
+    )
+    # Callback fires once per host, growing each time (so state.json written
+    # by the CLI callback always carries every submitted id so far).
+    assert [len(s) for s in seen] == [1, 2]
+    assert seen[-1] == [("aurora", "aurora.1"), ("sunspot", "sunspot.1")]
+
+
+def test_submit_exits_nonzero_on_unreachable_host(monkeypatch):
+    from click.testing import CliRunner
+
+    from ezpz.cli.bench_fleet_cmd import bench_fleet_cmd
+
+    fleet = bf.FleetResult(
+        run_id="bench-t",
+        results=[
+            bf.HostResult(
+                host="sirius", workdir="/w", status="unreachable", error="nope"
+            )
+        ],
+    )
+    import importlib
+
+    cmd = importlib.import_module("ezpz.cli.bench_fleet_cmd")
+    monkeypatch.setattr(cmd.bf, "run_fleet", lambda *a, **k: fleet)
+    result = CliRunner().invoke(
+        bench_fleet_cmd, ["submit", "--run-id", "bench-t"]
+    )
+    assert result.exit_code == 1
+
+
+def test_submit_succeeds_when_all_hosts_submitted(monkeypatch):
+    from click.testing import CliRunner
+
+    from ezpz.cli.bench_fleet_cmd import bench_fleet_cmd
+
+    fleet = bf.FleetResult(
+        run_id="bench-t",
+        results=[
+            bf.HostResult(
+                host="aurora", workdir="/w", job_id="1.a", status="submitted"
+            )
+        ],
+    )
+    import importlib
+
+    cmd = importlib.import_module("ezpz.cli.bench_fleet_cmd")
+    monkeypatch.setattr(cmd.bf, "run_fleet", lambda *a, **k: fleet)
+    result = CliRunner().invoke(
+        bench_fleet_cmd, ["submit", "--run-id", "bench-t"]
+    )
+    assert result.exit_code == 0

@@ -52,6 +52,16 @@ def _read_state(out_root: Path) -> dict:
     return json.loads(_state_path(out_root).read_text(encoding="utf-8"))
 
 
+def _state_writer(out_root: Path | None):
+    """Persist state as soon as each host is submitted (recoverable collect)."""
+
+    def _write(fleet) -> None:
+        target = out_root or (Path.cwd() / ".bench-fleet" / fleet.run_id)
+        _write_state(target, fleet.run_id, fleet)
+
+    return _write
+
+
 def _latest_run() -> Path | None:
     base = Path.cwd() / ".bench-fleet"
     if not base.is_dir():
@@ -246,6 +256,7 @@ def run_cmd(
         timeout=timeout,
         dry_run=dry_run,
         model=model,
+        on_submit=None if dry_run else _state_writer(out_root),
     )
     out_root = out_root or (Path.cwd() / ".bench-fleet" / fleet.run_id)
     if not dry_run:
@@ -302,13 +313,15 @@ def submit_cmd(
         wait=False,
         dry_run=dry_run,
         model=model,
+        on_submit=None if dry_run else _state_writer(out_root),
     )
     out_root = out_root or (Path.cwd() / ".bench-fleet" / fleet.run_id)
     if not dry_run:
-        _write_state(out_root, fleet.run_id, fleet)
         click.echo(f"\nstate: {_state_path(out_root)}")
     click.echo(fleet.summary())
-    if not dry_run and not fleet.ok:
+    if not dry_run and any(
+        r.status in {"failed", "unreachable"} for r in fleet.results
+    ):
         raise SystemExit(1)
 
 
