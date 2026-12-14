@@ -98,9 +98,48 @@ ezpz bench-fleet run polaris --workdir-root /lus/grand/projects/datascience/$USE
 | `--no-wait` | Return after submitting (`submit` is exactly this) |
 | `--timeout SECONDS` | Max wait for jobs in `run` (default 7200; `0` checks once, negative waits forever) |
 | `--dry-run` | Print the job scripts; build nothing, submit nothing |
+| `--qsub-retries N` | Retries when PBS rejects qsub because the per-user queued-job limit is hit (default 20; `0` disables) |
+| `--qsub-retry-interval SECONDS` | Base delay between queue-limit retries, with linear backoff capped at 60s (default 30) |
 
 `collect` accepts `--out-root` (defaults to the most recent
-`./.bench-fleet/*`) and `--timeout` (default `0`: single check, no waiting).
+`./.bench-fleet/*`), `--timeout` (default `0`: single check, no waiting),
+`--format report|metrics|both` (default `both`) and `--metrics-out`.
+
+## Performance metrics
+
+`collect` also pulls the per-example metrics JSONL written by each run (the
+`Metrics JSONL:` path in the example log, under `outputs/...`) into
+`.bench-fleet/<run-id>/<host>/metrics/<example>/`. From those it builds a
+cross-host performance table with wall time, per-step time, TFLOPS, MFU and
+(where the example records it) tokens/s:
+
+```bash
+# Print the status report plus the performance table
+ezpz bench-fleet collect --out-root .bench-fleet/<run-id> --format both
+
+# Metrics only, and write them somewhere the docs can include
+ezpz bench-fleet collect --out-root .bench-fleet/<run-id> \
+    --format metrics --metrics-out includes/bench-fleet-metrics.md
+```
+
+TFLOPS/MFU are the per-GPU values each example records (fsdp logs
+per-epoch `dt`, so the table uses its `dt_per_step` for step time); MFU is
+rendered as a percentage. Missing values are `—` (the example did not
+record that metric, e.g. `test`/`fsdp` do not log token throughput).
+`--format report` restores the pre-metrics output.
+
+The table below is generated from the latest **released** ezpz-ai 0.42.0
+validation run on Aurora, Sunspot, Polaris, and Sirius (`debug` model, so
+these numbers describe plumbing, not production throughput). It is a
+checked-in snapshot, `includes/bench-fleet-metrics.md`; regenerate it after
+a new run with:
+
+```bash
+ezpz bench-fleet collect --out-root .bench-fleet/<run-id> \
+    --format metrics --metrics-out includes/bench-fleet-metrics.md
+```
+
+--8<-- "includes/bench-fleet-metrics.md"
 
 ## Exit behavior
 
@@ -127,13 +166,16 @@ ezpz bench-fleet collect --out-root .bench-fleet/<run-id> --timeout 600
 `collect` is idempotent: it re-fetches `timings.csv`, `report.md`,
 `<example>.log`, and `env.json` for each host and rewrites the state, so it
 can be run repeatedly. Already-fetched artifacts are replaced, not mixed.
+Hosts that failed before qsub keep their original status and error text from
+`state.json` (now including the `error` field), so a failed submission is
+not silently relabeled.
 
 What a run actually looks like when things go wrong:
 
 | Symptom in report | Meaning | Exit |
 |---|---|---|
 | `unreachable` + SSH error | Host not reachable over `BatchMode` ssh (bad key, down, or jump host). Other hosts continue. | failed/nonzero |
-| `failed` + `qsub: would exceed queue ... limit` | Host reachable, PBS rejected the job; wait for your queue slot and re-run. | failed/nonzero |
+| `failed` + `qsub: would exceed queue ... limit` | Host reachable, but the per-user queued-job limit was hit. `run`/`submit` retry this by default (see `--qsub-retries`); if it still fails, the error is saved in `state.json` and other hosts continue. | failed/nonzero |
 | `failed` + `no bench/timings.csv produced (exit=1)` | Job ran but setup/benchmark aborted (e.g. module/env failure); the log tail is in the report. | failed/nonzero |
 | `done` with `exit_code=0` | Timings and `report.md` fetched to `.bench-fleet/<run-id>/<host>/`. | success |
 | `running`/`-` after `--timeout` | Still queued/running; `collect --timeout N` later. | nonzero |

@@ -39,6 +39,7 @@ def _write_state(out_root: Path, run_id: str, fleet) -> None:
                 "workdir": r.workdir,
                 "status": r.status,
                 "exit_code": r.exit_code,
+                "error": r.error,
             }
             for r in fleet.results
         },
@@ -177,6 +178,21 @@ _common_options = [
         help="Override PBS filesystems= on every host.",
     ),
     click.option(
+        "--qsub-retries",
+        type=int,
+        default=20,
+        show_default=True,
+        help="Retries when PBS rejects qsub for the per-user queued-job "
+        "limit (0 disables).",
+    ),
+    click.option(
+        "--qsub-retry-interval",
+        type=float,
+        default=30.0,
+        show_default=True,
+        help="Base seconds between qsub queue-limit retries (linear backoff).",
+    ),
+    click.option(
         "--run-id",
         default=None,
         help="Name for this run (default: timestamp).",
@@ -237,6 +253,8 @@ def run_cmd(
     timeout,
     dry_run,
     model,
+    qsub_retries,
+    qsub_retry_interval,
 ) -> None:
     """Build a wheel, submit the benchmark to each host, collect results."""
     _validate_run_id(run_id)
@@ -257,8 +275,11 @@ def run_cmd(
         dry_run=dry_run,
         model=model,
         on_submit=None if dry_run else _state_writer(out_root),
+        qsub_retries=qsub_retries,
+        qsub_retry_interval=qsub_retry_interval,
     )
     out_root = out_root or (Path.cwd() / ".bench-fleet" / fleet.run_id)
+    fleet_hosts = [r.host for r in fleet.results]
     if not dry_run:
         _write_state(out_root, fleet.run_id, fleet)
     report = bf.format_report(fleet)
@@ -272,6 +293,11 @@ def run_cmd(
         click.echo(
             f"collect later with: ezpz bench-fleet collect --out-root {out_root}"
         )
+        if wait and any(
+            (out_root / h / bf.METRICS_DIR).is_dir() for h in fleet_hosts
+        ):
+            click.echo("\n## Performance metrics\n")
+            click.echo(bf.metrics_report(out_root, hosts=fleet_hosts))
     if dry_run:
         return
     if wait:
@@ -301,6 +327,8 @@ def submit_cmd(
     run_id,
     dry_run,
     model,
+    qsub_retries,
+    qsub_retry_interval,
 ) -> None:
     """Submit without waiting. Prints job ids; collect with `bench-fleet collect`."""
     _validate_run_id(run_id)
@@ -319,6 +347,8 @@ def submit_cmd(
         dry_run=dry_run,
         model=model,
         on_submit=None if dry_run else _state_writer(out_root),
+        qsub_retries=qsub_retries,
+        qsub_retry_interval=qsub_retry_interval,
     )
     out_root = out_root or (Path.cwd() / ".bench-fleet" / fleet.run_id)
     if not dry_run:
@@ -338,12 +368,26 @@ def submit_cmd(
     help="Run dir containing state.json (default: latest ./.bench-fleet/*).",
 )
 @click.option(
+    "--format",
+    "fmt",
+    type=click.Choice(["report", "metrics", "both"], case_sensitive=False),
+    default="both",
+    show_default=True,
+    help="What to print: status report, performance metrics, or both.",
+)
+@click.option(
+    "--metrics-out",
+    type=click.Path(dir_okay=False, path_type=Path),
+    default=None,
+    help="Also write the performance table to this file (for docs include).",
+)
+@click.option(
     "--timeout",
     type=float,
     default=0.0,
     help="Seconds to wait for unfinished jobs (0 = don't wait).",
 )
-def collect_cmd(out_root, timeout) -> None:
+def collect_cmd(out_root, timeout, fmt, metrics_out) -> None:
     """Fetch logs/timings for a previously submitted run and print the report."""
     out_root = out_root or _latest_run()
     if out_root is None:
@@ -365,10 +409,31 @@ def collect_cmd(out_root, timeout) -> None:
         job_ids=job_ids,
         poll_timeout=timeout,
     )
+    # Hosts that never got a job id keep the submission failure recorded in
+    # state.json; without this, collect would relabel them `pending` and
+    # blank the report.
+    for r in fleet.results:
+        if r.job_id:
+            continue
+        prior = state["hosts"].get(r.host) or {}
+        if prior.get("status") in {"failed", "unreachable", "skipped"}:
+            r.status = prior["status"]
+            r.error = prior.get("error") or r.error
+            r.exit_code = prior.get("exit_code")
     _write_state(out_root, run_id, fleet)
     report = bf.format_report(fleet)
-    click.echo("\n" + report)
+    if fmt in {"report", "both"}:
+        click.echo("\n" + report)
     (out_root / "report.md").write_text(report + "\n", encoding="utf-8")
+    if fmt in {"metrics", "both"}:
+        metrics_md = bf.metrics_report(out_root, hosts=hosts)
+        if fmt == "metrics":
+            click.echo(metrics_md)
+        else:
+            click.echo("\n## Performance metrics\n")
+            click.echo(metrics_md)
+        if metrics_out:
+            metrics_out.write_text(metrics_md, encoding="utf-8")
     if not fleet.ok:
         raise SystemExit(1)
 

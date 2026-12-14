@@ -12,6 +12,7 @@ failure glyph.
 from __future__ import annotations
 
 import csv
+import json
 from pathlib import Path
 
 from ezpz.examples.report import generate_report
@@ -162,3 +163,68 @@ def test_missing_log_file_is_plain_failure(tmp_path: Path) -> None:
 
     assert "❌ (143)" in report
     assert "ezpz#266" not in report
+
+
+def test_example_metrics_reads_jsonl(tmp_path: Path) -> None:
+    from ezpz.examples.report import example_metrics
+
+    out = tmp_path / "bench"
+    out.mkdir()
+    (out / "timings.csv").write_text(
+        "name,exit_code,wall_seconds\ntest,0,60\nfsdp,0,45\n",
+        encoding="utf-8",
+    )
+    run_test = tmp_path / "run_test"
+    run_test.mkdir()
+    run_fsdp = tmp_path / "run_fsdp"
+    run_fsdp.mkdir()
+    (out / "test.log").write_text(
+        f"Outputs will be saved to {run_test}\n", encoding="utf-8"
+    )
+    (out / "fsdp.log").write_text(
+        f"Outputs will be saved to {run_fsdp}\n", encoding="utf-8"
+    )
+    test_entries = [
+        {
+            "rank": 0,
+            "metrics": {
+                "iter": i,
+                "loss": 2.0 / (i + 1),
+                "dtf": 0.01,
+                "dtb": 0.02,
+                "tflops": 1.5,
+                "mfu": 0.25,
+            },
+        }
+        for i in range(4)
+    ]
+    (run_test / "metrics.jsonl").write_text(
+        "\n".join(json.dumps(e) for e in test_entries) + "\n",
+        encoding="utf-8",
+    )
+    fsdp_entries = [
+        {
+            "rank": 0,
+            "metrics": {
+                "epoch": i + 1,
+                "dt": 10.0,
+                "dt_per_step": 0.02,
+                "train_loss": 1.0,
+                "tflops": 2.0,
+                "mfu": 0.5,
+            },
+        }
+        for i in range(3)
+    ]
+    (run_fsdp / "metrics-0.jsonl").write_text(
+        "\n".join(json.dumps(e) for e in fsdp_entries) + "\n",
+        encoding="utf-8",
+    )
+    m = example_metrics(out)
+    assert m["test"]["steps"] == 4
+    assert abs(m["test"]["mean_dt"] - 0.03) < 1e-9
+    assert m["test"]["tflops"] == 1.5
+    assert m["test"]["mfu"] == 0.25
+    # fsdp logs per-epoch `dt`; perf summary must use `dt_per_step`.
+    assert m["fsdp"]["mean_dt"] == 0.02
+    assert m["fsdp"]["loss"] == 1.0

@@ -53,6 +53,21 @@ from ezpz.bench_profiles import HostProfile, get_profile
 
 _SAFE_TOKEN = re.compile(r"[A-Za-z0-9._-]+")
 
+# PBS rejects a submission *before* queueing when the per-user queued-job
+# limit is hit (observed: ``qsub: would exceed queue generic's per-user
+# limit of jobs in 'Q' state``). Unlike other qsub failures, this one is
+# safe to retry: the job was not accepted at all.
+_QUEUE_LIMIT_RE = re.compile(
+    r"would exceed queue .*per-user limit of jobs|queue.*per-user limit"
+    r"|queued_jobs_threshold|too many queued jobs",
+    re.IGNORECASE,
+)
+_RETRY_BACKOFF_CAP_S = 60.0
+
+
+def _is_queue_limit_error(text: str) -> bool:
+    return bool(_QUEUE_LIMIT_RE.search(text or ""))
+
 
 def validate_run_id(run_id: str) -> str:
     """Reject run ids that would break PBS directives or remote paths."""
@@ -72,6 +87,8 @@ __all__ = [
     "submit_host",
     "poll_host",
     "collect_host",
+    "collect_metrics_jsonl",
+    "metrics_report",
     "run_fleet",
     "collect_fleet",
     "format_report",
@@ -262,6 +279,8 @@ def submit_host(
     run_examples: str | None,
     dry_run: bool = False,
     model: str | None = None,
+    qsub_retries: int = 20,
+    qsub_retry_interval: float = 30.0,
 ) -> HostResult:
     """Stage the wheel + scripts on *profile.host* and submit the job."""
     res = HostResult(host=profile.host, workdir=workdir)
@@ -324,23 +343,34 @@ def submit_host(
             res.error = f"upload {name}: {proc.stderr.strip()[:300]}"
             return res
 
-    qsub = _ssh(
-        profile.host,
-        f"cd {shlex_quote(workdir)} && {QSUB} job.pbs",
-        timeout=120,
-    )
-    if qsub.returncode != 0:
-        res.status = "failed"
-        res.error = f"qsub: {(qsub.stderr or qsub.stdout).strip()[:400]}"
+    attempt = 0
+    while True:
+        attempt += 1
+        qsub = _ssh(
+            profile.host,
+            f"cd {shlex_quote(workdir)} && {QSUB} job.pbs",
+            timeout=120,
+        )
+        if qsub.returncode != 0:
+            message = (qsub.stderr or qsub.stdout).strip()[:400]
+            if not (
+                attempt <= qsub_retries and _is_queue_limit_error(message)
+            ):
+                res.status = "failed"
+                res.error = f"qsub: {message}"
+                return res
+            time.sleep(
+                min(_RETRY_BACKOFF_CAP_S, qsub_retry_interval * attempt)
+            )
+            continue
+        job_id = qsub.stdout.strip().split()[0] if qsub.stdout.strip() else None
+        if not job_id:
+            res.status = "failed"
+            res.error = f"qsub produced no job id: stdout={qsub.stdout!r} stderr={qsub.stderr!r}"
+            return res
+        res.job_id = job_id
+        res.status = "submitted"
         return res
-    job_id = qsub.stdout.strip().split()[0] if qsub.stdout.strip() else None
-    if not job_id:
-        res.status = "failed"
-        res.error = f"qsub produced no job id: stdout={qsub.stdout!r} stderr={qsub.stderr!r}"
-        return res
-    res.job_id = job_id
-    res.status = "submitted"
-    return res
 
 
 def poll_host(
@@ -479,6 +509,8 @@ def run_fleet(
     dry_run: bool = False,
     model: str | None = None,
     on_submit: Callable[[FleetResult], None] | None = None,
+    qsub_retries: int = 20,
+    qsub_retry_interval: float = 30.0,
 ) -> FleetResult:
     """Build one wheel and run the benchmark on *hosts*."""
     run_id = run_id or _now_stamp()
@@ -515,6 +547,8 @@ def run_fleet(
             run_examples=run_examples,
             dry_run=dry_run,
             model=model,
+            qsub_retries=qsub_retries,
+            qsub_retry_interval=qsub_retry_interval,
         )
         fleet.results.append(res)
         if on_submit is not None:
@@ -539,6 +573,7 @@ def run_fleet(
         print(f"[{res.host}] finished state={state} exit={code}", flush=True)
         if state == "done":
             collect_host(res, out_root=out_root)
+            collect_metrics_jsonl(res, out_root=out_root)
         else:
             print(
                 f"[{res.host}] still {state}; collect later with `ezpz bench-fleet collect`",
@@ -596,6 +631,7 @@ def collect_fleet(
             done = True
         if done:
             collect_host(res, out_root=out_root)
+            collect_metrics_jsonl(res, out_root=out_root)
         else:
             res.error = "job not finished; re-run with --timeout > 0 to wait"
         fleet.results.append(res)
@@ -626,6 +662,136 @@ def format_report(fleet: FleetResult) -> str:
             lines.append("")
     lines.append("OVERALL: " + ("PASS" if fleet.ok else "FAIL"))
     return "\n".join(lines) + "\n"
+
+
+METRICS_DIR = "metrics"
+
+
+def collect_metrics_jsonl(res: HostResult, *, out_root: Path) -> Path:
+    """Fetch metrics JSONL files discovered in *res*'s per-example logs.
+
+    Walks ``<out_root>/<host>/<example>.log``, locates the remote
+    ``Metrics JSONL:`` path emitted by each example, and copies those JSONL
+    files into ``<out_root>/<host>/metrics/<example>/<basename>``. This is
+    the input for the cross-host performance table; it is independent of
+    ``timings.csv`` and may be absent (e.g. example produced no metrics).
+    """
+    host_dir = out_root / res.host
+    metrics_root = host_dir / METRICS_DIR
+    if metrics_root.exists():
+        shutil.rmtree(metrics_root)
+    if not host_dir.is_dir():
+        return metrics_root
+    pattern = re.compile(r"Metrics JSONL:\s*(\S+)")
+    for log in sorted(host_dir.glob("*.log")):
+        text = log.read_text(encoding="utf-8", errors="replace")
+        matches = pattern.findall(text)
+        if not matches:
+            continue
+        example = log.stem
+        dest_dir = metrics_root / example
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        for remote_path in dict.fromkeys(matches):
+            dest = dest_dir / posixpath.basename(remote_path)
+            if dest.exists():
+                continue
+            cp = subprocess.run(
+                [
+                    "scp",
+                    "-q",
+                    "-o",
+                    "BatchMode=yes",
+                    "-o",
+                    "ConnectTimeout=30",
+                    f"{res.host}:{remote_path}",
+                    str(dest),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=300,
+                check=False,
+            )
+            if cp.returncode != 0 and not dest.exists():
+                continue
+    return metrics_root
+
+
+def _perf_value(values: list[float]) -> str:
+    if not values:
+        return "—"
+    return f"{sum(values) / len(values):.4g}"
+
+
+def metrics_report(out_root: Path, *, hosts: list[str] | None = None) -> str:
+    """Build a cross-host performance table from collected metrics JSONL.
+
+    Columns: host, example, wall time, mean dt, TFLOPS, MFU (%),
+    throughput (tok/s, when the example records it). Values are means over
+    rank-0 JSONL entries; TFLOPS/MFU are as recorded by the example (they
+    are already per-GPU), and MFU is stored as a fraction and rendered as
+    a percentage.
+    """
+    from ezpz.examples.report import (
+        METRIC_KEYS,
+        PERF_DT_KEYS,
+        _extract_metric,
+        _parse_jsonl,
+    )
+
+    hosts = hosts or sorted(p.name for p in out_root.iterdir() if p.is_dir())
+    lines = [
+        "| Host | Example | Wall (s) | Mean dt (s) | TFLOPS | MFU (%) | tok/s |",
+        "|------|---------|---------:|------------:|-------:|--------:|------:|",
+    ]
+    for host in hosts:
+        metrics_root = out_root / host / METRICS_DIR
+        if not metrics_root.is_dir():
+            continue
+        for example_dir in sorted(p for p in metrics_root.iterdir() if p.is_dir()):
+            entries: list[dict] = []
+            for jsonl in sorted(example_dir.glob("*.jsonl")):
+                entries.extend(_parse_jsonl(jsonl))
+            if not entries:
+                continue
+            key_map = METRIC_KEYS.get(
+                example_dir.name, METRIC_KEYS.get("minimal", {})
+            )
+            dt_key = PERF_DT_KEYS.get(example_dir.name, key_map.get("dt", "dt"))
+            dts = _extract_metric(entries, dt_key)
+            tflops = _extract_metric(entries, "tflops") or _extract_metric(
+                entries, "train/tflops"
+            )
+            mfu = _extract_metric(entries, "mfu") or _extract_metric(
+                entries, "train/mfu"
+            )
+            tp_key = key_map.get("throughput")
+            tps = _extract_metric(entries, tp_key) if tp_key else []
+            mfu_str = (
+                f"{100.0 * sum(mfu) / len(mfu):.2f}" if mfu else "—"
+            )
+            lines.append(
+                f"| {host} | {example_dir.name} | "
+                f"{_perf_value(_wall_seconds(out_root, host, example_dir.name))} | "
+                f"{_perf_value(dts)} | {_perf_value(tflops)} | {mfu_str} | "
+                f"{_perf_value(tps)} |"
+            )
+    return "\n".join(lines) + "\n"
+
+
+def _wall_seconds(out_root: Path, host: str, example: str) -> list[float]:
+    csv_path = out_root / host / "timings.csv"
+    if not csv_path.is_file():
+        return []
+    import csv as _csv
+
+    with csv_path.open(newline="", encoding="utf-8") as f:
+        for row in _csv.DictReader(f):
+            if row.get("name") == example:
+                try:
+                    return [float(row.get("wall_seconds", 0) or 0)]
+                except ValueError:
+                    return []
+    return []
 
 
 def host_table() -> str:
