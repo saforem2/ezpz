@@ -740,9 +740,10 @@ def metrics_report(out_root: Path, *, hosts: list[str] | None = None) -> str:
     records so one-time setup and periodic spikes do not distort them.
     """
     from ezpz.examples.report import (
-        METRIC_KEYS,
         PERF_DT_KEYS,
+        _extract_first_metric,
         _extract_metric,
+        _metric_key_candidates,
         _parse_jsonl,
         _summarize_metric,
     )
@@ -766,19 +767,24 @@ def metrics_report(out_root: Path, *, hosts: list[str] | None = None) -> str:
                 entries.extend(_parse_jsonl(jsonl))
             if not entries:
                 continue
-            key_map = METRIC_KEYS.get(
-                example_dir.name, METRIC_KEYS.get("minimal", {})
-            )
-            dt_key = PERF_DT_KEYS.get(example_dir.name, key_map.get("dt", "dt"))
-            dts = _extract_metric(entries, dt_key)
+            dt_key = PERF_DT_KEYS.get(example_dir.name)
+            if dt_key is not None:
+                dts = _extract_metric(entries, dt_key)
+            else:
+                dts = _extract_first_metric(
+                    entries,
+                    _metric_key_candidates(example_dir.name, "dt"),
+                )
             tflops = _extract_metric(entries, "tflops") or _extract_metric(
                 entries, "train/tflops"
             )
             mfu = _extract_metric(entries, "mfu") or _extract_metric(
                 entries, "train/mfu"
             )
-            tp_key = key_map.get("throughput")
-            tps = _extract_metric(entries, tp_key) if tp_key else []
+            tps = _extract_first_metric(
+                entries,
+                _metric_key_candidates(example_dir.name, "throughput"),
+            )
             # compute_mfu() already returns percent (0-100); do not rescale.
             lines.append(
                 f"| {host} | {example_dir.name} | "
