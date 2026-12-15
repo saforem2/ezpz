@@ -14,6 +14,9 @@ invocations verified on 2026-12-11/12:
   The default ``conda/2025-09-25`` module ships a transformers too old for
   the ``peft``/4-bit stack and breaks ``hf``/``hf_trainer``; always load the
   newer module first so ``ezpz_setup_env`` builds its venv on top of it.
+  The ALCF-documented ``AWS Libfabric`` NCCL transport is enabled explicitly:
+  without it, multi-node jobs fall back to sockets and FSDP/ViT step times
+  are 3-4x slower (see bench-fleet issue #343).
 * **sirius**: ``ezpz_setup_env`` already selects ``conda/2026-10-09`` (the
   CUDA-13 build); no extra pinning needed.
 
@@ -89,6 +92,36 @@ conda activate base
 # CONDA_PREFIX is now set, so ezpz_setup_env builds its venv on top of this
 # conda instead of falling back to the default (and broken) 2025-09-25.
 source <(curl -fsSL https://ezpz.cool/utils.sh) && ezpz_setup_env
+
+# ALCF-recommended NCCL transport for Polaris. The conda module does not
+# select the AWS OFI plugin, so without these exports NCCL silently falls
+# back to sockets (3-4x slower for FSDP/ViT across nodes; see #343).
+# https://docs.alcf.anl.gov/polaris/applications-and-libraries/libraries/nccl/
+_ofi_root=/soft/libraries/aws-ofi-nccl/v1.9.1-aws
+_libfabric_root=/opt/cray/libfabric/2.3.1
+if [ -z "${NCCL_NET:-}" ] || [ "${NCCL_NET}" = "AWS Libfabric" ]; then
+  if [ ! -d "${_ofi_root}/lib" ] || [ ! -d "${_libfabric_root}/lib64" ]; then
+    echo "bench-fleet: AWS OFI NCCL plugin or libfabric not found" >&2
+    echo "  plugin: ${_ofi_root}/lib" >&2
+    echo "  libfabric: ${_libfabric_root}/lib64" >&2
+    return 1
+  fi
+  export NCCL_NET="AWS Libfabric"
+  # libnccl-net.so needs libfabric.so.1, which is not on the default loader
+  # path even though the plugin's own .la file names /opt/cray/libfabric.
+  export LD_LIBRARY_PATH="${_ofi_root}/lib:/soft/libraries/hwloc/lib:${_libfabric_root}/lib64${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+  export FI_CXI_DISABLE_HOST_REGISTER="${FI_CXI_DISABLE_HOST_REGISTER:-1}"
+  export FI_MR_CACHE_MONITOR="${FI_MR_CACHE_MONITOR:-userfaultfd}"
+  export FI_CXI_DEFAULT_CQ_SIZE="${FI_CXI_DEFAULT_CQ_SIZE:-131072}"
+else
+  # An explicit non-OFI NCCL_NET (e.g. Socket) must also keep the plugin
+  # off LD_LIBRARY_PATH, or the selection can still load it.
+  echo "bench-fleet: honoring NCCL_NET=${NCCL_NET}; not adding AWS OFI paths"
+fi
+export NCCL_NET_GDR_LEVEL="${NCCL_NET_GDR_LEVEL:-PHB}"
+export NCCL_CROSS_NIC="${NCCL_CROSS_NIC:-1}"
+export NCCL_COLLNET_ENABLE="${NCCL_COLLNET_ENABLE:-1}"
+unset _ofi_root _libfabric_root
 """
     + _UV_INSTALL
 )
@@ -172,7 +205,7 @@ _PROFILES: dict[str, HostProfile] = {
         walltime="01:00:00",
         filesystems="eagle:home",
         setup_script=_POLARIS_SETUP,
-        notes="A100; conda/2026-10-01 (2025-09-25 breaks hf/hf_trainer); eagle:home",
+        notes="A100; conda/2026-10-01; AWS OFI NCCL; eagle:home",
         workdir_root="/lus/eagle/projects/datascience/foremans/scratch",
     ),
     "sirius": HostProfile(

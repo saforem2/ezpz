@@ -74,8 +74,20 @@ the local run directory.
 |------|-------|-------|----------|-------------|---------|-------------|
 | `aurora` | `debug` | 2 | 01:00:00 | `flare:home` | `AuroraGPT` | `frameworks/2026.1.0`, `CCL_OP_SYNC=1` |
 | `sunspot` | `workq` | 2 | 02:00:00 | `tegu:home` | `datascience` | `frameworks/2026.1.0`, `CCL_OP_SYNC=1` |
-| `polaris` | `debug` | 2 | 01:00:00 | `eagle:home` | `datascience` | `conda/2026-10-01` |
+| `polaris` | `debug` | 2 | 01:00:00 | `eagle:home` | `datascience` | `conda/2026-10-01`, AWS OFI NCCL (`NCCL_NET="AWS Libfabric"`) |
 | `sirius` | `workq` | 1 | 02:00:00 | `home` | `datascience` | CUDA 13 (`conda/2026-10-09` via `ezpz_setup_env`) |
+
+Polaris jobs use ALCF's [documented NCCL transport
+settings](https://docs.alcf.anl.gov/polaris/applications-and-libraries/libraries/nccl/):
+`NCCL_NET="AWS Libfabric"` plus the `libnccl-net` plugin and its
+`libfabric`/`hwloc` dependencies. The `conda` module sets `NCCL_HOME` but
+does not select the plugin, so without these exports multi-node jobs
+silently fall back to sockets; that made FSDP/ViT 3-4x slower across two
+nodes in the investigation of #343. The setup fails fast if the plugin or
+`libfabric` is missing rather than silently falling back to sockets. If a
+workload ever hits an OFI-related hang, set `NCCL_NET=Socket` in that job's
+environment: an explicit non-OFI `NCCL_NET` keeps the plugin off
+`LD_LIBRARY_PATH` as well as selecting the socket transport.
 
 Every field is overridable per invocation:
 

@@ -29,6 +29,28 @@ def test_debug_queue_profiles_request_at_most_one_hour():
         assert p.walltime == "01:00:00"
 
 
+def test_polaris_setup_enables_aws_ofi_nccl():
+    # The conda module alone leaves NCCL_NET unset and the OFI plugin off
+    # LD_LIBRARY_PATH, so multi-node jobs silently use sockets (#343).
+    setup = bf.render_setup_script(
+        get_profile("polaris"), "ezpz_ai-0.0.0-py3-none-any.whl"
+    )
+    assert 'export NCCL_NET="AWS Libfabric"' in setup
+    assert (
+        'if [ -z "${NCCL_NET:-}" ] || [ "${NCCL_NET}" = "AWS Libfabric" ]; then'
+        in setup
+    )
+    assert "${_ofi_root}/lib" in setup
+    assert "${_libfabric_root}/lib64" in setup
+    assert "return 1" in setup  # fail fast rather than silently use sockets
+    assert (
+        'export FI_CXI_DISABLE_HOST_REGISTER="${FI_CXI_DISABLE_HOST_REGISTER:-1}"'
+        in setup
+    )
+    # An explicit NCCL_NET=Socket must not leave the OFI plugin loadable.
+    assert "honoring NCCL_NET=${NCCL_NET}; not adding AWS OFI paths" in setup
+
+
 def test_unknown_host_is_rejected():
     with pytest.raises(KeyError):
         get_profile("frontier")
