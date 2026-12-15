@@ -83,11 +83,17 @@ settings](https://docs.alcf.anl.gov/polaris/applications-and-libraries/libraries
 `libfabric`/`hwloc` dependencies. The `conda` module sets `NCCL_HOME` but
 does not select the plugin, so without these exports multi-node jobs
 silently fall back to sockets; that made FSDP/ViT 3-4x slower across two
-nodes in the investigation of #343. The setup fails fast if the plugin or
-`libfabric` is missing rather than silently falling back to sockets. If a
-workload ever hits an OFI-related hang, set `NCCL_NET=Socket` in that job's
-environment: an explicit non-OFI `NCCL_NET` keeps the plugin off
-`LD_LIBRARY_PATH` as well as selecting the socket transport.
+nodes in the investigation of #343. The shared
+`ezpz_setup_polaris_nccl` helper applies this on ordinary
+`ezpz_setup_env` jobs and `bench-fleet` runs. Ordinary jobs warn and
+continue if the plugin is unavailable; `bench-fleet` calls the helper with
+`--strict` so a benchmark cannot silently measure the wrong transport.
+
+If a workload ever hits an OFI-related hang, set `NCCL_NET=Socket` in that
+job's environment: an explicit non-OFI `NCCL_NET` removes any inherited
+OFI plugin path and skips the OFI-specific tuning variables. Sites can
+override the default paths with `EZPZ_POLARIS_OFI_ROOT`,
+`EZPZ_POLARIS_LIBFABRIC_ROOT`, and `EZPZ_POLARIS_HWLOC_ROOT`.
 
 Every field is overridable per invocation:
 
