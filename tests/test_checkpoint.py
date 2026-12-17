@@ -420,6 +420,11 @@ class TestBackgroundedFanout:
         model, opt = _Tiny.build(torch)
         opt.step()
         pending = m.save_checkpoint_async(durable, stage, 40, model, opt, meta={})
+        # Let DCP's own background save finish before simulating the fan-out
+        # state. Otherwise it is still in scatter_object_list when the next
+        # test's fixture destroys the process group -> native segfault
+        # (exit 139), and its collectives race this test's all-reduce.
+        pending.future.result()
 
         # Simulate an in-flight copy with a future that reports not-done.
         class _NotDone:
@@ -455,6 +460,10 @@ class TestBackgroundedFanout:
         model, opt = _Tiny.build(torch)
         opt.step()
         pending = m.save_checkpoint_async(durable, stage, 70, model, opt, meta={})
+        # Join the real DCP background save before the fixture tears down the
+        # process group. Leaving it in flight segfaults in scatter_object_list
+        # (exit 139) after this test has already returned.
+        pending.future.result()
 
         # A future that is done() == True but carries an exception.
         class _Failed:
