@@ -14,6 +14,9 @@ invocations verified on 2026-12-11/12:
   The default ``conda/2025-09-25`` module ships a transformers too old for
   the ``peft``/4-bit stack and breaks ``hf``/``hf_trainer``; always load the
   newer module first so ``ezpz_setup_env`` builds its venv on top of it.
+  The ALCF-documented ``AWS Libfabric`` NCCL transport is enabled explicitly:
+  without it, multi-node jobs fall back to sockets and FSDP/ViT step times
+  are 3-4x slower (see bench-fleet issue #343).
 * **sirius**: ``ezpz_setup_env`` already selects ``conda/2026-10-09`` (the
   CUDA-13 build); no extra pinning needed.
 
@@ -91,6 +94,24 @@ conda activate base
 source <(curl -fsSL https://ezpz.cool/utils.sh) && ezpz_setup_env
 """
     + _UV_INSTALL
+    + """
+# Benchmarks must not silently measure the wrong transport. Run the
+# helper from the wheel installed above (ezpz_setup_env used the remote
+# utils.sh, which may be older than this checkout) and fail if OFI is
+# unavailable rather than falling back to sockets.
+_ezpz_utils="$(python -c 'import ezpz, pathlib; print(pathlib.Path(ezpz.__file__).parent / "bin" / "utils.sh")')"
+if [ ! -f "${_ezpz_utils}" ]; then
+  echo "bench-fleet: installed ezpz wheel has no utils.sh: ${_ezpz_utils}" >&2
+  exit 1
+fi
+source "${_ezpz_utils}"
+unset _ezpz_utils
+if ! command -v ezpz_setup_polaris_nccl >/dev/null 2>&1; then
+  echo "bench-fleet: installed utils.sh has no ezpz_setup_polaris_nccl" >&2
+  exit 1
+fi
+ezpz_setup_polaris_nccl --strict
+"""
 )
 
 _SIRIUS_SETUP = (
@@ -172,7 +193,7 @@ _PROFILES: dict[str, HostProfile] = {
         walltime="01:00:00",
         filesystems="eagle:home",
         setup_script=_POLARIS_SETUP,
-        notes="A100; conda/2026-10-01 (2025-09-25 breaks hf/hf_trainer); eagle:home",
+        notes="A100; conda/2026-10-01; AWS OFI NCCL; eagle:home",
         workdir_root="/lus/eagle/projects/datascience/foremans/scratch",
     ),
     "sirius": HostProfile(

@@ -29,6 +29,19 @@ def test_debug_queue_profiles_request_at_most_one_hour():
         assert p.walltime == "01:00:00"
 
 
+def test_polaris_setup_enables_aws_ofi_nccl_strictly():
+    # Benchmarks must not silently measure sockets when OFI is unavailable.
+    setup = bf.render_setup_script(
+        get_profile("polaris"), "ezpz_ai-0.0.0-py3-none-any.whl"
+    )
+    assert "pathlib.Path(ezpz.__file__)" in setup
+    assert 'source "${_ezpz_utils}"' in setup
+    assert "ezpz_setup_polaris_nccl --strict" in setup
+    assert "installed ezpz wheel has no utils.sh" in setup
+    assert "has no ezpz_setup_polaris_nccl" in setup
+    assert "AWS OFI" in get_profile("polaris").notes
+
+
 def test_unknown_host_is_rejected():
     with pytest.raises(KeyError):
         get_profile("frontier")

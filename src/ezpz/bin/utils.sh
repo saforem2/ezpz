@@ -1414,6 +1414,117 @@ ezpz_load_modules_polaris() {
 	export MPI4JAX_USE_CUDA_MPI=1
 	export XLA_FLAGS="--xla_gpu_force_compilation_parallelism=1 --xla_gpu_cuda_data_dir=${CUDA_HOME}"
 	export XLA_PYTHON_CLIENT_PREALLOCATE="false"
+	# The conda module sets NCCL_HOME but does not select the AWS OFI
+	# plugin, so multi-node jobs would otherwise silently use sockets.
+	ezpz_setup_polaris_nccl
+}
+
+###############################################
+# Select the ALCF-recommended AWS OFI NCCL transport on Polaris.
+#
+# The conda module sets NCCL_HOME but leaves NCCL_NET unset and does not
+# put libnccl-net.so on LD_LIBRARY_PATH, so NCCL silently falls back to
+# TCP sockets. That is 3-4x slower for FSDP/ViT across nodes (see
+# ezpz #343). ALCF documents this configuration:
+# https://docs.alcf.anl.gov/polaris/applications-and-libraries/libraries/nccl/
+#
+# Without --strict, a missing plugin is a warning, not a failure: ordinary
+# single-node jobs can still run. --strict is for benchmark harnesses that
+# must not silently measure the wrong transport. Callers must invoke this
+# function after the whole file is sourced (the normal usage); its body
+# calls helpers defined later in the file.
+#
+# Usage:
+#    ezpz_setup_polaris_nccl [--strict]
+#
+# Environment overrides (defaults are the current ALCF paths):
+#    EZPZ_POLARIS_OFI_ROOT
+#    EZPZ_POLARIS_LIBFABRIC_ROOT
+#    EZPZ_POLARIS_HWLOC_ROOT
+###############################################
+ezpz_setup_polaris_nccl() {
+	local strict=0
+	if [[ "${1:-}" == "--strict" ]]; then
+		strict=1
+	fi
+
+	local machine
+	machine="$(ezpz_get_machine_name 2>/dev/null || true)"
+	if [[ "${machine}" != "polaris" ]]; then
+		return 0
+	fi
+
+	local _ofi_root="${EZPZ_POLARIS_OFI_ROOT:-/soft/libraries/aws-ofi-nccl/v1.9.1-aws}"
+	local _ofi_plugin_dir="${_ofi_root}/lib"
+	local _libfabric_root="${EZPZ_POLARIS_LIBFABRIC_ROOT:-/opt/cray/libfabric/2.3.1}"
+	local _hwloc_root="${EZPZ_POLARIS_HWLOC_ROOT:-/soft/libraries/hwloc}"
+
+	if [[ -z "${NCCL_NET:-}" || "${NCCL_NET}" == "AWS Libfabric" ]]; then
+		local _ofi_plugin="${_ofi_plugin_dir}/libnccl-net.so"
+		local _libfabric_lib="${_libfabric_root}/lib64/libfabric.so.1"
+		if [[ ! -f "${_ofi_plugin}" || ! -f "${_libfabric_lib}" || ! -d "${_hwloc_root}/lib" ]]; then
+			if [[ "${strict}" == "1" ]]; then
+				log_message ERROR "AWS OFI NCCL plugin, libfabric, or hwloc not found on Polaris"
+				log_message ERROR "  plugin: ${_ofi_plugin}"
+				log_message ERROR "  libfabric: ${_libfabric_lib}"
+				log_message ERROR "  hwloc: ${_hwloc_root}/lib"
+				return 1
+			fi
+			log_message WARN "AWS OFI NCCL not found; Polaris multi-node jobs will use sockets"
+			return 0
+		fi
+		export NCCL_NET="AWS Libfabric"
+		# Track which tuning variables this helper actually supplies so an
+		# explicit non-OFI transport can remove our defaults without clobbering
+		# values the user set themselves. This marker is shell-local (not
+		# exported) and only needs to survive until the next call.
+		local _entry _var _val
+		local _managed="${_ezpz_polaris_ofi_managed_vars:-}"
+		local -a _ofi_defaults=(
+			"NCCL_NET_GDR_LEVEL=PHB"
+			"NCCL_CROSS_NIC=1"
+			"NCCL_COLLNET_ENABLE=1"
+			"FI_CXI_DISABLE_HOST_REGISTER=1"
+			"FI_MR_CACHE_MONITOR=userfaultfd"
+			"FI_CXI_DEFAULT_CQ_SIZE=131072"
+		)
+		for _entry in "${_ofi_defaults[@]}"; do
+			_var="${_entry%%=*}"
+			_val="${_entry#*=}"
+			if [[ -z "${!_var:-}" ]]; then
+				export "${_var}=${_val}"
+				case " ${_managed} " in
+				*" ${_entry} "*) ;;
+				*) _managed="${_managed:+${_managed} }${_entry}" ;;
+				esac
+			fi
+		done
+		_ezpz_polaris_ofi_managed_vars="${_managed}"
+		# libnccl-net.so needs libfabric.so.1, which is not on the default
+		# loader path. Prepend in reverse order so the plugin dir wins.
+		_ezpz_prepend_ld_library_path "${_libfabric_root}/lib64"
+		_ezpz_prepend_ld_library_path "${_hwloc_root}/lib"
+		_ezpz_prepend_ld_library_path "${_ofi_plugin_dir}"
+		log_message INFO "Polaris NCCL: using AWS Libfabric (aws-ofi-nccl)"
+	else
+		# An explicit non-OFI transport must not inherit the OFI plugin dir.
+		# Leave libfabric/hwloc alone: without libnccl-net they are inert,
+		# and other software may rely on them.
+		_ezpz_remove_ld_library_path "${_ofi_plugin_dir}"
+		local _managed_entry
+		for _managed_entry in ${_ezpz_polaris_ofi_managed_vars:-}; do
+			local _managed_name="${_managed_entry%%=*}"
+			local _managed_value="${_managed_entry#*=}"
+			# Only unset values that are still ours. If the user changed one
+			# after the OFI call, preserve their explicit choice.
+			if [[ "${!_managed_name:-}" == "${_managed_value}" ]]; then
+				unset "${_managed_name}"
+			fi
+		done
+		unset _ezpz_polaris_ofi_managed_vars
+		log_message INFO "Polaris NCCL: honoring NCCL_NET=${NCCL_NET}; AWS OFI not selected"
+	fi
+	return 0
 }
 
 ezpz_load_modules_sirius() {
@@ -1756,6 +1867,19 @@ _ezpz_prepend_ld_library_path() {
 	_cleaned="${_cleaned%:}"
 	export LD_LIBRARY_PATH="${dir}${_cleaned:+:${_cleaned}}"
 	log_message INFO "  - Prepended ${CYAN}${dir}${RESET} to LD_LIBRARY_PATH"
+}
+
+# -----------------------------------------------------------------------------
+# @description Remove every occurrence of a directory from LD_LIBRARY_PATH.
+_ezpz_remove_ld_library_path() {
+	local dir="$1"
+	# Wrap with colons on both sides so a match works whether dir is
+	# first, middle, last, or the only entry.
+	local _cleaned=":${LD_LIBRARY_PATH:-}:"
+	_cleaned="${_cleaned//:${dir}:/:}"
+	_cleaned="${_cleaned#:}"
+	_cleaned="${_cleaned%:}"
+	export LD_LIBRARY_PATH="${_cleaned}"
 }
 
 # -----------------------------------------------------------------------------
@@ -3634,13 +3758,19 @@ ezpz_setup_env() {
 			return 1
 		fi
 	fi
+	# Polaris's conda module sets NCCL_HOME but not the AWS OFI transport.
+	# Run only after both the Python env and job env are set; the helper is
+	# a no-op on other machines, and a missing plugin is a warning here for
+	# ordinary jobs. Benchmark jobs call it again with --strict.
+	ezpz_setup_polaris_nccl || {
+		log_message WARN "Polaris NCCL setup failed; continuing without AWS OFI"
+	}
 	log_message INFO "${GREEN}[✓]${RESET} Finished [${BRIGHT_GREEN}ezpz_setup_env${RESET}]"
 	return 0
 }
 
 # -----------------------------------------------------------------------------
 # Top-level setup shortcut with two distinct flows depending on whether a
-# venv path is passed.
 #
 # Flow A — no argument:
 #   Calls `ezpz_setup_env`, which does `ezpz_setup_python && ezpz_setup_job`.

@@ -74,8 +74,28 @@ the local run directory.
 |------|-------|-------|----------|-------------|---------|-------------|
 | `aurora` | `debug` | 2 | 01:00:00 | `flare:home` | `AuroraGPT` | `frameworks/2026.1.0`, `CCL_OP_SYNC=1` |
 | `sunspot` | `workq` | 2 | 02:00:00 | `tegu:home` | `datascience` | `frameworks/2026.1.0`, `CCL_OP_SYNC=1` |
-| `polaris` | `debug` | 2 | 01:00:00 | `eagle:home` | `datascience` | `conda/2026-10-01` |
+| `polaris` | `debug` | 2 | 01:00:00 | `eagle:home` | `datascience` | `conda/2026-10-01`, AWS OFI NCCL (`NCCL_NET="AWS Libfabric"`) |
 | `sirius` | `workq` | 1 | 02:00:00 | `home` | `datascience` | CUDA 13 (`conda/2026-10-09` via `ezpz_setup_env`) |
+
+Polaris jobs use ALCF's [documented NCCL transport
+settings](https://docs.alcf.anl.gov/polaris/applications-and-libraries/libraries/nccl/):
+`NCCL_NET="AWS Libfabric"` plus the `libnccl-net` plugin and its
+`libfabric`/`hwloc` dependencies. The `conda` module sets `NCCL_HOME` but
+does not select the plugin, so without these exports multi-node jobs
+silently fall back to sockets; that made FSDP/ViT 3-4x slower across two
+nodes in the investigation of #343. The shared
+`ezpz_setup_polaris_nccl` helper applies this on ordinary
+`ezpz_setup_env` jobs and `bench-fleet` runs. Ordinary jobs warn and
+continue if the plugin is unavailable; `bench-fleet` calls the helper with
+`--strict` so a benchmark cannot silently measure the wrong transport.
+
+If a workload ever hits an OFI-related hang, set `NCCL_NET=Socket` in that
+job's environment: an explicit non-OFI `NCCL_NET` removes the AWS OFI
+plugin path and the tuning variables this helper set. `libfabric`/`hwloc`
+library paths are left alone (they are harmless without the plugin and may
+be shared by other software). Sites can override the default paths with
+`EZPZ_POLARIS_OFI_ROOT`, `EZPZ_POLARIS_LIBFABRIC_ROOT`, and
+`EZPZ_POLARIS_HWLOC_ROOT`.
 
 Every field is overridable per invocation:
 
