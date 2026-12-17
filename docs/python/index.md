@@ -10,5 +10,7 @@ See:
 
 - 🍋 [`ezpz`](./Code-Reference/index.md): For detailed documentation of the
   various modules provided by the `ezpz` library.
-- 🧪 [Tests](./tests/index.md): For an overview of the testing framework and
-  instructions on how to run tests.
+
+For how the package is tested, see the `tests/` directory in the repo —
+in particular `tests/test_docs_snippets.py` and `tests/test_docs_example_flags.py`,
+which keep the examples in this site honest.

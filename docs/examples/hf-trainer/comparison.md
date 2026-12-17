@@ -39,9 +39,9 @@
 | W&B run       | glad-moon-1[^1] | cosmic-sunset-5[^2] |
 
 
-[^1]: W&B Run: [glad-moon-1](https://wandb.ai/aurora_gpt/ezpz-hf_trainer--eagle-auroragpt-foremans-downloads-global_step138650/runs/k1rvbdmc)
+[^1]: W&B Run: [glad-moon-1](https://wandb.ai/<wandb-entity>/ezpz-hf_trainer--eagle-auroragpt-<user>-downloads-global_step138650/runs/k1rvbdmc)
 
-[^2]: W&B Run: [cosmic-sunset-5](https://wandb.ai/aurora_gpt/ezpz-hf_trainer--flare-AuroraGPT-AuroraGPT-v1-Experiments-AuroraGPT-2B-public-sophiag-hf-global_step138650/runs/pqytcarn)
+[^2]: W&B Run: [cosmic-sunset-5](https://wandb.ai/<wandb-entity>/ezpz-hf_trainer--flare-AuroraGPT-AuroraGPT-v1-Experiments-AuroraGPT-2B-public-sophiag-hf-global_step138650/runs/pqytcarn)
 
 [^3]: Tokens per sample on Polaris:
 
@@ -265,7 +265,7 @@ comms, kernel maturity, input pipeline, or just the scaling point we chose.
             [2025-12-18 13:21:51,241853][I][ezpz/launch:133:run_command] Running command:
             mpiexec --envall --np=24 --ppn=12 --hostfile=/var/spool/pbs/aux/8219131.aurora-pbs-0001.hostmgmt.cm.aurora.alcf.anl.gov --no-vni --cpu-bind=verbose,list:2-4:10-12:18-20:26-28:34-36:42-44:54-56:62-64:70-72:78-80:86-88:94-96 python3 -m ezpz.examples.hf_trainer --streaming --dataset_name=stanfordnlp/imdb --model_name_or_path /flare/AuroraGPT/AuroraGPT-v1/Experiments/AuroraGPT-2B/public/sophiag/hf/global_step138650 --bf16=true --do_train=true --do_eval=true --report-to=wandb --logging-steps=1 --include-tokens-per-second=true --max-steps=100 --include-num-input-tokens-seen=true --optim=adamw_torch --logging-first-step --include-for-metrics=inputs,loss --max-eval-samples=50 --per_device_train_batch_size=1 --per_device_eval_batch_size=1 --block_size=8192 --gradient_checkpointing=true --fsdp=auto_wrap --output_dir=2025-12-18-132143
             [2025-12-18 13:22:09,760765][I][ezpz/dist:1926:setup_wandb] Using WB_PROJECT=ezpz-hf_trainer--flare-AuroraGPT-AuroraGPT-v1-Experiments-AuroraGPT-2B-public-sophiag-hf-global_step138650
-            [2025-12-18 13:22:11,079430][I][ezpz/dist:1955:setup_wandb] wandb.run=[cosmic-sunset-5](https://wandb.ai/aurora_gpt/ezpz-hf_trainer--flare-AuroraGPT-AuroraGPT-v1-Experiments-AuroraGPT-2B-public-sophiag-hf-global_step138650/runs/pqytcarn)
+            [2025-12-18 13:22:11,079430][I][ezpz/dist:1955:setup_wandb] wandb.run=[cosmic-sunset-5](https://wandb.ai/<wandb-entity>/ezpz-hf_trainer--flare-AuroraGPT-AuroraGPT-v1-Experiments-AuroraGPT-2B-public-sophiag-hf-global_step138650/runs/pqytcarn)
             [WARNING|trainer.py:982] 2025-12-18 13:23:46,860 >> The tokenizer has new PAD/BOS/EOS tokens that differ from the model config and generation config. The model config and generation config were aligned accordingly,being updated with the tokenizers values. Updated tokens: {'eos_token_id': 1, 'bos_token_id': 2, 'pad_token_id': 0}.
             [INFO|trainer.py:2519] 2025-12-18 13:23:51,164 >> ***** Running training *****
             [INFO|trainer.py:2520] 2025-12-18 13:23:51,164 >>   Num examples = 2,400
@@ -315,7 +315,7 @@ comms, kernel maturity, input pipeline, or just the scaling point we chose.
             perplexity              =    12.7268
             wandb:
             wandb: 🚀 View run cosmic-sunset-5 at:
-            wandb: Find logs at: ../../../../../../../../lus/flare/projects/AuroraGPT/AuroraGPT-v1/Experiments/AuroraGPT-2B/tt/saforem2/ezpz-distributed-metrics/wandb/run-20251218_132210-pqytcarn/logs
+            wandb: Find logs at: ../../../../../../../../lus/flare/projects/<allocation>/ezpz-distributed-metrics/wandb/run-20251218_132210-pqytcarn/logs
             ```
 
 ??? abstract "Polaris"
@@ -324,7 +324,7 @@ comms, kernel maturity, input pipeline, or just the scaling point we chose.
     # (2025-09-25/base) (ezpz-distributed-metrics-mconda3)
     #[/e/A/f/p/s/ezpz-distributed-metrics][🌱 distributed-metrics][🤷✓] [⏱️ 1m28s]
     #[12/18/25 @ 13:32:34][x3006c0s1b0n0]
-    ; ckpt=/eagle/AuroraGPT/foremans/Downloads/global_step138650
+    ; ckpt=/eagle/<allocation>/downloads/global_step138650
     ; ezpz launch python3 -m ezpz.examples.hf_trainer \
         --streaming \
         --dataset_name=stanfordnlp/imdb \
@@ -360,7 +360,7 @@ comms, kernel maturity, input pipeline, or just the scaling point we chose.
             [2025-12-18 13:32:46,550353][i][ezpz/pbs:329:get_pbs_launch_cmd] ✅ using [8/8] gpus [2 hosts] x [4 gpu/host]
             [2025-12-18 13:32:46,551713][i][ezpz/launch:354:build_executable] building command to execute by piecing together:
             [2025-12-18 13:32:46,552123][i][ezpz/launch:355:build_executable] (1.) launch_cmd: mpiexec --envall --np=8 --ppn=4 --hostfile=/var/spool/pbs/aux/6815207.polaris-pbs-01.hsn.cm.polaris.alcf.anl.gov --cpu-bind=depth --depth=8
-            [2025-12-18 13:32:46,552678][i][ezpz/launch:356:build_executable] (2.) cmd_to_launch: python3 -m ezpz.examples.hf_trainer --streaming --dataset_name=stanfordnlp/imdb --model_name_or_path /eagle/auroragpt/foremans/downloads/global_step138650 --bf16=true --do_train=true --do_eval=true --report-to=wandb --logging-steps=1--include-tokens-per-second=true --max-steps=100 --include-num-input-tokens-seen=true --optim=adamw_torch --logging-first-step --include-for-metrics=inputs,loss --max-eval-samples=50 --per_device_train_batch_size=1 --per_device_eval_batch_size=1 --block_size=8192 --gradient_checkpointing=true --fsdp=auto_wrap --output_dir=2025-12-18-133234
+            [2025-12-18 13:32:46,552678][i][ezpz/launch:356:build_executable] (2.) cmd_to_launch: python3 -m ezpz.examples.hf_trainer --streaming --dataset_name=stanfordnlp/imdb --model_name_or_path /eagle/<allocation>/downloads/global_step138650 --bf16=true --do_train=true --do_eval=true --report-to=wandb --logging-steps=1--include-tokens-per-second=true --max-steps=100 --include-num-input-tokens-seen=true --optim=adamw_torch --logging-first-step --include-for-metrics=inputs,loss --max-eval-samples=50 --per_device_train_batch_size=1 --per_device_eval_batch_size=1 --block_size=8192 --gradient_checkpointing=true --fsdp=auto_wrap --output_dir=2025-12-18-133234
             [2025-12-18 13:32:46,554200][i][ezpz/launch:412:launch] took: 1.43 seconds to build command.
             [2025-12-18 13:32:46,554592][i][ezpz/launch:413:launch] executing:
             mpiexec
@@ -376,7 +376,7 @@ comms, kernel maturity, input pipeline, or just the scaling point we chose.
             --streaming
             --dataset_name=stanfordnlp/imdb
             --model_name_or_path
-            /eagle/auroragpt/foremans/downloads/global_step138650
+            /eagle/<allocation>/downloads/global_step138650
             --bf16=true
             --do_train=true
             --do_eval=true
@@ -398,9 +398,9 @@ comms, kernel maturity, input pipeline, or just the scaling point we chose.
             [2025-12-18 13:32:46,557424][i][ezpz/launch:420:launch] execution started @ 2025-12-18-133246...
             [2025-12-18 13:32:46,557890][i][ezpz/launch:421:launch] ----[🍋 ezpz.launch][stop][2025-12-18-133246]----
             [2025-12-18 13:32:46,558395][i][ezpz/launch:133:run_command] running command:
-            mpiexec --envall --np=8 --ppn=4 --hostfile=/var/spool/pbs/aux/6815207.polaris-pbs-01.hsn.cm.polaris.alcf.anl.gov --cpu-bind=depth --depth=8 python3 -m ezpz.examples.hf_trainer --streaming --dataset_name=stanfordnlp/imdb --model_name_or_path /eagle/auroragpt/foremans/downloads/global_step138650 --bf16=true --do_train=true --do_eval=true --report-to=wandb --logging-steps=1 --include-tokens-per-second=true --max-steps=100 --include-num-input-tokens-seen=true --optim=adamw_torch --logging-first-step --include-for-metrics=inputs,loss --max-eval-samples=50 --per_device_train_batch_size=1 --per_device_eval_batch_size=1 --block_size=8192 --gradient_checkpointing=true --fsdp=auto_wrap --output_dir=2025-12-18-133234
-            [2025-12-18 13:33:46,605589][i][ezpz/dist:1926:setup_wandb] using wb_project=ezpz-hf_trainer--eagle-auroragpt-foremans-downloads-global_step138650
-            [2025-12-18 13:33:54,462981][i][ezpz/dist:1955:setup_wandb] wandb.run=[glad-moon-1](https://wandb.ai/aurora_gpt/ezpz-hf_trainer--eagle-auroragpt-foremans-downloads-global_step138650/runs/k1rvbdmc)
+            mpiexec --envall --np=8 --ppn=4 --hostfile=/var/spool/pbs/aux/6815207.polaris-pbs-01.hsn.cm.polaris.alcf.anl.gov --cpu-bind=depth --depth=8 python3 -m ezpz.examples.hf_trainer --streaming --dataset_name=stanfordnlp/imdb --model_name_or_path /eagle/<allocation>/downloads/global_step138650 --bf16=true --do_train=true --do_eval=true --report-to=wandb --logging-steps=1 --include-tokens-per-second=true --max-steps=100 --include-num-input-tokens-seen=true --optim=adamw_torch --logging-first-step --include-for-metrics=inputs,loss --max-eval-samples=50 --per_device_train_batch_size=1 --per_device_eval_batch_size=1 --block_size=8192 --gradient_checkpointing=true --fsdp=auto_wrap --output_dir=2025-12-18-133234
+            [2025-12-18 13:33:46,605589][i][ezpz/dist:1926:setup_wandb] using wb_project=ezpz-hf_trainer--eagle-auroragpt-<user>-downloads-global_step138650
+            [2025-12-18 13:33:54,462981][i][ezpz/dist:1955:setup_wandb] wandb.run=[glad-moon-1](https://wandb.ai/<wandb-entity>/ezpz-hf_trainer--eagle-auroragpt-<user>-downloads-global_step138650/runs/k1rvbdmc)
             [info|trainer.py:2519] 2025-12-18 13:34:42,086 >> ***** running training *****
             [info|trainer.py:2520] 2025-12-18 13:34:42,087 >>   num examples = 800
             [info|trainer.py:2521] 2025-12-18 13:34:42,087 >>   num epochs = 9,223,372,036,854,775,807
@@ -446,5 +446,5 @@ comms, kernel maturity, input pipeline, or just the scaling point we chose.
             perplexity              =    16.6743
             wandb:
             wandb: 🚀 view run glad-moon-1 at:
-            wandb: find logs at: ../../../../../../lus/eagle/projects/auroragpt/foremans/projects/saforem2/ezpz-distributed-metrics/wandb/run-20251218_133347-k1rvbdmc/logs
+            wandb: find logs at: ../../../../../../lus/eagle/projects/<allocation>/ezpz-distributed-metrics/wandb/run-20251218_133347-k1rvbdmc/logs
             ```

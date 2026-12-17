@@ -218,4 +218,4 @@ What a run actually looks like when things go wrong:
     The default Aurora profile targets the `AuroraGPT` project on `debug`.
     Pass `--account <your-project>` (and `--queue` / `--workdir-root`) if you
     need to charge a different allocation; `scratch` defaults under
-    `/lus/flare/projects/AuroraGPT/foremans/scratch` for that reason.
+    `/lus/flare/projects/<allocation>/scratch` for that reason.

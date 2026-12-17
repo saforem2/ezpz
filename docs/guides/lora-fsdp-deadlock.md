@@ -675,8 +675,8 @@ suspects, not FSDP2 or NCCL-in-general.
     been found.
 
     It also means an upstream torch issue is **not** currently
-    warranted -- see `docs/notes/upstream-fsdp2-lora-deadlock.md`, which
-    stays unsent.
+    warranted -- the draft issue is kept in the repo at
+    `docs/notes/upstream-fsdp2-lora-deadlock.md` and stays unsent.
 
 ## Refuted: "the NCCL protocol selects the outcome"
 

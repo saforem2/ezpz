@@ -16,7 +16,7 @@ using env-var configuration. No dataset downloads required.
     - [`setup_torch()`][ezpz.distributed.setup_torch] — Initialize distributed training
     - [`wrap_model_for_ddp()`][ezpz.distributed.wrap_model_for_ddp] — Wrap model for DDP
     - [`History`][ezpz.history.History] — Track and finalize metrics
-    - [`get_logger()`][ezpz.log.config.get_logger] — Rank-aware logging
+    - `ezpz.get_logger()` — Rank-aware logging
 
 See:
 

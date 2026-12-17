@@ -532,14 +532,14 @@ cpubind:list x1921c0s3b0n0 pid 105497 rank 11 11: mask 0x1c000000000000000000000
 [2025-12-31 12:13:09,470825][I][ezpz/dist:1774:setup_torch] ['x1921c0s7b0n0'][device='xpu'][node=1/1][rank=21/23][local_rank=09/11]
 [2025-12-31 12:13:09,470874][I][ezpz/dist:1774:setup_torch] ['x1921c0s7b0n0'][device='xpu'][node=0/1][rank=22/23][local_rank=10/11]
 [2025-12-31 12:13:09,470870][I][ezpz/dist:1774:setup_torch] ['x1921c0s7b0n0'][device='xpu'][node=1/1][rank=23/23][local_rank=11/11]
-wandb: Currently logged in as: foremans (aurora_gpt) to https://api.wandb.ai. Use `wandb login --relogin` to force relogin
+wandb: Currently logged in as: <user> (<wandb-entity>) to https://api.wandb.ai. Use `wandb login --relogin` to force relogin
 wandb: Tracking run with wandb version 0.23.1
-wandb: Run data is saved locally in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/wandb/run-20251231_121309-g19jy6bl
+wandb: Run data is saved locally in /lus/tegu/projects/<allocation>/ezpz/wandb/run-20251231_121309-g19jy6bl
 wandb: Run `wandb offline` to turn off syncing.
 wandb: Syncing run snowy-hill-239
-wandb:  View project at https://wandb.ai/aurora_gpt/ezpz.examples.vit
-wandb:  View run at https://wandb.ai/aurora_gpt/ezpz.examples.vit/runs/g19jy6bl
-[2025-12-31 12:13:10,974322][I][ezpz/dist:2069:setup_wandb] wandb.run=[snowy-hill-239](https://wandb.ai/aurora_gpt/ezpz.examples.vit/runs/g19jy6bl)
+wandb:  View project at https://wandb.ai/<wandb-entity>/ezpz.examples.vit
+wandb:  View run at https://wandb.ai/<wandb-entity>/ezpz.examples.vit/runs/g19jy6bl
+[2025-12-31 12:13:10,974322][I][ezpz/dist:2069:setup_wandb] wandb.run=[snowy-hill-239](https://wandb.ai/<wandb-entity>/ezpz.examples.vit/runs/g19jy6bl)
 [2025-12-31 12:13:10,980450][I][ezpz/dist:2112:setup_wandb] Running on machine='SunSpot'
 [2025-12-31 12:13:10,983391][I][examples/vit:509:main] Using native for SDPA backend
 [2025-12-31 12:13:10,984013][I][examples/vit:535:main] Using AttentionBlock Attention with args.compile=False
@@ -667,10 +667,10 @@ Estimated Total Size (MB): 50423.13
 [2025-12-31 12:16:40,195874][I][examples/vit:445:train_fn] iter=98 loss=6.967773 dt=0.732756 dtd=0.001660 dtf=0.025091 dto=0.685154 dtb=0.020851 loss/mean=6.942464 loss/max=7.022705 loss/min=6.878174 loss/std=0.035641 dt/mean=0.739319 dt/max=0.745367 dt/min=0.732756 dt/std=0.003418 dtd/mean=0.002662 dtd/max=0.003719 dtd/min=0.001660 dtd/std=0.000606 dtf/mean=0.022934 dtf/max=0.025091 dtf/min=0.021985 dtf/std=0.000785 dto/mean=0.692973 dto/max=0.697970 dto/min=0.685154 dto/std=0.002909 dtb/mean=0.020750 dtb/max=0.021213 dtb/min=0.020436 dtb/std=0.000199
 [2025-12-31 12:16:40,950324][I][examples/vit:445:train_fn] iter=99 loss=6.977539 dt=0.745598 dtd=0.002238 dtf=0.023939 dto=0.698594 dtb=0.020827 loss/mean=6.956676 loss/max=7.008301 loss/min=6.899658 loss/std=0.022355 dt/mean=0.741473 dt/max=0.748397 dt/min=0.733044 dt/std=0.004455 dtd/mean=0.003068 dtd/max=0.005405 dtd/min=0.001547 dtd/std=0.001378 dtf/mean=0.023009 dtf/max=0.025263 dtf/min=0.021605 dtf/std=0.000825 dto/mean=0.694567 dto/max=0.701266 dto/min=0.687203 dto/std=0.004004 dtb/mean=0.020828 dtb/max=0.021858 dtb/min=0.020438 dtb/std=0.000346
 [2025-12-31 12:16:41,771715][I][examples/vit:445:train_fn] iter=100 loss=7.000244 dt=0.760887 dtd=0.001625 dtf=0.026943 dto=0.711486 dtb=0.020833 loss/mean=6.960460 loss/max=7.000244 loss/min=6.919434 loss/std=0.022609 dt/mean=0.746579 dt/max=0.762490 dt/min=0.731703 dt/std=0.012070 dtd/mean=0.002105 dtd/max=0.003019 dtd/min=0.001625 dtd/std=0.000459 dtf/mean=0.022804 dtf/max=0.026943 dtf/min=0.021464 dtf/std=0.001315 dto/mean=0.700953 dto/max=0.715302 dto/min=0.686720 dto/std=0.011352 dtb/mean=0.020716 dtb/max=0.021132 dtb/min=0.020289 dtb/std=0.000214
-/lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/src/ezpz/history.py:2223: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+/lus/tegu/projects/<allocation>/ezpz/src/ezpz/history.py:2223: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
 Consider using tensor.detach() first. (Triggered internally at /lus/tegu/projects/datasets/software/wheelforge/repositories/pytorch_2p8_rel_07_18_2025/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:835.)
   x = torch.Tensor(x).numpy(force=True)
-[2025-12-31 12:16:42,102625][I][ezpz/history:2385:finalize] Saving plots to /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/mplot (matplotlib) and /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot (tplot)
+[2025-12-31 12:16:42,102625][I][ezpz/history:2385:finalize] Saving plots to /lus/tegu/projects/<allocation>/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/mplot (matplotlib) and /lus/tegu/projects/<allocation>/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot (tplot)
                   train_dt                               train_dt/min
      ┌─────────────────────────────────┐      ┌────────────────────────────────┐
 0.792┤    ▗▌                           │0.7469┤--                      -    -- │
@@ -700,7 +700,7 @@ train_dt            iter                0.0113┤***** ** ** * *  ******** **** 
       └┬───────┬───────┬──────┬───────┬┘     └┬───────┬───────┬───────┬───────┬┘
       1.0    23.5    46.0   68.5   91.0      1.0    23.5    46.0    68.5   91.0
 train_dt/mean        iter               train_dt/max        iter
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dt.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dt.txt
      ┌─────────────────────────────────────────────────────────────────────────┐
 0.793┤ ++ train_dt/max        +                                                │
      │ -- train_dt/min       ++ +                      +        +              │
@@ -730,7 +730,7 @@ text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/out
 0.697┤ -                                                                       │
      └┬─────────────────┬─────────────────┬─────────────────┬─────────────────┬┘
      1.0              23.5              46.0              68.5             91.0
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dt_summary.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dt_summary.txt
              train_dt/mean hist                       train_dt/max hist
     ┌──────────────────────────────────┐    ┌──────────────────────────────────┐
 22.0┤                 ████             │23.0┤       ███                        │
@@ -760,7 +760,7 @@ text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/out
  0.0┤███       ████████████████████████│ 0.0┤██████████████████████████████████│
     └┬───────┬────────┬───────┬───────┬┘    └┬───────┬────────┬───────┬────────┘
    0.695   0.709    0.722   0.736 0.749   -0.0010  0.0051  0.0113  0.0174
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dt_hist.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dt_hist.txt
                     train_dtb                             train_dtb/min
         ┌──────────────────────────────┐        ┌──────────────────────────────┐
 0.021110┤             ▌       ▖        │0.020440┤                 --  - -------│
@@ -790,7 +790,7 @@ train_dtb             iter              0.000335┤***  * ***   ******* *  * ***
         └┬──────┬───────┬──────┬──────┬┘       └┬───────┬──────┬───────┬──────┬┘
         1.0   23.5    46.0   68.5  91.0        1.0    23.5   46.0    68.5  91.0
 train_dtb/mean        iter              train_dtb/max        iter
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dtb.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dtb.txt
        ┌───────────────────────────────────────────────────────────────────────┐
 0.02236┤ ++ train_dtb/max                        +                             │
        │ -- train_dtb/min                       ++                             │
@@ -820,7 +820,7 @@ text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/out
 0.02013┤  --  -  -        -          -                                   -     │
        └┬─────────────────┬────────────────┬─────────────────┬────────────────┬┘
        1.0              23.5             46.0              68.5            91.0
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dtb_summary.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dtb_summary.txt
              train_dtb/mean hist                    train_dtb/max hist
     ┌──────────────────────────────────┐  ┌────────────────────────────────────┐
 23.0┤       ███                        │24┤    ███                             │
@@ -850,7 +850,7 @@ text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/out
  0.0┤██████████████████████████████████│ 0.0┤██████████████████████████████████│
     └┬───────┬────────┬───────┬────────┘    └┬───────┬────────┬───────┬────────┘
   0.02011  0.02020  0.02028 0.02037       0.000179 0.000257 0.000335 0.000413
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dtb_hist.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dtb_hist.txt
                    train_dtd                             train_dtd/min
       ┌────────────────────────────────┐       ┌───────────────────────────────┐
 0.0122┤           ▟                    │0.00312┤-                              │
@@ -880,7 +880,7 @@ train_dtd            iter               0.00110┤********** **** **************
        └┬───────┬──────┬───────┬──────┬┘      └┬───────┬───────┬──────┬───────┬┘
        1.0    23.5   46.0    68.5  91.0       1.0    23.5    46.0   68.5   91.0
 train_dtd/mean       iter               train_dtd/max        iter
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dtd.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dtd.txt
       ┌────────────────────────────────────────────────────────────────────────┐
 0.0122┤ ++ train_dtd/max        ▗▌                                             │
       │ -- train_dtd/min        ▐▌                                             │
@@ -910,7 +910,7 @@ text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/out
 0.0015┤ ▀▀▀▀▀▀▀▀▀▀▘▝▀▀▀▀▀▀▀▀▄▀▀▀▀-▀▀▀▀▀▀▀▀▀▘▀▀▀▀▀▀▀▀-▀▚▞▀▄▀▀▀▀▘▝▀▀▀-▀▀▀▝▄▀▀▀▀▘▚│
       └┬─────────────────┬─────────────────┬────────────────┬─────────────────┬┘
       1.0              23.5              46.0             68.5             91.0
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dtd_summary.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dtd_summary.txt
              train_dtd/mean hist                     train_dtd/max hist
     ┌──────────────────────────────────┐    ┌──────────────────────────────────┐
 27.0┤████                              │31.0┤          ████                    │
@@ -940,7 +940,7 @@ text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/out
  0.0┤███████                       ████│ 0.0┤████████████████████████      ████│
     └┬───────┬────────┬───────┬────────┘    └┬───────┬────────┬───────┬────────┘
   0.00146  0.00189  0.00233 0.00276       0.00004  0.00057  0.00110 0.00163
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dtd_hist.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dtd_hist.txt
                    train_dtf                             train_dtf/min
        ┌───────────────────────────────┐       ┌───────────────────────────────┐
 0.02730┤     ▟                      ▖ ▗│0.02219┤        --   -  -     -    --- │
@@ -970,7 +970,7 @@ train_dtf            iter               0.00075┤ *****************************
        └┬───────┬──────┬───────┬──────┬┘       └┬───────┬──────┬───────┬──────┬┘
        1.0    23.5   46.0    68.5  91.0        1.0    23.5   46.0    68.5  91.0
 train_dtf/mean       iter               train_dtf/max        iter
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dtf.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dtf.txt
       ┌────────────────────────────────────────────────────────────────────────┐
 0.0273┤ ++ train_dtf/max                                                       │
       │ -- train_dtf/min                                                ▗▌    ▗│
@@ -1000,7 +1000,7 @@ text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/out
 0.0208┤-                                                                       │
       └┬─────────────────┬─────────────────┬────────────────┬─────────────────┬┘
       1.0              23.5              46.0             68.5             91.0
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dtf_summary.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dtf_summary.txt
              train_dtf/mean hist                    train_dtf/max hist
     ┌──────────────────────────────────┐  ┌────────────────────────────────────┐
 37.0┤                    ████          │24┤              ████████              │
@@ -1030,7 +1030,7 @@ text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/out
  0.0┤██████████████████████████████████│ 0.0┤██████████████████████████████████│
     └┬───────┬────────┬───────┬────────┘    └┬───────┬────────┬───────┬────────┘
   0.02077  0.02114  0.02151 0.02188       0.00014  0.00044  0.00075 0.00106
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dtf_hist.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dtf_hist.txt
                   train_dto                              train_dto/min
      ┌─────────────────────────────────┐      ┌────────────────────────────────┐
 0.743┤    ▗▌                           │0.6998┤--  -                   -    -- │
@@ -1060,7 +1060,7 @@ train_dto           iter                0.0119┤******** ** * *  ******** **** 
       └┬───────┬───────┬──────┬───────┬┘     └┬───────┬───────┬───────┬───────┬┘
       1.0    23.5    46.0   68.5   91.0      1.0    23.5    46.0    68.5   91.0
 train_dto/mean       iter               train_dto/max       iter
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dto.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dto.txt
      ┌─────────────────────────────────────────────────────────────────────────┐
 0.747┤ ++ train_dto/max       +                                                │
      │ -- train_dto/min      ++                        +        +              │
@@ -1090,7 +1090,7 @@ text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/out
 0.653┤ -                                                                       │
      └┬─────────────────┬─────────────────┬─────────────────┬─────────────────┬┘
      1.0              23.5              46.0              68.5             91.0
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dto_summary.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dto_summary.txt
              train_dto/mean hist                     train_dto/max hist
     ┌──────────────────────────────────┐    ┌──────────────────────────────────┐
 20.0┤                 ████             │25.0┤       ███                        │
@@ -1120,7 +1120,7 @@ text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/out
  0.0┤███       ████████████████████████│ 0.0┤██████████████████████████████████│
     └┬───────┬────────┬───────┬───────┬┘    └┬───────┬────────┬───────┬────────┘
    0.650   0.663    0.676   0.689 0.702   -0.0000  0.0059  0.0119  0.0178
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dto_hist.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_dto_hist.txt
                  train_loss                            train_loss/min
      ┌─────────────────────────────────┐     ┌─────────────────────────────────┐
 7.115┤▙▌                               │6.963┤  -- -  ---                      │
@@ -1150,7 +1150,7 @@ train_loss          iter                0.0362┤  ****************** * * ** * *
      └┬───────┬───────┬───────┬───────┬┘     └┬───────┬───────┬───────┬───────┬┘
      1.0    23.5    46.0    68.5   91.0      1.0    23.5    46.0    68.5   91.0
 train_loss/mean     iter                train_loss/max      iter
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_loss.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_loss.txt
      ┌─────────────────────────────────────────────────────────────────────────┐
 7.148┤ ++ train_loss/max                                                       │
      │ -- train_loss/min                                                       │
@@ -1180,7 +1180,7 @@ text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/out
 6.833┤                 -                                                       │
      └┬─────────────────┬─────────────────┬─────────────────┬─────────────────┬┘
      1.0              23.5              46.0              68.5             91.0
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_loss_summary.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_loss_summary.txt
             train_loss/mean hist                    train_loss/max hist
     ┌──────────────────────────────────┐  ┌────────────────────────────────────┐
 22.0┤       ███████                    │24┤    ███                             │
@@ -1210,10 +1210,10 @@ text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/out
  0┤████████████████████████████████████│ 0.0┤███████████████████████████   ████│
   └┬────────┬────────┬───────┬────────┬┘    └┬───────┬────────┬───────┬────────┘
  6.827    6.863    6.898   6.934  6.969   0.0193  0.0277   0.0362  0.0446
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_loss_hist.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/plots/tplot/train_loss_hist.txt
 [2025-12-31 12:16:47,448186][W][ezpz/history:2320:save_dataset] Unable to save dataset to W&B, skipping!
-[2025-12-31 12:16:47,449805][I][utils/__init__:651:dataset_to_h5pyfile] Saving dataset to: /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/train_dataset.h5
-[2025-12-31 12:16:47,467124][I][ezpz/history:2433:finalize] Saving history report to /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/report.md
+[2025-12-31 12:16:47,449805][I][utils/__init__:651:dataset_to_h5pyfile] Saving dataset to: /lus/tegu/projects/<allocation>/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/train_dataset.h5
+[2025-12-31 12:16:47,467124][I][ezpz/history:2433:finalize] Saving history report to /lus/tegu/projects/<allocation>/ezpz/outputs/2025-12-31-121308/2025-12-31-121642/report.md
 [2025-12-31 12:16:47,473135][I][examples/vit:463:train_fn] dataset=<xarray.Dataset> Size: 26kB
 Dimensions:          (draw: 91)
 Coordinates:
@@ -1235,7 +1235,7 @@ Data variables: (12/35)
 [2025-12-31 12:16:47,618825][I][examples/vit:544:<module>] Took 218.91 seconds
 wandb:
 wandb: 🚀 View run snowy-hill-239 at: 
-wandb: Find logs at: ../../../../../../lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/wandb/run-20251231_121309-g19jy6bl/logs
+wandb: Find logs at: ../../../../../../lus/tegu/projects/<allocation>/ezpz/wandb/run-20251231_121309-g19jy6bl/logs
 [2025-12-31 12:16:49,364101][I][ezpz/launch:447:launch] ----[🍋 ezpz.launch][stop][2025-12-31-121649]----
 [2025-12-31 12:16:49,364806][I][ezpz/launch:448:launch] Execution finished with 0.
 [2025-12-31 12:16:49,365202][I][ezpz/launch:449:launch] Executing finished in 227.18 seconds.

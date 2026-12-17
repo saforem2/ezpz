@@ -388,11 +388,11 @@ options:
 
 ```bash
 $ ezpz test
-[2025-12-31 12:42:16,253799][I][ezpz/examples/test:132:__post_init__] Outputs will be saved to /Users/samforeman/vibes/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-124216
+[2025-12-31 12:42:16,253799][I][ezpz/examples/test:132:__post_init__] Outputs will be saved to ~/ezpz/outputs/ezpz.examples.test/2025-12-31-124216
 [2025-12-31 12:42:16,255418][I][ezpz/dist:1501:setup_torch_distributed] Using device=mps with backend=gloo
 [2025-12-31 12:42:16,269406][I][ezpz/dist:1366:setup_torch_DDP] Caught MASTER_PORT=64609 from environment!
 [2025-12-31 12:42:16,269926][I][ezpz/dist:1382:setup_torch_DDP] Using torch.distributed.init_process_group with
-- master_addr='Sams-MacBook-Pro-2.local'
+- master_addr='workstation.local'
 - master_port='64609'
 - world_size=2
 - rank=0
@@ -401,9 +401,9 @@ $ ezpz test
 - backend='gloo'
 [2025-12-31 12:42:16,270684][I][ezpz/dist:1014:init_process_group] Calling torch.distributed.init_process_group_with: rank=0 world_size=2 backend=gloo
 [2025-12-31 12:42:16,357662][I][ezpz/dist:1727:setup_torch] Using device='mps' with backend='gloo' + 'gloo' for distributed training.
-[2025-12-31 12:42:16,384815][I][ezpz/dist:1774:setup_torch] ['Sams-MacBook-Pro-2.local'][device='mps'][node=0/0][rank=1/1][local_rank=1/1]
+[2025-12-31 12:42:16,384815][I][ezpz/dist:1774:setup_torch] ['workstation.local'][device='mps'][node=0/0][rank=1/1][local_rank=1/1]
 [2025-12-31 12:42:16,424260][W][ezpz/dist:544:print_dist_setup] Using [2 / 2] available "mps" devices !!
-[2025-12-31 12:42:16,424719][I][ezpz/dist:1774:setup_torch] ['Sams-MacBook-Pro-2.local'][device='mps'][node=0/0][rank=0/1][local_rank=0/1]
+[2025-12-31 12:42:16,424719][I][ezpz/dist:1774:setup_torch] ['workstation.local'][device='mps'][node=0/0][rank=0/1][local_rank=0/1]
 [2025-12-31 12:42:16,425119][I][ezpz/examples/test:678:main] Took: 0.18 seconds to setup torch
 [2025-12-31 12:42:16,434549][I][ezpz/examples/test:461:train] Model size: 567434 parameters
 [2025-12-31 12:42:16,435638][I][ezpz/examples/test:465:train]
@@ -436,15 +436,15 @@ SequentialLinearNet(
 [2025-12-31 12:42:17,330686][I][ezpz/history:220:__init__] Using History with distributed_history=True
 [2025-12-31 12:42:17,420667][I][ezpz/dist:2039:setup_wandb] Setting up wandb from rank=0
 [2025-12-31 12:42:17,421071][I][ezpz/dist:2040:setup_wandb] Using WB_PROJECT=ezpz.examples.test
-wandb: Currently logged in as: foremans (aurora_gpt) to https://api.wandb.ai. Use `wandb login --relogin` to force relogin
+wandb: Currently logged in as: <user> (<wandb-entity>) to https://api.wandb.ai. Use `wandb login --relogin` to force relogin
 wandb: setting up run de0ra7dh
 wandb: Tracking run with wandb version 0.23.1
-wandb: Run data is saved locally in /Users/samforeman/vibes/saforem2/ezpz/wandb/run-20251231_124217-de0ra7dh
+wandb: Run data is saved locally in ~/ezpz/wandb/run-20251231_124217-de0ra7dh
 wandb: Run `wandb offline` to turn off syncing.
 wandb: Syncing run glad-fire-6862
-wandb:  View project at https://wandb.ai/aurora_gpt/ezpz.examples.test
-wandb:  View run at https://wandb.ai/aurora_gpt/ezpz.examples.test/runs/de0ra7dh
-[2025-12-31 12:42:19,114502][I][ezpz/dist:2069:setup_wandb] wandb.run=[glad-fire-6862](https://wandb.ai/aurora_gpt/ezpz.examples.test/runs/de0ra7dh)
+wandb:  View project at https://wandb.ai/<wandb-entity>/ezpz.examples.test
+wandb:  View run at https://wandb.ai/<wandb-entity>/ezpz.examples.test/runs/de0ra7dh
+[2025-12-31 12:42:19,114502][I][ezpz/dist:2069:setup_wandb] wandb.run=[glad-fire-6862](https://wandb.ai/<wandb-entity>/ezpz.examples.test/runs/de0ra7dh)
 [2025-12-31 12:42:19,195945][I][ezpz/dist:2112:setup_wandb] Running on machine='localhost'
 [2025-12-31 12:42:19,575441][I][ezpz/examples/test:482:train] Took: 2.49 seconds to build trainer
 [2025-12-31 12:42:19,576180][I][ezpz/examples/test:486:train] config:
@@ -454,7 +454,7 @@ wandb:  View run at https://wandb.ai/aurora_gpt/ezpz.examples.test/runs/de0ra7dh
   "batch_size": 128,
   "cp": 1,
   "dataset": "mnist",
-  "dataset_root": "/Users/samforeman/vibes/saforem2/ezpz/outputs/ezpz.examples/test/datasets/mnist",
+  "dataset_root": "~/ezpz/outputs/ezpz.examples/test/datasets/mnist",
   "dtype": "bf16",
   "input_size": 784,
   "layer_sizes": [
@@ -505,7 +505,7 @@ wandb:  View run at https://wandb.ai/aurora_gpt/ezpz.examples.test/runs/de0ra7dh
 [2025-12-31 12:42:22,698409][I][ezpz/examples/test:325:train_step] iter=170 loss=0.310664 accuracy=0.859375 dtf=0.008939 dtb=0.001697 loss/mean=0.293060 loss/max=0.310664 loss/min=0.275457 loss/std=0.017604 accuracy/mean=0.886719 accuracy/max=0.914062 accuracy/min=0.859375 accuracy/std=0.027344 dtf/mean=0.008993 dtf/max=0.009047 dtf/min=0.008939 dtf/std=0.000054 dtb/mean=0.001674 dtb/max=0.001697 dtb/min=0.001652 dtb/std=0.000022
 [2025-12-31 12:42:22,867578][I][ezpz/examples/test:325:train_step] iter=180 loss=0.144313 accuracy=0.953125 dtf=0.008492 dtb=0.002695 loss/mean=0.154619 loss/max=0.164924 loss/min=0.144313 loss/std=0.010305 accuracy/mean=0.949219 accuracy/max=0.953125 accuracy/min=0.945312 accuracy/std=0.003906 dtf/mean=0.008534 dtf/max=0.008576 dtf/min=0.008492 dtf/std=0.000042 dtb/mean=0.002694 dtb/max=0.002695 dtb/min=0.002692 dtb/std=0.000002
 [2025-12-31 12:42:23,009535][I][ezpz/examples/test:325:train_step] iter=190 loss=0.143928 accuracy=0.968750 dtf=0.008190 dtb=0.001721 loss/mean=0.186032 loss/max=0.228136 loss/min=0.143928 loss/std=0.042104 accuracy/mean=0.949219 accuracy/max=0.968750 accuracy/min=0.929688 accuracy/std=0.019531 dtf/mean=0.008230 dtf/max=0.008270 dtf/min=0.008190 dtf/std=0.000040 dtb/mean=0.001679 dtb/max=0.001721 dtb/min=0.001637 dtb/std=0.000042
-[2025-12-31 12:42:23,797136][I][ezpz/history:2385:finalize] Saving plots to /Users/samforeman/vibes/saforem2/ezpz/outputs/ezpz.examples/test/2025-12-31-124216/plots/mplot (matplotlib) and /Users/samforeman/vibes/saforem2/ezpz/outputs/ezpz.examples/test/2025-12-31-124216/plots/tplot (tplot)
+[2025-12-31 12:42:23,797136][I][ezpz/history:2385:finalize] Saving plots to ~/ezpz/outputs/ezpz.examples/test/2025-12-31-124216/plots/mplot (matplotlib) and ~/ezpz/outputs/ezpz.examples/test/2025-12-31-124216/plots/tplot (tplot)
                             accuracy                                                  accuracy/min
      ┌─────────────────────────────────────────────────────┐     ┌─────────────────────────────────────────────────────┐
 0.992┤                ▗   ▖    ▖    ▗▄▗▄ ▗▖ ▟▖▟▄▄▗▖▖▄▗▌▗▟▄▄│0.969┤      -----------------------------------------------│
@@ -528,7 +528,7 @@ accuracy                      iter                          0.022┤************
      └┬────────────┬────────────┬────────────┬────────────┬┘     └┬────────────┬────────────┬────────────┬────────────┬┘
      1.0         49.2         97.5         145.8      194.0      1.0         49.2         97.5         145.8      194.0
 accuracy/mean                 iter                          accuracy/max                  iter
-text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-124216/plots/tplot/accuracy.txt
+text saved in ~/ezpz/outputs/ezpz.examples.test/2025-12-31-124216/plots/tplot/accuracy.txt
      ┌─────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 0.992┤ ++ accuracy/max                                                                      ▗               ▟    +▖    │
      │ -- accuracy/min                                                  ▗▌ +▖ ▟        ▗▌  +█  +▗+▗+▖  +▟▗  █   ▖▞▌▟ + │
@@ -551,7 +551,7 @@ text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/ezpz.examples.test/2
 0.617┤▝▘▜                                                                                                              │
      └┬───────────────────────────┬───────────────────────────┬───────────────────────────┬───────────────────────────┬┘
      1.0                        49.2                        97.5                        145.8                     194.0
-text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-124216/plots/tplot/accuracy_summary.txt
+text saved in ~/ezpz/outputs/ezpz.examples.test/2025-12-31-124216/plots/tplot/accuracy_summary.txt
                        accuracy/mean hist                                           accuracy/max hist
     ┌──────────────────────────────────────────────────────┐    ┌──────────────────────────────────────────────────────┐
 80.0┤                                           ██████     │85.0┤                                           ██████     │
@@ -574,7 +574,7 @@ text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/ezpz.examples.test/2
  0.0┤██████████████████████████████████████████████████████│ 0.0┤██████████████████████████████████████████████████████│
     └┬────────────┬─────────────┬────────────┬────────────┬┘    └┬────────────┬─────────────┬────────────┬────────────┬┘
    0.60         0.70          0.79         0.89        0.98   -0.003        0.015         0.033        0.051      0.069
-text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-124216/plots/tplot/accuracy_hist.txt
+text saved in ~/ezpz/outputs/ezpz.examples.test/2025-12-31-124216/plots/tplot/accuracy_hist.txt
                                 dtb                                                       dtb/min
        ┌───────────────────────────────────────────────────┐       ┌───────────────────────────────────────────────────┐
 0.00626┤       ▖   ▗ ▗               ▐     ▖  ▖            │0.00606┤  ------- -- ----   - -  --  ---  ------ - ---    -│
@@ -597,7 +597,7 @@ dtb                            iter                         0.00062┤**********
        └┬────────────┬───────────┬────────────┬───────────┬┘       └┬────────────┬───────────┬────────────┬───────────┬┘
        1.0         49.2        97.5         145.8     194.0        1.0         49.2        97.5         145.8     194.0
 dtb/mean                       iter                         dtb/max                        iter
-text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-124216/plots/tplot/dtb.txt
+text saved in ~/ezpz/outputs/ezpz.examples.test/2025-12-31-124216/plots/tplot/dtb.txt
        ┌───────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 0.00626┤ ++ dtb/max                                                     ▟                                              │
        │ -- dtb/min             ▗▌   ▖                                  █                                              │
@@ -620,7 +620,7 @@ text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/ezpz.examples.test/2
 0.00142┤           ▝           -       ▘  ▝ ▀                      ▝   ▝    ▘ ▘▘▝▘                 ▘   ▘   ▘ ▝   -▘ ▀▝ │
        └┬───────────────────────────┬──────────────────────────┬───────────────────────────┬──────────────────────────┬┘
        1.0                        49.2                       97.5                        145.8                    194.0
-text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-124216/plots/tplot/dtb_summary.txt
+text saved in ~/ezpz/outputs/ezpz.examples.test/2025-12-31-124216/plots/tplot/dtb_summary.txt
                           dtb/mean hist                                               dtb/max hist
     ┌──────────────────────────────────────────────────────┐    ┌──────────────────────────────────────────────────────┐
 95.0┤█████                                                 │88.0┤█████                                                 │
@@ -643,7 +643,7 @@ text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/ezpz.examples.test/2
   0.0┤██████████████████████████ ██████████████████████████│  0.0┤█████████████████████      ██████████████████████████│
      └┬────────────┬────────────┬────────────┬────────────┬┘     └┬────────────┬────────────┬────────────┬────────────┬┘
    0.0012       0.0025       0.0037       0.0050     0.0063    -0.00008     0.00043      0.00094      0.00144   0.00195
-text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-124216/plots/tplot/dtb_hist.txt
+text saved in ~/ezpz/outputs/ezpz.examples.test/2025-12-31-124216/plots/tplot/dtb_hist.txt
                                 dtf                                                       dtf/min
       ┌────────────────────────────────────────────────────┐      ┌────────────────────────────────────────────────────┐
 0.0122┤                    ▟              ▄    ▖           │0.0122┤  -      -- - ---  -- - - - -  - - -    -- ---   ---│
@@ -666,7 +666,7 @@ dtf                            iter                         0.0110┤***********
       └┬────────────┬────────────┬───────────┬────────────┬┘     └┬────────────┬────────────┬────────────┬────────────┬┘
       1.0         49.2         97.5        145.8      194.0      1.0         49.2         97.5         145.8      194.0
 dtf/mean                       iter                         dtf/max                       iter
-text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-124216/plots/tplot/dtf.txt
+text saved in ~/ezpz/outputs/ezpz.examples.test/2025-12-31-124216/plots/tplot/dtf.txt
      ┌─────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 0.073┤ ++ dtf/max     +                                                                                                │
      │ -- dtf/min     +                                                                                                │
@@ -689,7 +689,7 @@ text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/ezpz.examples.test/2
 0.006┤▚▄▄▜▝▚▞▘▀▀▟▚▀▝▀▀▀▀▀▀ ▚▀▀▝▞▝▄▀▄▞▚▞▞ ▚▞▄▀▄▄▞▘  ▝▄▞▚▘▚▞▟ ▝▛▛▄▘▀▝ ▝  ▚▀▞▝▜▝▀▀▌▚▄▌ ▝▀▚▞▀▚▚▞▀▘▝▀▝▞▞▘ ▘▝▜▝ ▀▀▚▄▛▄▄▞▞▝▞▚▘│
      └┬───────────────────────────┬───────────────────────────┬───────────────────────────┬───────────────────────────┬┘
      1.0                        49.2                        97.5                        145.8                     194.0
-text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-124216/plots/tplot/dtf_summary.txt
+text saved in ~/ezpz/outputs/ezpz.examples.test/2025-12-31-124216/plots/tplot/dtf_summary.txt
                           dtf/mean hist                                               dtf/max hist
      ┌─────────────────────────────────────────────────────┐     ┌─────────────────────────────────────────────────────┐
 157.0┤█████                                                │193.0┤█████                                                │
@@ -712,7 +712,7 @@ text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/ezpz.examples.test/2
  0┤█████ ████████████████████████████████████████████ █████│  0.0┤█████                                           █████│
   └┬─────────────┬─────────────┬────────────┬─────────────┬┘     └┬────────────┬────────────┬────────────┬────────────┬┘
  0.0056       0.0074        0.0091       0.0108      0.0125    -0.0015      0.0075       0.0164       0.0254     0.0343
-text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-124216/plots/tplot/dtf_hist.txt
+text saved in ~/ezpz/outputs/ezpz.examples.test/2025-12-31-124216/plots/tplot/dtf_hist.txt
                               loss                                                      loss/min
     ┌──────────────────────────────────────────────────────┐    ┌──────────────────────────────────────────────────────┐
 1.69┤▚                                                     │1.69┤---                                                   │
@@ -735,7 +735,7 @@ loss                          iter                          0.049┤************
     └┬────────────┬─────────────┬────────────┬────────────┬┘    └┬────────────┬─────────────┬────────────┬────────────┬┘
     1.0         49.2          97.5         145.8      194.0     1.0         49.2          97.5         145.8      194.0
 loss/mean                     iter                          loss/max                      iter
-text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-124216/plots/tplot/loss.txt
+text saved in ~/ezpz/outputs/ezpz.examples.test/2025-12-31-124216/plots/tplot/loss.txt
     ┌──────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 1.74┤ ++ loss/max                                                                                                      │
     │ -- loss/min                                                                                                      │
@@ -758,7 +758,7 @@ text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/ezpz.examples.test/2
 0.07┤                                                                   ▝                  ▝▌   ▘     ▝ ▝   ▜   ▀▝▘▝   │
     └┬───────────────────────────┬────────────────────────────┬───────────────────────────┬───────────────────────────┬┘
     1.0                        49.2                         97.5                        145.8                     194.0
-text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-124216/plots/tplot/loss_summary.txt
+text saved in ~/ezpz/outputs/ezpz.examples.test/2025-12-31-124216/plots/tplot/loss_summary.txt
                          loss/mean hist                                              loss/max hist
     ┌──────────────────────────────────────────────────────┐  ┌────────────────────────────────────────────────────────┐
 95.0┤█████                                                 │84┤█████                                                   │
@@ -781,8 +781,8 @@ text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/ezpz.examples.test/2
  0┤█████ █████████████████████████████████      █████ █████│ 0.0┤██████████████████████████████████████████████████████│
   └┬─────────────┬─────────────┬────────────┬─────────────┬┘    └┬────────────┬─────────────┬────────────┬────────────┬┘
  -0.00         0.44          0.88         1.32         1.76   -0.006        0.034         0.073        0.113      0.153
-text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-124216/plots/tplot/loss_hist.txt
-[2025-12-31 12:42:27,454023][I][ezpz/history:2433:finalize] Saving history report to /Users/samforeman/vibes/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-124216/report.md
+text saved in ~/ezpz/outputs/ezpz.examples.test/2025-12-31-124216/plots/tplot/loss_hist.txt
+[2025-12-31 12:42:27,454023][I][ezpz/history:2433:finalize] Saving history report to ~/ezpz/outputs/ezpz.examples.test/2025-12-31-124216/report.md
 [2025-12-31 12:42:27,457202][I][ezpz/examples/test:348:finalize] dataset=<xarray.Dataset> Size: 39kB
 Dimensions:        (draw: 194)
 Coordinates:
@@ -828,7 +828,7 @@ wandb: Find logs at: wandb/run-20251231_124217-de0ra7dh/logs
 [2025-12-31 11:30:43,646228][I][ezpz/pbs:264:get_pbs_launch_cmd] ✅ Using [24/24] GPUs [2 hosts] x [12 GPU/host]
 [2025-12-31 11:30:43,647063][I][ezpz/launch:367:build_executable] Building command to execute by piecing together:
 [2025-12-31 11:30:43,647473][I][ezpz/launch:368:build_executable] (1.) launch_cmd: mpiexec --envall --np=24 --ppn=12 --hostfile=/var/spool/pbs/aux/12458339.sunspot-pbs-0001.head.cm.sunspot.alcf.anl.gov --no-vni --cpu-bind=verbose,list:2-4:10-12:18-20:26-28:34-36:42-44:54-56:62-64:70-72:78-80:86-88:94-96
-[2025-12-31 11:30:43,648172][I][ezpz/launch:369:build_executable] (2.) cmd_to_launch: /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/venvs/sunspot/ezpz-aurora_frameworks-2025.2.0/bin/python3 -m ezpz.examples.test
+[2025-12-31 11:30:43,648172][I][ezpz/launch:369:build_executable] (2.) cmd_to_launch: /lus/tegu/projects/<allocation>/ezpz/venvs/sunspot/ezpz-aurora_frameworks-2025.2.0/bin/python3 -m ezpz.examples.test
 [2025-12-31 11:30:43,648999][I][ezpz/launch:433:launch] Took: 0.87 seconds to build command.
 [2025-12-31 11:30:43,649375][I][ezpz/launch:436:launch] Executing:
 mpiexec
@@ -838,12 +838,12 @@ mpiexec
   --hostfile=/var/spool/pbs/aux/12458339.sunspot-pbs-0001.head.cm.sunspot.alcf.anl.gov
   --no-vni
   --cpu-bind=verbose,list:2-4:10-12:18-20:26-28:34-36:42-44:54-56:62-64:70-72:78-80:86-88:94-96
-  /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/venvs/sunspot/ezpz-aurora_frameworks-2025.2.0/bin/python3
+  /lus/tegu/projects/<allocation>/ezpz/venvs/sunspot/ezpz-aurora_frameworks-2025.2.0/bin/python3
   -m
   ezpz.examples.test
 [2025-12-31 11:30:43,650731][I][ezpz/launch:443:launch] Execution started @ 2025-12-31-113043...
 [2025-12-31 11:30:43,651220][I][ezpz/launch:139:run_command] Running command:
- mpiexec --envall --np=24 --ppn=12 --hostfile=/var/spool/pbs/aux/12458339.sunspot-pbs-0001.head.cm.sunspot.alcf.anl.gov --no-vni --cpu-bind=verbose,list:2-4:10-12:18-20:26-28:34-36:42-44:54-56:62-64:70-72:78-80:86-88:94-96 /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/venvs/sunspot/ezpz-aurora_frameworks-2025.2.0/bin/python3 -m ezpz.examples.test
+ mpiexec --envall --np=24 --ppn=12 --hostfile=/var/spool/pbs/aux/12458339.sunspot-pbs-0001.head.cm.sunspot.alcf.anl.gov --no-vni --cpu-bind=verbose,list:2-4:10-12:18-20:26-28:34-36:42-44:54-56:62-64:70-72:78-80:86-88:94-96 /lus/tegu/projects/<allocation>/ezpz/venvs/sunspot/ezpz-aurora_frameworks-2025.2.0/bin/python3 -m ezpz.examples.test
 cpubind:list x1921c0s7b0n0 pid 82824 rank 12 0: mask 0x1c
 cpubind:list x1921c0s7b0n0 pid 82825 rank 13 1: mask 0x1c00
 cpubind:list x1921c0s7b0n0 pid 82826 rank 14 2: mask 0x1c0000
@@ -868,7 +868,7 @@ cpubind:list x1921c0s3b0n0 pid 92009 rank 8 8: mask 0x1c00000000000000000
 cpubind:list x1921c0s3b0n0 pid 92010 rank 9 9: mask 0x1c0000000000000000000
 cpubind:list x1921c0s3b0n0 pid 92011 rank 10 10: mask 0x1c000000000000000000000
 cpubind:list x1921c0s3b0n0 pid 92012 rank 11 11: mask 0x1c00000000000000000000000
-[2025-12-31 11:30:49,869292][I][ezpz/examples/test:132:__post_init__] Outputs will be saved to /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-113049
+[2025-12-31 11:30:49,869292][I][ezpz/examples/test:132:__post_init__] Outputs will be saved to /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz.examples.test/2025-12-31-113049
 [2025-12-31 11:30:49,871638][I][ezpz/dist:1501:setup_torch_distributed] Using torch_{device,backend}= {xpu, xccl}
 [2025-12-31 11:30:49,872308][I][ezpz/dist:1366:setup_torch_DDP] Caught MASTER_PORT=32935 from environment!
 [2025-12-31 11:30:49,872846][I][ezpz/dist:1382:setup_torch_DDP] Using torch.distributed.init_process_group with
@@ -939,14 +939,14 @@ SequentialLinearNet(
 [2025-12-31 11:31:03,484655][I][ezpz/history:220:__init__] Using History with distributed_history=True
 [2025-12-31 11:31:03,487406][I][ezpz/dist:2039:setup_wandb] Setting up wandb from rank=0
 [2025-12-31 11:31:03,487916][I][ezpz/dist:2040:setup_wandb] Using WB_PROJECT=ezpz.examples.test
-wandb: Currently logged in as: foremans (aurora_gpt) to https://api.wandb.ai. Use `wandb login --relogin` to force relogin
+wandb: Currently logged in as: <user> (<wandb-entity>) to https://api.wandb.ai. Use `wandb login --relogin` to force relogin
 wandb: Tracking run with wandb version 0.23.1
-wandb: Run data is saved locally in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/wandb/run-20251231_113103-cppqal9m
+wandb: Run data is saved locally in /lus/tegu/projects/<allocation>/ezpz/wandb/run-20251231_113103-cppqal9m
 wandb: Run `wandb offline` to turn off syncing.
 wandb: Syncing run polar-surf-6861
-wandb:  View project at https://wandb.ai/aurora_gpt/ezpz.examples.test
-wandb:  View run at https://wandb.ai/aurora_gpt/ezpz.examples.test/runs/cppqal9m
-[2025-12-31 11:31:05,498721][I][ezpz/dist:2069:setup_wandb] wandb.run=[polar-surf-6861](https://wandb.ai/aurora_gpt/ezpz.examples.test/runs/cppqal9m)
+wandb:  View project at https://wandb.ai/<wandb-entity>/ezpz.examples.test
+wandb:  View run at https://wandb.ai/<wandb-entity>/ezpz.examples.test/runs/cppqal9m
+[2025-12-31 11:31:05,498721][I][ezpz/dist:2069:setup_wandb] wandb.run=[polar-surf-6861](https://wandb.ai/<wandb-entity>/ezpz.examples.test/runs/cppqal9m)
 [2025-12-31 11:31:05,504592][I][ezpz/dist:2112:setup_wandb] Running on machine='SunSpot'
 [2025-12-31 11:31:05,852704][I][ezpz/examples/test:482:train] Took: 2.42 seconds to build trainer
 [2025-12-31 11:31:05,853930][I][ezpz/examples/test:486:train] config:
@@ -956,7 +956,7 @@ wandb:  View run at https://wandb.ai/aurora_gpt/ezpz.examples.test/runs/cppqal9m
   "batch_size": 128,
   "cp": 1,
   "dataset": "mnist",
-  "dataset_root": "/lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz.examples.test/datasets/mnist",
+  "dataset_root": "/lus/tegu/projects/<allocation>/ezpz/outputs/ezpz.examples.test/datasets/mnist",
   "dtype": "bf16",
   "input_size": 784,
   "layer_sizes": [
@@ -1007,7 +1007,7 @@ wandb:  View run at https://wandb.ai/aurora_gpt/ezpz.examples.test/runs/cppqal9m
 [2025-12-31 11:31:29,524806][I][ezpz/examples/test:325:train_step] iter=170 loss=0.090782 accuracy=0.968750 dtf=0.009549 dtb=0.001483 loss/mean=0.063093 loss/max=0.135812 loss/min=0.029736 loss/std=0.026772 accuracy/mean=0.984375 accuracy/max=1.000000 accuracy/min=0.960938 accuracy/std=0.011935 dtf/mean=0.010131 dtf/max=0.010809 dtf/min=0.009328 dtf/std=0.000468 dtb/mean=0.001589 dtb/max=0.001801 dtb/min=0.001083 dtb/std=0.000189
 [2025-12-31 11:31:30,100256][I][ezpz/examples/test:325:train_step] iter=180 loss=0.028730 accuracy=1.000000 dtf=0.005630 dtb=0.001255 loss/mean=0.031807 loss/max=0.089583 loss/min=0.009972 loss/std=0.017174 accuracy/mean=0.995098 accuracy/max=1.000000 accuracy/min=0.970588 accuracy/std=0.008130 dtf/mean=0.006067 dtf/max=0.006434 dtf/min=0.005511 dtf/std=0.000292 dtb/mean=0.001388 dtb/max=0.001594 dtb/min=0.001066 dtb/std=0.000147
 [2025-12-31 11:31:30,617119][I][ezpz/examples/test:325:train_step] iter=190 loss=0.044844 accuracy=0.984375 dtf=0.009522 dtb=0.001602 loss/mean=0.051969 loss/max=0.151458 loss/min=0.025844 loss/std=0.027686 accuracy/mean=0.985677 accuracy/max=1.000000 accuracy/min=0.953125 accuracy/std=0.011423 dtf/mean=0.010067 dtf/max=0.012187 dtf/min=0.009460 dtf/std=0.000770 dtb/mean=0.001618 dtb/max=0.001843 dtb/min=0.001297 dtb/std=0.000141
-[2025-12-31 11:31:32,515303][I][ezpz/history:2385:finalize] Saving plots to /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/plots/mplot (matplotlib) and /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/plots/tplot (tplot)
+[2025-12-31 11:31:32,515303][I][ezpz/history:2385:finalize] Saving plots to /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/plots/mplot (matplotlib) and /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/plots/tplot (tplot)
                   accuracy                              accuracy/min
      ┌─────────────────────────────────┐     ┌─────────────────────────────────┐
 1.000┤              ▟▗▙▟▄▄▙▟▟▟▄▙▄▟▄███▛│1.000┤            ---------------------│
@@ -1037,7 +1037,7 @@ accuracy            iter                0.034┤ ************         *         
      └┬───────┬───────┬───────┬───────┬┘     └┬───────┬───────┬───────┬───────┬┘
      1.0    49.2    97.5    145.8 194.0      1.0    49.2    97.5    145.8 194.0
 accuracy/mean       iter                accuracy/max        iter
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/plots/tplot/accuracy.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/plots/tplot/accuracy.txt
      ┌─────────────────────────────────────────────────────────────────────────┐
 1.000┤ ++ accuracy/max        +  ++  +▗++▟++▗++++▖▗++▐++▟+▗++▖+·▖+▗▌++▗▟+▟▗▗▌▗▀│
      │ -- accuracy/min  ++++++++++·++▌▟+▙█▞▖▟▗▀▖▟▙▜▗▜▞▟▌█▗▛▞▀▀▜▞▚▀▀▙▞▀▌▜▞·▀▀▀▘·│
@@ -1067,7 +1067,7 @@ text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/out
 0.477┤--                                                                       │
      └┬─────────────────┬─────────────────┬─────────────────┬─────────────────┬┘
      1.0              49.2              97.5              145.8           194.0
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/plots/tplot/accuracy_summary.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/plots/tplot/accuracy_summary.txt
             accuracy/mean hist                       accuracy/max hist
    ┌───────────────────────────────────┐   ┌───────────────────────────────────┐
 108┤                               ████│132┤                               ████│
@@ -1097,7 +1097,7 @@ text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/out
  0.0┤██████████████████████████████████│ 0.0┤██████████████████████████████████│
     └┬───────┬────────┬───────┬───────┬┘    └┬───────┬────────┬───────┬───────┬┘
    0.45    0.60     0.74    0.88   1.02   -0.003   0.015    0.034   0.052 0.070
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/plots/tplot/accuracy_hist.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/plots/tplot/accuracy_hist.txt
                      dtb                                   dtb/min
      ┌─────────────────────────────────┐     ┌─────────────────────────────────┐
 0.179┤  ▟                              │0.178┤  -                              │
@@ -1127,7 +1127,7 @@ dtb                 iter                0.0103┤  *                            
      └┬───────┬───────┬───────┬───────┬┘     └┬───────┬───────┬───────┬───────┬┘
      1.0    49.2    97.5    145.8 194.0      1.0    49.2    97.5    145.8 194.0
 dtb/mean            iter                dtb/max             iter
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/plots/tplot/dtb.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/plots/tplot/dtb.txt
      ┌─────────────────────────────────────────────────────────────────────────┐
 0.234┤ ++ dtb/max                                                              │
      │ -- dtb/min                                                              │
@@ -1157,7 +1157,7 @@ text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/out
 0.001┤▄▄▄▄▄█▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄│
      └┬─────────────────┬─────────────────┬─────────────────┬─────────────────┬┘
      1.0              49.2              97.5              145.8           194.0
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/plots/tplot/dtb_summary.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/plots/tplot/dtb_summary.txt
                 dtb/mean hist                           dtb/max hist
      ┌─────────────────────────────────┐     ┌─────────────────────────────────┐
 193.0┤████                             │193.0┤████                             │
@@ -1187,7 +1187,7 @@ text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/out
   0.0┤███                          ████│  0.0┤███                          ████│
      └┬───────┬───────┬───────┬───────┬┘     └┬───────┬───────┬───────┬────────┘
    -0.007   0.041   0.090   0.138 0.186    -0.0008  0.0048  0.0103  0.0159
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/plots/tplot/dtb_hist.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/plots/tplot/dtb_hist.txt
                       dtf                                   dtf/min
       ┌────────────────────────────────┐      ┌────────────────────────────────┐
 0.0122┤  ▐                             │0.0115┤  -   -  -  -  -  -   -  -  -   │
@@ -1217,7 +1217,7 @@ dtf                  iter               0.00065┤******************************
       └┬───────┬───────┬──────┬───────┬┘      └┬───────┬───────┬──────┬───────┬┘
       1.0    49.2    97.5   145.8 194.0       1.0    49.2    97.5   145.8 194.0
 dtf/mean             iter               dtf/max              iter
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/plots/tplot/dtf.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/plots/tplot/dtf.txt
       ┌────────────────────────────────────────────────────────────────────────┐
 0.0144┤ ++ dtf/max  +                            +                             │
       │ -- dtf/min  +      +                     +       +                     │
@@ -1247,7 +1247,7 @@ text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/out
 0.0055┤             -      ▘      ▝       ▘      ▘      ▝       ▘      ▝       │
       └┬─────────────────┬─────────────────┬────────────────┬─────────────────┬┘
       1.0              49.2              97.5             145.8           194.0
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/plots/tplot/dtf_summary.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/plots/tplot/dtf_summary.txt
                 dtf/mean hist                           dtf/max hist
      ┌─────────────────────────────────┐    ┌──────────────────────────────────┐
 152.0┤                    ███          │75.0┤                        ███       │
@@ -1277,7 +1277,7 @@ text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/out
   0┤███                  ██████████████│ 0.0┤██████████████████████████████████│
    └┬────────┬───────┬────────┬────────┘    └┬───────┬────────┬───────┬────────┘
   0.0052  0.0069  0.0085   0.0101         0.00023  0.00044  0.00065 0.00086
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/plots/tplot/dtf_hist.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/plots/tplot/dtf_hist.txt
                     loss                                  loss/min
     ┌──────────────────────────────────┐    ┌──────────────────────────────────┐
 1.75┤▌                                 │1.66┤-                                 │
@@ -1307,7 +1307,7 @@ loss                iter                0.073┤** **********                   
     └┬───────┬────────┬───────┬───────┬┘    └┬───────┬────────┬───────┬───────┬┘
     1.0    49.2     97.5    145.8 194.0     1.0    49.2     97.5    145.8 194.0
 loss/mean           iter                loss/max            iter
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/plots/tplot/loss.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/plots/tplot/loss.txt
     ┌──────────────────────────────────────────────────────────────────────────┐
 1.83┤ ++ loss/max                                                              │
     │ -- loss/min                                                              │
@@ -1337,7 +1337,7 @@ text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/out
 0.01┤                                    -     -▝---▘---▘--▘-▘-▝--▝-▝▝▝▝▝▀▝▘▀▀▞│
     └┬─────────────────┬──────────────────┬─────────────────┬─────────────────┬┘
     1.0              49.2               97.5              145.8           194.0
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/plots/tplot/loss_summary.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/plots/tplot/loss_summary.txt
                loss/mean hist                           loss/max hist
      ┌─────────────────────────────────┐     ┌─────────────────────────────────┐
 127.0┤████                             │107.0┤████                             │
@@ -1367,8 +1367,8 @@ text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/out
   0.0┤█████████████████████████████████│ 0.0┤██████████████████████████████████│
      └┬───────┬───────┬───────┬───────┬┘    └┬───────┬────────┬───────┬───────┬┘
     -0.06   0.39    0.83    1.28   1.73    0.004   0.038    0.073   0.108 0.142
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/plots/tplot/loss_hist.txt
-[2025-12-31 11:31:37,843701][I][ezpz/history:2433:finalize] Saving history report to /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/report.md
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/plots/tplot/loss_hist.txt
+[2025-12-31 11:31:37,843701][I][ezpz/history:2433:finalize] Saving history report to /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz.examples.test/2025-12-31-113049/report.md
 [2025-12-31 11:31:37,850659][I][ezpz/examples/test:348:finalize] dataset=<xarray.Dataset> Size: 39kB
 Dimensions:        (draw: 194)
 Coordinates:
@@ -1391,7 +1391,7 @@ Data variables: (12/25)
 [2025-12-31 11:31:38,753362][I][ezpz/examples/test:695:main] Took: 52.63 seconds
 wandb:
 wandb: 🚀 View run polar-surf-6861 at:
-wandb: Find logs at: ../../../../../../lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/wandb/run-20251231_113103-cppqal9m/logs
+wandb: Find logs at: ../../../../../../lus/tegu/projects/<allocation>/ezpz/wandb/run-20251231_113103-cppqal9m/logs
 [2025-12-31 11:31:40,781540][I][ezpz/launch:447:launch] ----[🍋 ezpz.launch][stop][2025-12-31-113140]----
 [2025-12-31 11:31:40,782309][I][ezpz/launch:448:launch] Execution finished with 0.
 [2025-12-31 11:31:40,782738][I][ezpz/launch:449:launch] Executing finished in 57.13 seconds.
