@@ -163,6 +163,35 @@ printf 'GDR=%s\n' "${NCCL_NET_GDR_LEVEL-<unset>}"
 
 
 @requires_bash4
+def test_socket_override_clears_only_helper_owned_tuning(tmp_path):
+    run = _run_setup(
+        tmp_path,
+        """
+source "$EZPZ_UTILS_FILE" >/dev/null 2>&1
+ezpz_get_machine_name() { printf polaris; }
+export NCCL_NET_GDR_LEVEL=user-value
+ezpz_setup_polaris_nccl >/dev/null 2>&1
+export NCCL_COLLNET_ENABLE=user-override
+export NCCL_NET=Socket
+ezpz_setup_polaris_nccl >/dev/null 2>&1
+printf 'NCCL_NET=%s\n' "$NCCL_NET"
+printf 'GDR=%s\n' "${NCCL_NET_GDR_LEVEL-<unset>}"
+printf 'CROSS=%s\n' "${NCCL_CROSS_NIC-<unset>}"
+printf 'COLLNET=%s\n' "${NCCL_COLLNET_ENABLE-<unset>}"
+printf 'CQ=%s\n' "${FI_CXI_DEFAULT_CQ_SIZE-<unset>}"
+""",
+    )
+    assert "NCCL_NET=Socket" in run.stdout
+    # A value the user set before our first call must survive.
+    assert "GDR=user-value" in run.stdout
+    # Defaults supplied by the helper must not leak into the Socket run.
+    assert "CROSS=<unset>" in run.stdout
+    assert "CQ=<unset>" in run.stdout
+    # A value the user changed after the OFI call is also preserved.
+    assert "COLLNET=user-override" in run.stdout
+
+
+@requires_bash4
 def test_ezpz_setup_env_invokes_polaris_nccl(tmp_path):
     """The recommended setup entry point must not skip the NCCL fix."""
     run = _run_setup(

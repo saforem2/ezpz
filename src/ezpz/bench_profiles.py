@@ -100,10 +100,16 @@ source <(curl -fsSL https://ezpz.cool/utils.sh) && ezpz_setup_env
 # utils.sh, which may be older than this checkout) and fail if OFI is
 # unavailable rather than falling back to sockets.
 _ezpz_utils="$(python -c 'import ezpz, pathlib; print(pathlib.Path(ezpz.__file__).parent / "bin" / "utils.sh")')"
-if [ -f "${_ezpz_utils}" ]; then
-  source "${_ezpz_utils}"
+if [ ! -f "${_ezpz_utils}" ]; then
+  echo "bench-fleet: installed ezpz wheel has no utils.sh: ${_ezpz_utils}" >&2
+  exit 1
 fi
+source "${_ezpz_utils}"
 unset _ezpz_utils
+if ! command -v ezpz_setup_polaris_nccl >/dev/null 2>&1; then
+  echo "bench-fleet: installed utils.sh has no ezpz_setup_polaris_nccl" >&2
+  exit 1
+fi
 ezpz_setup_polaris_nccl --strict
 """
 )

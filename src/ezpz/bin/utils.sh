@@ -1472,22 +1472,53 @@ ezpz_setup_polaris_nccl() {
 			return 0
 		fi
 		export NCCL_NET="AWS Libfabric"
-		export NCCL_NET_GDR_LEVEL="${NCCL_NET_GDR_LEVEL:-PHB}"
-		export NCCL_CROSS_NIC="${NCCL_CROSS_NIC:-1}"
-		export NCCL_COLLNET_ENABLE="${NCCL_COLLNET_ENABLE:-1}"
+		# Track which tuning variables this helper actually supplies so an
+		# explicit non-OFI transport can remove our defaults without clobbering
+		# values the user set themselves. This marker is shell-local (not
+		# exported) and only needs to survive until the next call.
+		local _entry _var _val
+		local _managed="${_ezpz_polaris_ofi_managed_vars:-}"
+		local -a _ofi_defaults=(
+			"NCCL_NET_GDR_LEVEL=PHB"
+			"NCCL_CROSS_NIC=1"
+			"NCCL_COLLNET_ENABLE=1"
+			"FI_CXI_DISABLE_HOST_REGISTER=1"
+			"FI_MR_CACHE_MONITOR=userfaultfd"
+			"FI_CXI_DEFAULT_CQ_SIZE=131072"
+		)
+		for _entry in "${_ofi_defaults[@]}"; do
+			_var="${_entry%%=*}"
+			_val="${_entry#*=}"
+			if [[ -z "${!_var:-}" ]]; then
+				export "${_var}=${_val}"
+				case " ${_managed} " in
+				*" ${_entry} "*) ;;
+				*) _managed="${_managed:+${_managed} }${_entry}" ;;
+				esac
+			fi
+		done
+		_ezpz_polaris_ofi_managed_vars="${_managed}"
 		# libnccl-net.so needs libfabric.so.1, which is not on the default
 		# loader path. Prepend in reverse order so the plugin dir wins.
 		_ezpz_prepend_ld_library_path "${_libfabric_root}/lib64"
 		_ezpz_prepend_ld_library_path "${_hwloc_root}/lib"
 		_ezpz_prepend_ld_library_path "${_ofi_plugin_dir}"
-		export FI_CXI_DISABLE_HOST_REGISTER="${FI_CXI_DISABLE_HOST_REGISTER:-1}"
-		export FI_MR_CACHE_MONITOR="${FI_MR_CACHE_MONITOR:-userfaultfd}"
-		export FI_CXI_DEFAULT_CQ_SIZE="${FI_CXI_DEFAULT_CQ_SIZE:-131072}"
 		log_message INFO "Polaris NCCL: using AWS Libfabric (aws-ofi-nccl)"
 	else
 		# An explicit non-OFI transport must not inherit a plugin dir that
-		# could still be loaded, nor the OFI-specific tuning variables.
+		# could still be loaded, nor tuning variables this helper set.
 		_ezpz_remove_ld_library_path "${_ofi_plugin_dir}"
+		local _managed_entry
+		for _managed_entry in ${_ezpz_polaris_ofi_managed_vars:-}; do
+			local _managed_name="${_managed_entry%%=*}"
+			local _managed_value="${_managed_entry#*=}"
+			# Only unset values that are still ours. If the user changed one
+			# after the OFI call, preserve their explicit choice.
+			if [[ "${!_managed_name:-}" == "${_managed_value}" ]]; then
+				unset "${_managed_name}"
+			fi
+		done
+		unset _ezpz_polaris_ofi_managed_vars
 		log_message INFO "Polaris NCCL: honoring NCCL_NET=${NCCL_NET}; AWS OFI not selected"
 	fi
 	return 0
