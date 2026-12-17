@@ -1460,11 +1460,13 @@ ezpz_setup_polaris_nccl() {
 	local _hwloc_root="${EZPZ_POLARIS_HWLOC_ROOT:-/soft/libraries/hwloc}"
 
 	if [[ -z "${NCCL_NET:-}" || "${NCCL_NET}" == "AWS Libfabric" ]]; then
-		if [[ ! -d "${_ofi_plugin_dir}" || ! -d "${_libfabric_root}/lib64" || ! -d "${_hwloc_root}/lib" ]]; then
+		local _ofi_plugin="${_ofi_plugin_dir}/libnccl-net.so"
+		local _libfabric_lib="${_libfabric_root}/lib64/libfabric.so.1"
+		if [[ ! -f "${_ofi_plugin}" || ! -f "${_libfabric_lib}" || ! -d "${_hwloc_root}/lib" ]]; then
 			if [[ "${strict}" == "1" ]]; then
 				log_message ERROR "AWS OFI NCCL plugin, libfabric, or hwloc not found on Polaris"
-				log_message ERROR "  plugin: ${_ofi_plugin_dir}"
-				log_message ERROR "  libfabric: ${_libfabric_root}/lib64"
+				log_message ERROR "  plugin: ${_ofi_plugin}"
+				log_message ERROR "  libfabric: ${_libfabric_lib}"
 				log_message ERROR "  hwloc: ${_hwloc_root}/lib"
 				return 1
 			fi
@@ -1505,8 +1507,9 @@ ezpz_setup_polaris_nccl() {
 		_ezpz_prepend_ld_library_path "${_ofi_plugin_dir}"
 		log_message INFO "Polaris NCCL: using AWS Libfabric (aws-ofi-nccl)"
 	else
-		# An explicit non-OFI transport must not inherit a plugin dir that
-		# could still be loaded, nor tuning variables this helper set.
+		# An explicit non-OFI transport must not inherit the OFI plugin dir.
+		# Leave libfabric/hwloc alone: without libnccl-net they are inert,
+		# and other software may rely on them.
 		_ezpz_remove_ld_library_path "${_ofi_plugin_dir}"
 		local _managed_entry
 		for _managed_entry in ${_ezpz_polaris_ofi_managed_vars:-}; do
@@ -1870,7 +1873,9 @@ _ezpz_prepend_ld_library_path() {
 # @description Remove every occurrence of a directory from LD_LIBRARY_PATH.
 _ezpz_remove_ld_library_path() {
 	local dir="$1"
-	local _cleaned=":${LD_LIBRARY_PATH:-}"
+	# Wrap with colons on both sides so a match works whether dir is
+	# first, middle, last, or the only entry.
+	local _cleaned=":${LD_LIBRARY_PATH:-}:"
 	_cleaned="${_cleaned//:${dir}:/:}"
 	_cleaned="${_cleaned#:}"
 	_cleaned="${_cleaned%:}"

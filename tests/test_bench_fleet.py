@@ -37,6 +37,8 @@ def test_polaris_setup_enables_aws_ofi_nccl_strictly():
     assert "pathlib.Path(ezpz.__file__)" in setup
     assert 'source "${_ezpz_utils}"' in setup
     assert "ezpz_setup_polaris_nccl --strict" in setup
+    assert "installed ezpz wheel has no utils.sh" in setup
+    assert "has no ezpz_setup_polaris_nccl" in setup
     assert "AWS OFI" in get_profile("polaris").notes
 
 

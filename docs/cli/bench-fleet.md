@@ -90,10 +90,12 @@ continue if the plugin is unavailable; `bench-fleet` calls the helper with
 `--strict` so a benchmark cannot silently measure the wrong transport.
 
 If a workload ever hits an OFI-related hang, set `NCCL_NET=Socket` in that
-job's environment: an explicit non-OFI `NCCL_NET` removes any inherited
-OFI plugin path and skips the OFI-specific tuning variables. Sites can
-override the default paths with `EZPZ_POLARIS_OFI_ROOT`,
-`EZPZ_POLARIS_LIBFABRIC_ROOT`, and `EZPZ_POLARIS_HWLOC_ROOT`.
+job's environment: an explicit non-OFI `NCCL_NET` removes the AWS OFI
+plugin path and the tuning variables this helper set. `libfabric`/`hwloc`
+library paths are left alone (they are harmless without the plugin and may
+be shared by other software). Sites can override the default paths with
+`EZPZ_POLARIS_OFI_ROOT`, `EZPZ_POLARIS_LIBFABRIC_ROOT`, and
+`EZPZ_POLARIS_HWLOC_ROOT`.
 
 Every field is overridable per invocation:
 

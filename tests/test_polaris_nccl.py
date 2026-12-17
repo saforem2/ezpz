@@ -40,6 +40,8 @@ def _fake_ofi_tree(tmp_path):
     hwloc = tmp_path / "hwloc"
     for d in (ofi / "lib", libfabric / "lib64", hwloc / "lib"):
         d.mkdir(parents=True, exist_ok=True)
+    (ofi / "lib" / "libnccl-net.so").touch()
+    (libfabric / "lib64" / "libfabric.so.1").touch()
     return ofi, libfabric, hwloc
 
 
@@ -160,6 +162,60 @@ printf 'GDR=%s\n' "${NCCL_NET_GDR_LEVEL-<unset>}"
     assert "NCCL_NET=Socket" in run.stdout
     assert f"{tmp_path}/ofi/lib" not in run.stdout
     assert "GDR=<unset>" in run.stdout
+
+
+@requires_bash4
+@pytest.mark.parametrize(
+    ("initial_path", "expected"),
+    [
+        ("{ofi}/lib", ""),
+        ("/usr/lib:{ofi}/lib", "/usr/lib"),
+        ("/usr/lib:{ofi}/lib:/opt/lib", "/usr/lib:/opt/lib"),
+    ],
+)
+def test_socket_override_removes_plugin_from_every_ld_position(
+    tmp_path, initial_path, expected
+):
+    rendered = initial_path.format(ofi="$EZPZ_POLARIS_OFI_ROOT")
+    script = f"""
+source "$EZPZ_UTILS_FILE" >/dev/null 2>&1
+ezpz_get_machine_name() {{ printf polaris; }}
+export NCCL_NET=Socket
+export LD_LIBRARY_PATH="{rendered}"
+ezpz_setup_polaris_nccl >/dev/null 2>&1
+printf 'LD=%s\n' "$LD_LIBRARY_PATH"
+"""
+    run = _run_setup(tmp_path, script)
+    assert f"LD={expected}" in run.stdout
+
+
+@requires_bash4
+def test_strict_fails_when_plugin_file_is_missing(tmp_path):
+    ofi, libfabric, hwloc = _fake_ofi_tree(tmp_path)
+    (ofi / "lib" / "libnccl-net.so").unlink()
+    env = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "HOME": os.environ.get("HOME", "/tmp"),
+        "SHELL": "/bin/bash",
+        "EZPZ_UTILS_FILE": UTILS,
+        "EZPZ_POLARIS_OFI_ROOT": str(ofi),
+        "EZPZ_POLARIS_LIBFABRIC_ROOT": str(libfabric),
+        "EZPZ_POLARIS_HWLOC_ROOT": str(hwloc),
+    }
+    script = """
+source "$EZPZ_UTILS_FILE" >/dev/null 2>&1
+ezpz_get_machine_name() { printf polaris; }
+ezpz_setup_polaris_nccl --strict
+"""
+    run = subprocess.run(
+        [BASH, "-c", script],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert run.returncode == 1
+    assert "libnccl-net.so" in run.stderr
 
 
 @requires_bash4
