@@ -21,6 +21,27 @@ import click
 
 from ezpz.bench_profiles import FLEET_HOSTS
 from ezpz import bench_fleet as bf
+from ezpz import bench_fleet_render as render
+
+
+def _emit_fleet_report(fleet) -> None:
+    if render.plain_output():
+        click.echo("\n" + bf.format_report(fleet))
+    else:
+        render.print_fleet_report(fleet)
+
+
+def _emit_metrics(out_root, hosts) -> None:
+    if render.plain_output():
+        click.echo("\n## Performance metrics\n")
+        click.echo(bf.metrics_report(out_root, hosts=hosts), nl=False)
+        return
+    rows = bf.metrics_rows(out_root, hosts=hosts)
+    if not rows:
+        click.echo("\n## Performance metrics\n\nno metrics collected")
+        return
+    click.echo()
+    render.print_metrics(rows)
 
 _STATE = "state.json"
 
@@ -283,21 +304,20 @@ def run_cmd(
     if not dry_run:
         _write_state(out_root, fleet.run_id, fleet)
     report = bf.format_report(fleet)
-    click.echo("\n" + report)
+    _emit_fleet_report(fleet)
     if not dry_run:
         report_path = out_root / "report.md"
         report_path.write_text(report + "\n", encoding="utf-8")
-        click.echo(f"report: {report_path}")
+        click.echo(f"report:  {report_path}")
         state_path = _state_path(out_root)
-        click.echo(f"state:  {state_path}")
+        click.echo(f"state:   {state_path}")
         click.echo(
-            f"collect later with: ezpz bench-fleet collect --out-root {out_root}"
+            f"collect: ezpz bench-fleet collect --out-root {out_root}"
         )
         if wait and any(
             (out_root / h / bf.METRICS_DIR).is_dir() for h in fleet_hosts
         ):
-            click.echo("\n## Performance metrics\n")
-            click.echo(bf.metrics_report(out_root, hosts=fleet_hosts))
+            _emit_metrics(out_root, fleet_hosts)
     if dry_run:
         return
     if wait:
@@ -353,7 +373,10 @@ def submit_cmd(
     out_root = out_root or (Path.cwd() / ".bench-fleet" / fleet.run_id)
     if not dry_run:
         click.echo(f"\nstate: {_state_path(out_root)}")
-    click.echo(fleet.summary())
+    if render.plain_output():
+        click.echo(fleet.summary())
+    else:
+        render.print_fleet_report(fleet)
     if not dry_run and any(
         r.status in {"failed", "unreachable"} for r in fleet.results
     ):
@@ -423,17 +446,17 @@ def collect_cmd(out_root, timeout, fmt, metrics_out) -> None:
     _write_state(out_root, run_id, fleet)
     report = bf.format_report(fleet)
     if fmt in {"report", "both"}:
-        click.echo("\n" + report)
+        _emit_fleet_report(fleet)
     (out_root / "report.md").write_text(report + "\n", encoding="utf-8")
     if fmt in {"metrics", "both"}:
-        metrics_md = bf.metrics_report(out_root, hosts=hosts)
-        if fmt == "metrics":
-            click.echo(metrics_md)
+        if fmt == "metrics" and render.plain_output():
+            click.echo(bf.metrics_report(out_root, hosts=hosts), nl=False)
         else:
-            click.echo("\n## Performance metrics\n")
-            click.echo(metrics_md)
+            _emit_metrics(out_root, hosts)
         if metrics_out:
-            metrics_out.write_text(metrics_md, encoding="utf-8")
+            metrics_out.write_text(
+                bf.metrics_report(out_root, hosts=hosts), encoding="utf-8"
+            )
     if not fleet.ok:
         raise SystemExit(1)
 
@@ -441,7 +464,10 @@ def collect_cmd(out_root, timeout, fmt, metrics_out) -> None:
 @bench_fleet_cmd.command(name="hosts")
 def hosts_cmd() -> None:
     """Show the built-in per-host profiles (queue, account, walltime, notes)."""
-    click.echo(bf.host_table())
+    if render.plain_output():
+        click.echo(bf.host_table())
+    else:
+        render.console().print(render.hosts_table())
     click.echo(
         "\nOverride any of these via: ezpz bench-fleet run --queue ... --account ... --nodes N --walltime HH:MM:SS --filesystems ..."
     )

@@ -65,6 +65,15 @@ _QUEUE_LIMIT_RE = re.compile(
 _RETRY_BACKOFF_CAP_S = 60.0
 
 
+def _progress(host: str, message: str, *, style: str = "cyan") -> None:
+    try:
+        from ezpz import bench_fleet_render as render
+
+        render.print_progress(host, message, style=style)
+    except ImportError:
+        print(f"[{host}] {message}", flush=True)
+
+
 def _is_queue_limit_error(text: str) -> bool:
     return bool(_QUEUE_LIMIT_RE.search(text or ""))
 
@@ -89,9 +98,12 @@ __all__ = [
     "collect_host",
     "collect_metrics_jsonl",
     "metrics_report",
+    "metrics_rows",
+    "MetricsRow",
+    "format_report",
+    "overall_verdict",
     "run_fleet",
     "collect_fleet",
-    "format_report",
 ]
 
 QSUB = "/opt/pbs/bin/qsub"
@@ -555,7 +567,13 @@ def run_fleet(
             # Persist every submitted job id immediately so an interrupted
             # run (or a later host failure) is recoverable via `collect`.
             on_submit(fleet)
-        print(f"[{host}] {res.status} job={res.job_id or '-'}", flush=True)
+        _progress(
+            host,
+            f"{res.status} job={res.job_id or '-'}",
+            style="green" if res.status == "submitted" else "red"
+            if res.status in {"failed", "unreachable"}
+            else "cyan",
+        )
     if dry_run or not wait:
         return fleet
     for res in fleet.results:
@@ -570,14 +588,19 @@ def run_fleet(
             "running": "running",
             "unknown": "running",
         }[state]
-        print(f"[{res.host}] finished state={state} exit={code}", flush=True)
+        _progress(
+            res.host,
+            f"finished state={state} exit={code}",
+            style="green" if code == 0 else "yellow",
+        )
         if state == "done":
             collect_host(res, out_root=out_root)
             collect_metrics_jsonl(res, out_root=out_root)
         else:
-            print(
-                f"[{res.host}] still {state}; collect later with `ezpz bench-fleet collect`",
-                flush=True,
+            _progress(
+                res.host,
+                f"still {state}; collect later with `ezpz bench-fleet collect`",
+                style="yellow",
             )
     return fleet
 
@@ -638,6 +661,24 @@ def collect_fleet(
     return fleet
 
 
+def overall_verdict(fleet: "FleetResult") -> str:
+    """Return PASS / FAIL / PENDING / DRY RUN for a fleet.
+
+    Submit-only or still-running fleets have no verdict yet; reporting FAIL
+    for merely queued jobs would be misleading.
+    """
+    statuses = [r.status for r in fleet.results]
+    if any(s in {"failed", "unreachable"} for s in statuses):
+        return "FAIL"
+    if any(s not in {"done", "skipped"} for s in statuses):
+        return "PENDING"
+    if fleet.ok:
+        return "PASS"
+    if all(s == "skipped" for s in statuses):
+        return "DRY RUN"
+    return "FAIL"
+
+
 def format_report(fleet: FleetResult) -> str:
     lines = [f"# ezpz bench-fleet {fleet.run_id}", ""]
     header = f"{'host':10} {'status':10} {'exit':>5}  bench dir"
@@ -660,7 +701,7 @@ def format_report(fleet: FleetResult) -> str:
             lines.append(f"## {r.host} — error")
             lines.append(f"    {r.error}")
             lines.append("")
-    lines.append("OVERALL: " + ("PASS" if fleet.ok else "FAIL"))
+    lines.append("OVERALL: " + overall_verdict(fleet))
     return "\n".join(lines) + "\n"
 
 
@@ -730,14 +771,28 @@ def _percent_value(value: float | None) -> str:
     return "—" if value is None else f"{value:.2f}"
 
 
-def metrics_report(out_root: Path, *, hosts: list[str] | None = None) -> str:
-    """Build a cross-host performance table from collected metrics JSONL.
+@dataclass(frozen=True)
+class MetricsRow:
+    """One host/example row of the cross-host performance table."""
 
-    Columns: host, example, wall time, steady-state per-step time,
-    TFLOPS, MFU (%), and throughput (tok/s, when the example records it).
-    TFLOPS/MFU are the per-GPU values the example records; MFU is already
+    host: str
+    example: str
+    wall_seconds: float | None
+    dt: float | None
+    tflops: float | None
+    mfu: float | None
+    tokens_per_sec: float | None
+
+
+def metrics_rows(
+    out_root: Path, *, hosts: list[str] | None = None
+) -> list[MetricsRow]:
+    """Collect the cross-host performance rows from collected metrics JSONL.
+
+    TFLOPS/MFU are the per-GPU values each example records; MFU is already
     a percentage. dt/TFLOPS/MFU/throughput use the median of post-warmup
     records so one-time setup and periodic spikes do not distort them.
+    Missing values are ``None``; renderers format them.
     """
     from ezpz.examples.report import (
         PERF_DT_KEYS,
@@ -753,10 +808,7 @@ def metrics_report(out_root: Path, *, hosts: list[str] | None = None) -> str:
         for p in out_root.iterdir()
         if p.is_dir() and (p / METRICS_DIR).is_dir()
     )
-    lines = [
-        "| Host | Example | Wall (s) | dt (s, steady) | TFLOPS | MFU (%) | tok/s |",
-        "|------|---------|---------:|---------------:|-------:|--------:|------:|",
-    ]
+    rows: list[MetricsRow] = []
     for host in hosts:
         metrics_root = out_root / host / METRICS_DIR
         if not metrics_root.is_dir():
@@ -785,15 +837,43 @@ def metrics_report(out_root: Path, *, hosts: list[str] | None = None) -> str:
                 entries,
                 _metric_key_candidates(example_dir.name, "throughput"),
             )
+            wall = _wall_seconds(out_root, host, example_dir.name)
             # compute_mfu() already returns percent (0-100); do not rescale.
-            lines.append(
-                f"| {host} | {example_dir.name} | "
-                f"{_perf_value(_wall_seconds(out_root, host, example_dir.name))} | "
-                f"{_metric_value(_summarize_metric(dts))} | "
-                f"{_metric_value(_summarize_metric(tflops))} | "
-                f"{_percent_value(_summarize_metric(mfu))} | "
-                f"{_metric_value(_summarize_metric(tps))} |"
+            rows.append(
+                MetricsRow(
+                    host=host,
+                    example=example_dir.name,
+                    wall_seconds=wall[0] if wall else None,
+                    dt=_summarize_metric(dts),
+                    tflops=_summarize_metric(tflops),
+                    mfu=_summarize_metric(mfu),
+                    tokens_per_sec=_summarize_metric(tps),
+                )
             )
+    return rows
+
+
+def metrics_report(out_root: Path, *, hosts: list[str] | None = None) -> str:
+    """Build a cross-host performance table from collected metrics JSONL.
+
+    Columns: host, example, wall time, steady-state per-step time,
+    TFLOPS, MFU (%), and throughput (tok/s, when the example records it).
+    Timings/metric semantics match :func:`metrics_rows`.
+    """
+    lines = [
+        "| Host | Example | Wall (s) | dt (s, steady) | TFLOPS | MFU (%) | tok/s |",
+        "|------|---------|---------:|---------------:|-------:|--------:|------:|",
+    ]
+    for row in metrics_rows(out_root, hosts=hosts):
+        wall = [] if row.wall_seconds is None else [row.wall_seconds]
+        lines.append(
+            f"| {row.host} | {row.example} | "
+            f"{_perf_value(wall)} | "
+            f"{_metric_value(row.dt)} | "
+            f"{_metric_value(row.tflops)} | "
+            f"{_percent_value(row.mfu)} | "
+            f"{_metric_value(row.tokens_per_sec)} |"
+        )
     return "\n".join(lines) + "\n"
 
 
