@@ -878,3 +878,31 @@ def test_plain_output_respects_env(monkeypatch):
     assert render.plain_output(FakeTty()) is False
     monkeypatch.setenv("EZPZ_NO_RICH", "1")
     assert render.plain_output(FakeTty()) is True
+
+
+def test_format_report_pending_for_submitted_only_run():
+    fleet = bf.FleetResult(
+        run_id="r",
+        results=[
+            bf.HostResult(
+                host="aurora",
+                workdir="/tmp/x",
+                status="submitted",
+                job_id="1.a",
+            )
+        ],
+    )
+    report = bf.format_report(fleet)
+    assert "OVERALL: PENDING" in report
+    assert "OVERALL: FAIL" not in report
+
+
+def test_format_report_verdict_precedence():
+    failed = bf.HostResult(host="a", workdir="/x", status="failed", exit_code=1)
+    waiting = bf.HostResult(host="b", workdir="/x", status="submitted", job_id="1.b")
+    pending = bf.HostResult(host="c", workdir="/x", status="submitted", job_id="1.c")
+    assert bf.overall_verdict(bf.FleetResult(run_id="r", results=[failed, waiting])) == "FAIL"
+    assert bf.overall_verdict(bf.FleetResult(run_id="r", results=[waiting, pending])) == "PENDING"
+    done = bf.HostResult(host="d", workdir="/x", status="done", exit_code=0)
+    assert bf.overall_verdict(bf.FleetResult(run_id="r", results=[done, waiting])) == "PENDING"
+    assert bf.overall_verdict(bf.FleetResult(run_id="r", results=[done])) == "PASS"

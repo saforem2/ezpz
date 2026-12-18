@@ -73,9 +73,15 @@ def _exit_text(code: int | None) -> Text:
 
 
 def _overall(fleet: bf.FleetResult) -> Text:
-    if fleet.ok:
-        return Text("OVERALL: PASS", style="bold green")
-    return Text("OVERALL: FAIL", style="bold red")
+    verdict = bf.overall_verdict(fleet)
+    style = {
+        "PASS": "bold green",
+        "FAIL": "bold red",
+        "PENDING": "bold yellow",
+        "DRY RUN": "bold cyan",
+    }.get(verdict, "bold")
+    label = "PENDING (jobs still running)" if verdict == "PENDING" else verdict
+    return Text(f"OVERALL: {label}", style=style)
 
 
 _EMPTY = Text("")

@@ -101,6 +101,7 @@ __all__ = [
     "metrics_rows",
     "MetricsRow",
     "format_report",
+    "overall_verdict",
     "run_fleet",
     "collect_fleet",
 ]
@@ -660,6 +661,24 @@ def collect_fleet(
     return fleet
 
 
+def overall_verdict(fleet: "FleetResult") -> str:
+    """Return PASS / FAIL / PENDING / DRY RUN for a fleet.
+
+    Submit-only or still-running fleets have no verdict yet; reporting FAIL
+    for merely queued jobs would be misleading.
+    """
+    statuses = [r.status for r in fleet.results]
+    if any(s in {"failed", "unreachable"} for s in statuses):
+        return "FAIL"
+    if any(s not in {"done", "skipped"} for s in statuses):
+        return "PENDING"
+    if fleet.ok:
+        return "PASS"
+    if all(s == "skipped" for s in statuses):
+        return "DRY RUN"
+    return "FAIL"
+
+
 def format_report(fleet: FleetResult) -> str:
     lines = [f"# ezpz bench-fleet {fleet.run_id}", ""]
     header = f"{'host':10} {'status':10} {'exit':>5}  bench dir"
@@ -682,7 +701,7 @@ def format_report(fleet: FleetResult) -> str:
             lines.append(f"## {r.host} — error")
             lines.append(f"    {r.error}")
             lines.append("")
-    lines.append("OVERALL: " + ("PASS" if fleet.ok else "FAIL"))
+    lines.append("OVERALL: " + overall_verdict(fleet))
     return "\n".join(lines) + "\n"
 
 
