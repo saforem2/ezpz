@@ -68,6 +68,16 @@ Artifacts land under `<workdir-root>/bench-<run-id>/bench/` (`timings.csv`,
 `.bench-fleet/<run-id>/<host>/`. A `report.md` and `state.json` are written in
 the local run directory.
 
+## Console output
+
+On a terminal, the status report, submission progress, `hosts` table and
+performance table are rendered with [rich](https://rich.readthedocs.io/)
+(colored status, aligned tables). When output is piped or redirected — or
+`EZPZ_NO_RICH` is set — the same information is printed as plain text so
+logs stay greppable. Artifacts written to disk (`report.md`,
+`--metrics-out`) are always plain Markdown and are unaffected by either
+mode.
+
 ## Built-in profiles
 
 | Host | Queue | Nodes | Walltime | Filesystems | Account | Environment |

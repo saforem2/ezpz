@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 from pathlib import Path
 
@@ -800,3 +801,80 @@ def test_summarize_metric_handles_empty_and_single_records():
     assert _summarize_metric([]) is None
     assert _summarize_metric([0.5]) == 0.5
     assert _summarize_metric([100.0, 2.0, 4.0]) == 3.0
+
+
+def test_metrics_rows_returns_structured_values(tmp_path):
+    host_dir = tmp_path / "aurora" / "metrics" / "test"
+    host_dir.mkdir(parents=True)
+    (host_dir / "metrics.jsonl").write_text(
+        json.dumps(
+            {
+                "rank": 0,
+                "metrics": {
+                    "loss": 1.0,
+                    "dtf": 0.01,
+                    "dtb": 0.02,
+                    "tflops": 1.5,
+                    "mfu": 0.25,
+                },
+            }
+        )
+        + "\n"
+    )
+    (tmp_path / "aurora" / "timings.csv").write_text(
+        "name,exit_code,wall_seconds\ntest,0,12\n"
+    )
+    rows = bf.metrics_rows(tmp_path, hosts=["aurora"])
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.host == "aurora" and row.example == "test"
+    assert row.wall_seconds == 12.0
+    assert row.dt == pytest.approx(0.03)
+    assert row.tflops == pytest.approx(1.5)
+    assert row.mfu == pytest.approx(0.25)
+    assert row.tokens_per_sec is None
+
+
+def test_rich_renderers_render_report_and_metrics():
+    from rich.console import Console
+
+    from ezpz import bench_fleet_render as render
+
+    fleet = bf.FleetResult(
+        run_id="r",
+        results=[
+            bf.HostResult(
+                host="aurora",
+                workdir="/w",
+                status="done",
+                exit_code=0,
+                bench_dir="/bench",
+                timings_csv="name,exit_code,wall_seconds\ntest,0,12\n",
+            )
+        ],
+    )
+    console = Console(file=io.StringIO(), force_terminal=False, width=100)
+    console.print(render.format_fleet_report(fleet))
+    console.print(
+        render.format_metrics(
+            [bf.MetricsRow("aurora", "test", 12.0, 0.03, 1.5, 0.25, None)]
+        )
+    )
+    output = console.file.getvalue()
+    assert "aurora" in output
+    assert "OVERALL: PASS" in output
+    assert "timings.csv" in output
+    assert "TFLOPS" in output
+
+
+def test_plain_output_respects_env(monkeypatch):
+    from ezpz import bench_fleet_render as render
+
+    class FakeTty:
+        def isatty(self):
+            return True
+
+    monkeypatch.delenv("EZPZ_NO_RICH", raising=False)
+    assert render.plain_output(FakeTty()) is False
+    monkeypatch.setenv("EZPZ_NO_RICH", "1")
+    assert render.plain_output(FakeTty()) is True
