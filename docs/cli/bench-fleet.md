@@ -75,7 +75,10 @@ the local run directory.
 | `aurora` | `debug` | 2 | 01:00:00 | `flare:home` | `AuroraGPT` | `frameworks/2026.1.0`, `CCL_OP_SYNC=1` |
 | `sunspot` | `workq` | 2 | 02:00:00 | `tegu:home` | `datascience` | `frameworks/2026.1.0`, `CCL_OP_SYNC=1` |
 | `polaris` | `debug` | 2 | 01:00:00 | `eagle:home` | `datascience` | `conda/2026-10-01`, AWS OFI NCCL (`NCCL_NET="AWS Libfabric"`) |
-| `sirius` | `workq` | 1 | 02:00:00 | `home` | `datascience` | CUDA 13 (`conda/2026-10-09` via `ezpz_setup_env`) |
+| `sirius` | `workq` | 2 | 02:00:00 | `home` | `datascience` | CUDA 13 (`conda/2026-10-09` via `ezpz_setup_env`) |
+
+All four profiles default to 2 nodes so a fleet run compares the same
+topology everywhere. Override the whole fleet with `--nodes N`.
 
 Polaris jobs use ALCF's [documented NCCL transport
 settings](https://docs.alcf.anl.gov/polaris/applications-and-libraries/libraries/nccl/):
@@ -160,13 +163,14 @@ restores the pre-metrics output.
 The table below is a checked-in snapshot, `includes/bench-fleet-metrics.md`,
 from the 2026-12-14 `--model s` run on Aurora, Sunspot, Polaris, and Sirius
 (`test`, `fsdp`, `vit`, `fsdp_tp`, and `hf` on the ezpz-ai 0.42.4 wheel).
-All 20 example/host cells exited 0. Aurora and Sunspot ran 2 nodes x 12
-PVC GPUs; Polaris and Sirius ran 1 node x 4 A100 GPUs. These are real
-~100M-parameter workloads, but small-model/short-run numbers — useful for
-comparing hosts, not for quoting peak production throughput. The two
-machine pairs also give `fsdp_tp` different global batch sizes, so compare
-per-step efficiency (TFLOPS/MFU) before wall time or step counts. Regenerate
-the snapshot after a new run with:
+All 20 example/host cells exited 0. In that snapshot run, Aurora and Sunspot
+ran 2 nodes x 12 PVC GPUs; Polaris and Sirius ran 1 node x 4 A100 GPUs (the
+Sirius profile now defaults to 2 nodes). These are real ~100M-parameter
+workloads, but small-model/short-run numbers — useful for comparing hosts,
+not for quoting peak production throughput. The two machine pairs also give
+`fsdp_tp` different global batch sizes, so compare per-step efficiency
+(TFLOPS/MFU) before wall time or step counts. Regenerate the snapshot after
+a new run with:
 
 ```bash
 ezpz bench-fleet collect --out-root .bench-fleet/<run-id> \
