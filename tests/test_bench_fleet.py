@@ -29,6 +29,13 @@ def test_debug_queue_profiles_request_at_most_one_hour():
         assert p.walltime == "01:00:00"
 
 
+def test_all_fleet_profiles_default_to_two_nodes():
+    # The benchmark compares hosts, so keep the topology symmetric: a
+    # 2-node Sunspot run must not silently get a 1-node Sirius sibling.
+    for host in FLEET_HOSTS:
+        assert get_profile(host).nodes == 2
+
+
 def test_polaris_setup_enables_aws_ofi_nccl_strictly():
     # Benchmarks must not silently measure sockets when OFI is unavailable.
     setup = bf.render_setup_script(
