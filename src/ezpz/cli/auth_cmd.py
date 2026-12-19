@@ -78,12 +78,13 @@ def check_cmd(hosts: tuple[str, ...], timeout: float, as_json: bool) -> None:
     width = max(len(r.host) for r in results)
     for r in results:
         if r.ok:
-            ssh = "ok" if r.ssh_ok else "n/a"
+            ssh = "ok" if r.ssh_ok else "failed"
             iri = r.iri if r.iri != "unavailable" else "n/a"
             click.echo(f"{r.host:<{width}}  OK    via {r.backend:<4} (ssh={ssh}, iri={iri})")
         else:
-            reason = r.ssh_detail or r.iri_detail or "unreachable"
-            click.echo(f"{r.host:<{width}}  ERROR {reason}")
+            ssh = r.ssh_detail or "failed"
+            iri = r.iri if r.iri != "unavailable" else "n/a"
+            click.echo(f"{r.host:<{width}}  ERROR ssh: {ssh} | iri={iri}")
     bad = [r for r in results if not r.ok]
     if bad:
         click.echo("")

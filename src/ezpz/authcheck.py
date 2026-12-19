@@ -55,13 +55,23 @@ def _probe_ssh(host: str, timeout: int = _DEFAULT_TIMEOUT) -> tuple[bool, str]:
     ssh = shutil.which("ssh")
     if ssh is None:
         return False, "ssh not found on PATH"
+    # Never prompt. Command-line `-o BatchMode=yes` only reaches the ssh process
+    # we spawn; a ProxyJump/ProxyCommand spawns a *separate* ssh that ignores
+    # it and would open /dev/tty for the jump host's password. Take the
+    # controlling terminal away from the whole process tree and hard-disable
+    # askpass so no branch can prompt.
+    env = {**os.environ, "SSH_ASKPASS": "/bin/false", "SSH_ASKPASS_REQUIRE": "never"}
     try:
         proc = subprocess.run(
             [ssh, "-o", "BatchMode=yes", "-o", f"ConnectTimeout={timeout}",
+             "-o", "NumberOfPasswordPrompts=0",
              host, "true"],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=timeout + 5,
+            start_new_session=True,
+            env=env,
         )
     except subprocess.TimeoutExpired:
         return False, f"timeout after {timeout + 5}s"
