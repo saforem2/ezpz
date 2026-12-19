@@ -72,11 +72,30 @@ the local run directory.
 
 On a terminal, the status report, submission progress, `hosts` table and
 performance table are rendered with [rich](https://rich.readthedocs.io/)
-(colored status, aligned tables). When output is piped or redirected — or
-`EZPZ_NO_RICH` is set — the same information is printed as plain text so
-logs stay greppable. Artifacts written to disk (`report.md`,
-`--metrics-out`) are always plain Markdown and are unaffected by either
-mode.
+(colored status, aligned tables). While waiting for jobs, a live table shows
+each host's PBS state (`queued`/`active`/`completed`), queue, and elapsed
+time, refreshed every `--poll-interval` seconds (default 30), along with a
+tail of the newest per-example log on each host (`bench/*.log`, falling back
+to the job's own `logs/job.log`). The note column also shows the Weights &
+Biases run URL(s) each example logged (`wandb.ai/<entity>/<project>/runs/<id>`)
+once they appear in the logs — the wait loop greps `bench/*.log` on each poll
+because the URL scrolls out of the tail window — so you can open the run from
+the terminal (most terminals make the link clickable). The URLs are also
+written into `state.json`, printed in plain (non-TTY) mode as
+`[host] wandb <url>` lines, collected from the fetched logs by `collect`, and
+listed in `report.md`. Per-example logs are written with ANSI
+colors preserved (the benchmark child env gets `FORCE_COLOR` etc. unless
+`NO_COLOR`/`NOCOLOR` is set or they are preset), and the preview decodes
+those escape codes so lines render colored. Use `--no-logs` to skip the
+per-host `ssh` tail **and** the per-poll wandb-URL grep on slow links; the
+status table still updates, and URLs are then collected from the fetched
+logs by `collect`. When output is
+piped or redirected — or `EZPZ_NO_RICH` is set — the same information is
+printed as plain text: one line per state change, plus a re-printed 6-line
+log tail whenever it changes and any newly discovered wandb URLs, so logs
+stay greppable (and noisy; use `--no-logs` to silence the per-poll output).
+Artifacts written to disk (`report.md`, `--metrics-out`) are
+always plain Markdown and are unaffected by either mode.
 
 ## Built-in profiles
 
@@ -130,6 +149,7 @@ ezpz bench-fleet run polaris --workdir-root /lus/grand/projects/datascience/$USE
 | `--run-id ID` | Use a specific run id (letters, digits, `.`, `_`, `-` only; also names the remote/local run dir) |
 | `--no-wait` | Return after submitting (`submit` is exactly this) |
 | `--timeout SECONDS` | Max wait for jobs in `run` (default 7200; `0` checks once, negative waits forever) |
+| `--show-logs` / `--no-logs` | Tail each host's newest benchmark log under the status table while waiting (default on) |
 | `--dry-run` | Print the job scripts; build nothing, submit nothing |
 | `--qsub-retries N` | Retries when PBS rejects qsub because the per-user queued-job limit is hit (default 20; `0` disables) |
 | `--qsub-retry-interval SECONDS` | Base delay between queue-limit retries, with linear backoff capped at 60s (default 30) |

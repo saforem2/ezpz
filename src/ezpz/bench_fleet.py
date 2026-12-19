@@ -95,6 +95,9 @@ __all__ = [
     "render_job_script",
     "submit_host",
     "poll_host",
+    "fetch_remote_tail",
+    "fetch_wandb_urls",
+    "parse_wandb_urls",
     "collect_host",
     "collect_metrics_jsonl",
     "metrics_report",
@@ -115,6 +118,77 @@ def _run(
     return subprocess.run(
         cmd, cwd=cwd, capture_output=True, text=True, check=False
     )
+
+
+_WANDB_URL_RE = re.compile(r"https://wandb\.ai/[A-Za-z0-9_.\-]+/[A-Za-z0-9_.\-]+/runs/[A-Za-z0-9_.\-]+")
+
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def parse_wandb_urls(text: str) -> list[str]:
+    """Extract unique ``wandb.ai/<entity>/<project>/runs/<id>`` URLs from *text*.
+
+    ANSI escapes are stripped first, and URLs are de-duplicated in order of
+    first appearance. Trailing sentence punctuation is trimmed.
+    """
+    if not text:
+        return []
+    clean = _ANSI_RE.sub("", text)
+    seen: dict[str, None] = {}
+    for match in _WANDB_URL_RE.finditer(clean):
+        seen.setdefault(match.group(0).rstrip(".,;:)]}"), None)
+    return list(seen)
+
+
+def fetch_wandb_urls(
+    host: str, remote_dir: str, *, timeout: int = 20
+) -> list[str]:
+    """Grep every ``*.log`` under *remote_dir* for wandb run URLs.
+
+    One SSH round-trip; only matched URLs cross the wire. Returns an empty
+    list on any failure so the wait loop keeps polling.
+    """
+    q_dir = shlex.quote(remote_dir)
+    # grep -o keeps the transfer to just the matching URLs; exits 1 on no match.
+    cmd = (
+        f"grep -hoE 'https://wandb\\.ai/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/runs/[A-Za-z0-9_.-]+' "
+        f"{q_dir}/*.log 2>/dev/null"
+    )
+    try:
+        proc = _ssh(host, cmd, timeout=timeout)
+    except Exception:
+        return []
+    return parse_wandb_urls(proc.stdout)
+
+
+def fetch_remote_tail(
+    host: str, remote_dir: str, *, lines: int = 8, timeout: int = 20
+) -> tuple[str | None, str] | None:
+    """Return ``(filename, tail)`` for the newest ``*.log`` under *remote_dir*.
+
+    One SSH round-trip. Returns ``None`` when no log exists yet or the
+    directory is not reachable; ``(None, "")`` is avoided. Never raises:
+    failures are reported as ``None`` so the wait loop keeps polling.
+    """
+    q_dir = shlex.quote(remote_dir)
+    n = max(1, int(lines))
+    cmd = (
+        f"f=$(ls -t {q_dir}/*.log 2>/dev/null | head -n 1) || exit 3; "
+        f'[ -n "$f" ] && [ -r "$f" ] || exit 4; '
+        f"printf '@@NAME=%s\n' \"$f\"; tail -n {n} -- \"$f\""
+    )
+    try:
+        proc = _ssh(host, cmd, timeout=timeout)
+    except Exception:
+        return None
+    if proc.returncode != 0 or not proc.stdout:
+        return None
+    out = proc.stdout
+    if not out.startswith("@@NAME="):
+        # Unexpected output shape; surface it raw rather than crash.
+        return (None, out)
+    first, _, rest = out.partition("\n")
+    return (posixpath.basename(first[len("@@NAME="):].strip()), rest)
 
 
 def _ssh(
@@ -258,6 +332,7 @@ class HostResult:
     report_md: str | None = None
     error: str | None = None
     log_tail: list[str] = field(default_factory=list)
+    wandb_urls: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -391,6 +466,7 @@ def poll_host(
     *,
     timeout: float = 0,
     interval: float = 30.0,
+    on_poll=None,
 ) -> tuple[str, int | None]:
     """Poll PBS until the job exits. Returns ``(state, exit_code)``.
 
@@ -404,6 +480,27 @@ def poll_host(
     deadline = None if timeout < 0 else time.monotonic() + timeout
     single = timeout == 0
     last_error: Exception | None = None
+    started = time.monotonic()
+
+    def _report(status, state=None, elapsed=None, exit_code=None, queue=None, error=None):
+        if on_poll is None:
+            return
+        try:
+            on_poll(
+                host=host,
+                job_id=job_id,
+                status=status,
+                state=state,
+                elapsed=elapsed,
+                exit_code=exit_code,
+                queue=queue,
+                error=error,
+                waited=time.monotonic() - started,
+            )
+        except Exception:
+            # Progress reporting must never break the wait loop.
+            pass
+
     while True:
         try:
             st = get_job_status_via_ssh(host, job_id, historical=True)
@@ -419,18 +516,33 @@ def poll_host(
                     sys.stderr.write(
                         f"poll_host({host}, {job_id}): giving up: {last_error}\n"
                     )
+                _report("error", error=str(last_error))
                 return "unknown", None
+            _report("poll-error", error=str(exc))
             time.sleep(interval)
             continue
         state = (st.state or "").lower()
         if st.exit_code is not None:
+            _report("done", state=state, elapsed=getattr(st, "elapsed", None),
+                    exit_code=st.exit_code, queue=getattr(st, "queue", None))
             return "done", st.exit_code
         if state in {"completed", "f", "x"}:
             # Job finished but PBS reported no Exit_status (or qstat fell
             # back to the text parser). We know it is done; we don't know how.
+            _report("done", state=state, elapsed=getattr(st, "elapsed", None),
+                    queue=getattr(st, "queue", None))
             return "done", None
         if single or (deadline is not None and time.monotonic() >= deadline):
+            _report("timeout" if not single else "poll", state=state,
+                    elapsed=getattr(st, "elapsed", None),
+                    queue=getattr(st, "queue", None))
             return "running", None
+        _report(
+            "poll",
+            state=state,
+            elapsed=getattr(st, "elapsed", None),
+            queue=getattr(st, "queue", None),
+        )
         time.sleep(interval)
 
 
@@ -486,6 +598,27 @@ def collect_host(res: HostResult, *, out_root: Path) -> HostResult:
     log = _remote_cat(res.host, posixpath.join(res.workdir, "logs", "job.log"))
     if log:
         res.log_tail = log.splitlines()[-60:]
+    urls: list[str] = []
+    for logfile in sorted(dest.glob("*.log")):
+        try:
+            urls.extend(
+                parse_wandb_urls(
+                    logfile.read_text(encoding="utf-8", errors="replace")
+                )
+            )
+        except OSError:
+            continue
+    if log:
+        urls.extend(parse_wandb_urls(log))
+    # The remote grep only runs when the downloaded logs produced nothing:
+    # it costs an SSH round-trip and the logs are usually authoritative.
+    if not urls:
+        urls = fetch_wandb_urls(res.host, bench_dir)
+    if urls:
+        merged: dict[str, None] = dict.fromkeys(res.wandb_urls)
+        for url in urls:
+            merged.setdefault(url, None)
+        res.wandb_urls = list(merged)
     if (
         res.status in {"submitted", "running", "done"}
         and res.timings_csv is None
@@ -521,10 +654,21 @@ def run_fleet(
     dry_run: bool = False,
     model: str | None = None,
     on_submit: Callable[[FleetResult], None] | None = None,
+    on_poll=None,
+    on_log=None,
+    on_wandb=None,
+    show_logs: bool = True,
     qsub_retries: int = 20,
     qsub_retry_interval: float = 30.0,
 ) -> FleetResult:
-    """Build one wheel and run the benchmark on *hosts*."""
+    """Build one wheel and run the benchmark on *hosts*.
+
+    When ``on_poll``/``on_log``/``on_wandb`` are supplied by the caller, only
+    those callbacks are invoked; the built-in live view is skipped unless
+    ``on_poll`` is omitted. ``on_log``/``on_wandb`` additionally require the
+    corresponding callback (or the built-in tracker) to be present — pass a
+    tracker via ``on_poll`` to get live logs and wandb URLs.
+    """
     run_id = run_id or _now_stamp()
     validate_run_id(run_id)
     out_root = (
@@ -576,32 +720,125 @@ def run_fleet(
         )
     if dry_run or not wait:
         return fleet
-    for res in fleet.results:
-        if res.status != "submitted" or not res.job_id:
-            continue
-        state, code = poll_host(
-            res.host, res.job_id, timeout=timeout, interval=poll_interval
-        )
+    pending = [
+        r for r in fleet.results if r.status == "submitted" and r.job_id
+    ]
+    if not pending:
+        return fleet
+    tracker = None
+    if on_poll is None:
+        try:
+            from ezpz import bench_fleet_render as render
+
+            tracker = render.wait_tracker(pending, poll_interval=poll_interval)
+            tracker.start()
+            on_poll = tracker.handle
+        except Exception:
+            on_poll = None
+            tracker = None
+    elif callable(on_poll) and getattr(on_poll, "start", None):
+        tracker = on_poll
+        tracker.start()
+        on_poll = tracker.handle
+    if not show_logs:
+        # --no-logs is the slow-link escape hatch: no per-poll remote reads at
+        # all (neither log tails nor the whole-tree wandb grep). URLs are
+        # still collected from the downloaded logs by `collect` afterwards.
+        on_log = None
+        on_wandb = None
+    elif on_log is None and tracker is not None and hasattr(tracker, "handle_log"):
+        on_log = tracker.handle_log
+    if on_wandb is None and tracker is not None and hasattr(tracker, "handle_wandb"):
+        on_wandb = tracker.handle_wandb
+
+    single_pass = timeout == 0
+    deadline = None if timeout < 0 else time.monotonic() + timeout
+
+    def _settle(res: HostResult, state: str, code: int | None) -> None:
         res.exit_code = code
         res.status = {
             "done": "done",
             "running": "running",
             "unknown": "running",
         }[state]
-        _progress(
-            res.host,
-            f"finished state={state} exit={code}",
-            style="green" if code == 0 else "yellow",
-        )
+        if tracker is None:
+            if state == "done":
+                _progress(
+                    res.host,
+                    f"finished state={state} exit={code}",
+                    style="green" if code == 0 else "yellow",
+                )
+            else:
+                _progress(
+                    res.host,
+                    f"still {state}; collect later with `ezpz bench-fleet collect`",
+                    style="yellow",
+                )
         if state == "done":
             collect_host(res, out_root=out_root)
             collect_metrics_jsonl(res, out_root=out_root)
-        else:
-            _progress(
-                res.host,
-                f"still {state}; collect later with `ezpz bench-fleet collect`",
-                style="yellow",
-            )
+
+    try:
+        while pending:
+            remaining = []
+            for res in pending:
+                # One non-blocking probe per host per round; a transport
+                # error is reported as "unknown" and simply retried next
+                # round, matching poll_host's single-check semantics.
+                state, code = poll_host(
+                    res.host, res.job_id, timeout=0, on_poll=on_poll
+                )
+                bench_dir = posixpath.join(res.workdir, "bench")
+                # Scrape wandb run URLs from the per-example logs. The URL is
+                # printed once near the start of each example, so it scrolls
+                # out of the tail window; grep the whole file instead. Skipped
+                # entirely when nothing consumes the URLs (e.g. --no-logs), to
+                # avoid a full-tree grep over SSH on every poll.
+                if on_wandb is not None:
+                    found = fetch_wandb_urls(res.host, bench_dir)
+                    new_urls = [u for u in found if u not in res.wandb_urls]
+                    if new_urls:
+                        res.wandb_urls.extend(new_urls)
+                        try:
+                            on_wandb(host=res.host, urls=list(res.wandb_urls))
+                        except Exception:
+                            pass
+                if on_log is not None:
+                    # Show what the job is doing right now; the per-example
+                    # logs live under <workdir>/bench/*.log.
+                    tail = fetch_remote_tail(
+                        res.host, bench_dir, lines=6
+                    )
+                    if tail is None:
+                        tail = fetch_remote_tail(
+                            res.host,
+                            posixpath.join(res.workdir, "logs"),
+                            lines=6,
+                        )
+                    if tail is not None:
+                        try:
+                            on_log(host=res.host, name=tail[0], text=tail[1])
+                        except Exception:
+                            pass
+                timed_out = not single_pass and (
+                    deadline is not None and time.monotonic() >= deadline
+                )
+                if state == "done":
+                    _settle(res, "done", code)
+                elif single_pass or timed_out:
+                    _settle(res, "running", None)
+                else:
+                    remaining.append(res)
+            pending = remaining
+            if pending:
+                sleep_for = poll_interval
+                if deadline is not None:
+                    sleep_for = min(sleep_for, max(0.0, deadline - time.monotonic()))
+                if sleep_for > 0:
+                    time.sleep(sleep_for)
+    finally:
+        if tracker is not None:
+            tracker.finish(fleet)
     return fleet
 
 
@@ -697,6 +934,11 @@ def format_report(fleet: FleetResult) -> str:
             lines.append(r.timings_csv.rstrip())
             lines.append("```")
             lines.append("")
+        if r.wandb_urls:
+            lines.append(f"## {r.host} — wandb")
+            for url in r.wandb_urls:
+                lines.append(f"- {url}")
+            lines.append("")
         if r.error:
             lines.append(f"## {r.host} — error")
             lines.append(f"    {r.error}")
@@ -723,9 +965,10 @@ def collect_metrics_jsonl(res: HostResult, *, out_root: Path) -> Path:
         shutil.rmtree(metrics_root)
     if not host_dir.is_dir():
         return metrics_root
+    ansi = re.compile(r"\x1b\[[0-9;]*m")
     pattern = re.compile(r"Metrics JSONL:\s*(\S+)")
     for log in sorted(host_dir.glob("*.log")):
-        text = log.read_text(encoding="utf-8", errors="replace")
+        text = ansi.sub("", log.read_text(encoding="utf-8", errors="replace"))
         matches = pattern.findall(text)
         if not matches:
             continue

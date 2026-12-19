@@ -906,3 +906,290 @@ def test_format_report_verdict_precedence():
     done = bf.HostResult(host="d", workdir="/x", status="done", exit_code=0)
     assert bf.overall_verdict(bf.FleetResult(run_id="r", results=[done, waiting])) == "PENDING"
     assert bf.overall_verdict(bf.FleetResult(run_id="r", results=[done])) == "PASS"
+
+
+def test_poll_host_reports_status_via_callback(monkeypatch):
+    events = []
+
+    class FakeStatus:
+        state = "active"
+        exit_code = None
+        elapsed = "0:01:05"
+        queue = "workq"
+
+    monkeypatch.setattr(
+        bf, "get_job_status_via_ssh", lambda *a, **k: FakeStatus()
+    )
+    state, code = bf.poll_host(
+        "aurora", "1.aurora", timeout=0,
+        on_poll=lambda **kw: events.append(kw),
+    )
+    assert state == "running"
+    assert events and events[-1]["state"] == "active"
+    assert events[-1]["elapsed"] == "0:01:05"
+
+
+def test_run_fleet_polls_hosts_interleaved(monkeypatch, tmp_path):
+    # Both hosts must be polled in the same round instead of draining one
+    # host before ever touching the other.
+    calls = []
+
+    monkeypatch.setattr(bf, "build_wheel", lambda dest: tmp_path / "w.whl")
+    monkeypatch.setattr(
+        bf,
+        "submit_host",
+        lambda profile, **kwargs: bf.HostResult(
+            host=profile.host,
+            workdir=kwargs["workdir"],
+            job_id=f"{profile.host}.1",
+            status="submitted",
+        ),
+    )
+
+    def fake_poll(host, job_id, *, timeout=0, interval=30.0, on_poll=None):
+        calls.append(host)
+        if calls.count(host) >= 2:
+            return ("done", 0)
+        return ("running", None)
+
+    monkeypatch.setattr(bf, "poll_host", fake_poll)
+    monkeypatch.setattr(bf, "collect_host", lambda res, *, out_root: res)
+    monkeypatch.setattr(bf, "collect_metrics_jsonl", lambda res, *, out_root: None)
+    monkeypatch.setattr(bf, "fetch_wandb_urls", lambda *a, **k: [])
+    monkeypatch.setattr(bf, "fetch_remote_tail", lambda *a, **k: None)
+    monkeypatch.setattr(bf.time, "sleep", lambda *_: None)
+
+    fleet = bf.run_fleet(
+        ["sunspot", "sirius"],
+        run_id="bench-t",
+        out_root=tmp_path,
+        wait=True,
+        timeout=100,
+        poll_interval=0,
+    )
+    assert [r.status for r in fleet.results] == ["done", "done"]
+    # Round 1 polls both hosts before either finishes.
+    assert calls[:2] == ["sunspot", "sirius"]
+
+
+def test_wait_tracker_plain_mode_prints_state_changes(capsys, monkeypatch):
+    from ezpz import bench_fleet_render as render
+
+    monkeypatch.setenv("EZPZ_NO_RICH", "1")
+    fleet = bf.FleetResult(
+        run_id="r",
+        results=[
+            bf.HostResult(host="aurora", workdir="/w", status="submitted", job_id="1.a"),
+        ],
+    )
+    tracker = render.wait_tracker(fleet.results)
+    tracker.start()
+    tracker.handle(host="aurora", job_id="1.a", status="poll", state="queued", waited=0)
+    tracker.handle(host="aurora", job_id="1.a", status="poll", state="queued", waited=1)
+    tracker.handle(host="aurora", job_id="1.a", status="poll", state="active", waited=2)
+    fleet.results[0].status = "done"
+    fleet.results[0].exit_code = 0
+    tracker.finish(fleet)
+    out = capsys.readouterr().out
+    assert out.count("queued") == 1  # de-duplicated
+    assert "active" in out
+    assert "done" in out
+
+
+def test_fetch_remote_tail_parses_name_and_body(monkeypatch):
+    class Fake:
+        returncode = 0
+        stdout = "@@NAME=/scratch/run/bench/fsdp.log\nstep 1 loss=2.3\nstep 2\n"
+        stderr = ""
+
+    monkeypatch.setattr(bf, "_ssh", lambda host, cmd, timeout=30: Fake())
+    name, body = bf.fetch_remote_tail("aurora", "/scratch/run/bench", lines=2)
+    assert name == "fsdp.log"
+    assert "step 2" in body
+
+
+def test_fetch_remote_tail_returns_none_on_failure(monkeypatch):
+    class Fail:
+        returncode = 4
+        stdout = ""
+        stderr = "no logs"
+
+    monkeypatch.setattr(bf, "_ssh", lambda host, cmd, timeout=30: Fail())
+    assert bf.fetch_remote_tail("aurora", "/nope") is None
+
+    class Boom:
+        def __call__(self, *a, **k):
+            raise TimeoutError("ssh hung")
+
+    monkeypatch.setattr(bf, "_ssh", Boom())
+    assert bf.fetch_remote_tail("aurora", "/nope") is None
+
+
+def test_wait_tracker_handle_log_stores_tail():
+    from ezpz import bench_fleet_render as render
+
+    fleet = bf.FleetResult(
+        run_id="r",
+        results=[
+            bf.HostResult(host="aurora", workdir="/w", status="submitted", job_id="1.a"),
+        ],
+    )
+    t = render.WaitTracker(fleet.results)
+    t.use_rich = False
+    t.handle_log(host="aurora", name="test.log", text="a\nb\n")
+    assert t._logs["aurora"][0] == "test.log"
+    assert "b" in t._logs["aurora"][1]
+
+
+def test_parse_wandb_urls_strips_ansi_and_dedups():
+    text = (
+        "\x1b[36mwandb: 🚀 View run at https://wandb.ai/aurora_gpt/ezpz.examples.fsdp_tp/runs/m83jsrlo\x1b[0m\n"
+        "wandb.run=[x](https://wandb.ai/aurora_gpt/ezpz.examples.fsdp_tp/runs/m83jsrlo)\n"
+        "see also https://wandb.ai/aurora_gpt/ezpz.examples.test/runs/abc123, please.\n"
+    )
+    urls = bf.parse_wandb_urls(text)
+    assert urls == [
+        "https://wandb.ai/aurora_gpt/ezpz.examples.fsdp_tp/runs/m83jsrlo",
+        "https://wandb.ai/aurora_gpt/ezpz.examples.test/runs/abc123",
+    ]
+
+
+def test_fetch_wandb_urls_greps_remote_logs(monkeypatch):
+    seen = {}
+
+    def fake_ssh(host, cmd, *, timeout=120, stdin=None):
+        seen["cmd"] = cmd
+
+        class R:
+            returncode = 0
+            stdout = (
+                "https://wandb.ai/a/b/runs/1\n"
+                "https://wandb.ai/a/b/runs/2\n"
+            )
+            stderr = ""
+
+        return R()
+
+    monkeypatch.setattr(bf, "_ssh", fake_ssh)
+    urls = bf.fetch_wandb_urls("sunspot", "/work/bench")
+    assert urls == ["https://wandb.ai/a/b/runs/1", "https://wandb.ai/a/b/runs/2"]
+    assert "grep" in seen["cmd"] and "/work/bench/*.log" in seen["cmd"]
+
+
+def test_fetch_wandb_urls_returns_empty_on_failure(monkeypatch):
+    monkeypatch.setattr(
+        bf,
+        "_ssh",
+        lambda *a, **k: (_ for _ in ()).throw(TimeoutError("ssh hung")),
+    )
+    assert bf.fetch_wandb_urls("sunspot", "/work/bench") == []
+
+
+def test_collect_host_scrapes_wandb_urls_from_downloaded_logs(
+    tmp_path, monkeypatch
+):
+    class _Result:
+        def __init__(self):
+            self.returncode = 0
+            self.stdout = ""
+            self.stderr = ""
+
+    def fake_run(cmd, **kwargs):
+        dest = Path(cmd[-1])
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / "fsdp_tp.log").write_text(
+            "wandb: 🚀 View run at https://wandb.ai/aurora_gpt/ezpz.examples.fsdp_tp/runs/m83jsrlo\n"
+        )
+        return _Result()
+
+    monkeypatch.setattr(bf.subprocess, "run", fake_run)
+    monkeypatch.setattr(bf, "_remote_cat", lambda host, path: "")
+    monkeypatch.setattr(bf, "fetch_wandb_urls", lambda *a, **k: [])
+
+    res = bf.HostResult(
+        host="aurora", workdir="/scratch/bench-x", status="submitted"
+    )
+    out = bf.collect_host(res, out_root=tmp_path)
+    assert out.wandb_urls == [
+        "https://wandb.ai/aurora_gpt/ezpz.examples.fsdp_tp/runs/m83jsrlo"
+    ]
+
+
+def test_collect_host_merges_existing_wandb_urls_with_scraped(
+    tmp_path, monkeypatch
+):
+    class _Result:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def fake_run(cmd, **kwargs):
+        dest = Path(cmd[-1])
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / "fsdp.log").write_text(
+            "wandb: run at https://wandb.ai/aurora_gpt/ezpz/runs/newrun123\n"
+        )
+        return _Result()
+
+    monkeypatch.setattr(bf.subprocess, "run", fake_run)
+    monkeypatch.setattr(bf, "_remote_cat", lambda host, path: "")
+    monkeypatch.setattr(bf, "fetch_wandb_urls", lambda *a, **k: [])
+
+    res = bf.HostResult(
+        host="aurora",
+        workdir="/scratch/bench-x",
+        status="submitted",
+        wandb_urls=["https://wandb.ai/aurora_gpt/ezpz/runs/oldrun456"],
+    )
+    out = bf.collect_host(res, out_root=tmp_path)
+    assert out.wandb_urls == [
+        "https://wandb.ai/aurora_gpt/ezpz/runs/oldrun456",
+        "https://wandb.ai/aurora_gpt/ezpz/runs/newrun123",
+    ]
+
+
+def test_format_report_includes_wandb_links():
+    fleet = bf.FleetResult(
+        run_id="r",
+        results=[
+            bf.HostResult(
+                host="aurora",
+                workdir="/w",
+                status="done",
+                exit_code=0,
+                wandb_urls=["https://wandb.ai/a/b/runs/xyz"],
+            )
+        ],
+    )
+    report = bf.format_report(fleet)
+    assert "https://wandb.ai/a/b/runs/xyz" in report
+
+
+def test_wait_tracker_handle_wandb_appends_note(capsys):
+    from ezpz import bench_fleet_render as render
+
+    fleet = bf.FleetResult(
+        run_id="r",
+        results=[
+            bf.HostResult(
+                host="aurora", workdir="/w", status="submitted", job_id="1.a"
+            ),
+        ],
+    )
+    t = render.WaitTracker(fleet.results)
+    t.use_rich = False
+    t.handle_wandb(host="aurora", urls=["https://wandb.ai/a/b/runs/xyz"])
+    t.handle_wandb(host="aurora", urls=["https://wandb.ai/a/b/runs/xyz"])
+    assert t._rows["aurora"]["wandb"] == ["https://wandb.ai/a/b/runs/xyz"]
+    out = capsys.readouterr().out
+    assert out.count("https://wandb.ai/a/b/runs/xyz") == 1
+
+
+def test_wait_tracker_note_cell_links_wandb():
+    from ezpz import bench_fleet_render as render
+
+    cell = render._note_cell(
+        {"note": "done", "wandb": ["https://wandb.ai/a/b/runs/xyz"]}
+    )
+    assert "b/xyz" in cell.plain
+    assert "done" in cell.plain

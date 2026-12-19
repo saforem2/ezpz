@@ -380,7 +380,7 @@ def _classify_nonzero_exit(logfile: Path, returncode: int) -> str | None:
         teardown abort, else ``None``.
     """
     try:
-        text = logfile.read_text(errors="replace")
+        text = _strip_ansi(logfile.read_text(errors="replace"))
     except OSError:
         return None
     if not any(m in text for m in _TEARDOWN_ABORT_MARKERS):
@@ -424,6 +424,19 @@ def run_example(
         str, dict[str, int]
     ] = {}  # phase -> {count, last_print, interval}
 
+    # The child's stdout is a pipe, so rich/coloredlogs children would not
+    # emit ANSI by default. Force color so the saved log keeps its markup;
+    # _strip_ansi is still applied by the parsers that consume it, and the
+    # live preview decodes it. Set NO_COLOR to get plain logs. TERM=dumb
+    # (set in some CI/editor shells) suppresses color in rich, so give the
+    # child a usable TERM unless the user pinned one.
+    child_env = dict(os.environ)
+    if not (child_env.get("NO_COLOR") or child_env.get("NOCOLOR")):
+        child_env.setdefault("FORCE_COLOR", "1")
+        child_env.setdefault("CLICOLOR_FORCE", "1")
+        child_env.setdefault("PY_COLORS", "1")
+        if child_env.get("TERM", "").lower() in ("", "dumb", "unknown"):
+            child_env["TERM"] = "xterm-256color"
     # Mirror the read side: a child that emits raw non-UTF-8 bytes gets
     # decoded with errors="replace", and the resulting U+FFFD must also
     # be writable under a C/POSIX locale, so pin encoding + errors here.
@@ -435,6 +448,7 @@ def run_example(
             text=True,
             encoding="utf-8",
             bufsize=1,
+            env=child_env,
             # A child that prints raw bytes from a partial UTF-8 sequence
             # (e.g. a tqdm bar split across a read boundary) must not kill
             # the whole benchmark.
@@ -442,15 +456,16 @@ def run_example(
         ) as proc:
             assert proc.stdout is not None
             for line in proc.stdout:
-                log_fh.write(_strip_ansi(line))
+                log_fh.write(line)
                 log_fh.flush()
+                clean_line = _strip_ansi(line)
                 # Extract tracker URLs
-                tracker = _extract_tracker_info(line)
+                tracker = _extract_tracker_info(clean_line)
                 if tracker is not None:
                     tracker_lines.append(tracker)
                     print(tracker)
                 # Extract training metrics
-                metrics = _parse_summary_line(line)
+                metrics = _parse_summary_line(clean_line)
                 if metrics is not None:
                     last_metrics = metrics
                     phase = metrics.get("_phase", "")
