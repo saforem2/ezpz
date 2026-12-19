@@ -91,8 +91,10 @@ per-host `ssh` tail **and** the per-poll wandb-URL grep on slow links; the
 status table still updates, and URLs are then collected from the fetched
 logs by `collect`. When output is
 piped or redirected — or `EZPZ_NO_RICH` is set — the same information is
-printed as plain text (state-change lines during the wait) so logs stay
-greppable. Artifacts written to disk (`report.md`, `--metrics-out`) are
+printed as plain text: one line per state change, plus a re-printed 6-line
+log tail whenever it changes and any newly discovered wandb URLs, so logs
+stay greppable (and noisy; use `--no-logs` to silence the per-poll output).
+Artifacts written to disk (`report.md`, `--metrics-out`) are
 always plain Markdown and are unaffected by either mode.
 
 ## Built-in profiles

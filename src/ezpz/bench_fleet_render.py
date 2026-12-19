@@ -436,7 +436,8 @@ class WaitTracker:
         if self.use_rich and self._live is not None:
             self._live.update(self._table())
         elif not self.use_rich:
-            # Plain mode: emit freshly-seen log lines once each poll.
+            # Plain mode: print the latest tail only when it changed since
+            # the previous poll (avoids spamming identical lines).
             key = hash((name, text))
             if self._last_plain.get(("log", host)) != key:
                 self._last_plain[("log", host)] = key
@@ -471,8 +472,8 @@ class WaitTracker:
         else:
             for host, row in self._rows.items():
                 print(f"[{host}] {row['state']} {row['note']}".rstrip(), flush=True)
-                for url in row["wandb"]:
-                    print(f"[{host}] wandb {url}", flush=True)
+                # handle_wandb already prints URLs the moment they are known;
+                # in plain mode, avoid re-printing the same URLs here.
 
 
 def wait_tracker(results, *, file=None, poll_interval: float | None = None) -> WaitTracker:
