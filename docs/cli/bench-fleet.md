@@ -72,11 +72,19 @@ the local run directory.
 
 On a terminal, the status report, submission progress, `hosts` table and
 performance table are rendered with [rich](https://rich.readthedocs.io/)
-(colored status, aligned tables). When output is piped or redirected — or
-`EZPZ_NO_RICH` is set — the same information is printed as plain text so
-logs stay greppable. Artifacts written to disk (`report.md`,
-`--metrics-out`) are always plain Markdown and are unaffected by either
-mode.
+(colored status, aligned tables). While waiting for jobs, a live table shows
+each host's PBS state (`queued`/`active`/`completed`), queue, and elapsed
+time, refreshed every `--poll-interval` seconds (default 30), along with a
+tail of the newest per-example log on each host (`bench/*.log`, falling back
+to the job's own `logs/job.log`). Per-example logs are written with ANSI
+colors preserved (ezpz forces `FORCE_COLOR` in the benchmark child env
+unless `NO_COLOR`/`NOCOLOR` is set), and the preview decodes those escape
+codes so lines render colored. Use `--no-logs` to skip the per-host `ssh`
+tail on slow links; the status table still updates. When output is
+piped or redirected — or `EZPZ_NO_RICH` is set — the same information is
+printed as plain text (state-change lines during the wait) so logs stay
+greppable. Artifacts written to disk (`report.md`, `--metrics-out`) are
+always plain Markdown and are unaffected by either mode.
 
 ## Built-in profiles
 
@@ -130,6 +138,7 @@ ezpz bench-fleet run polaris --workdir-root /lus/grand/projects/datascience/$USE
 | `--run-id ID` | Use a specific run id (letters, digits, `.`, `_`, `-` only; also names the remote/local run dir) |
 | `--no-wait` | Return after submitting (`submit` is exactly this) |
 | `--timeout SECONDS` | Max wait for jobs in `run` (default 7200; `0` checks once, negative waits forever) |
+| `--show-logs` / `--no-logs` | Tail each host's newest benchmark log under the status table while waiting (default on) |
 | `--dry-run` | Print the job scripts; build nothing, submit nothing |
 | `--qsub-retries N` | Retries when PBS rejects qsub because the per-user queued-job limit is hit (default 20; `0` disables) |
 | `--qsub-retry-interval SECONDS` | Base delay between queue-limit retries, with linear backoff capped at 60s (default 30) |

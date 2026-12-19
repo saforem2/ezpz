@@ -237,6 +237,14 @@ def _add_common(fn):
 @bench_fleet_cmd.command(name="run")
 @_add_common
 @click.option(
+    "--show-logs/--no-logs",
+    "show_logs",
+    default=True,
+    show_default=True,
+    help="While waiting, tail the newest per-example log from each host "
+    "and show it under the status table. Disable on slow links.",
+)
+@click.option(
     "--wait/--no-wait",
     default=True,
     help="Wait for jobs to finish, then collect results (default: wait).",
@@ -269,6 +277,7 @@ def run_cmd(
     walltime,
     filesystems,
     run_id,
+    show_logs,
     wait,
     poll_interval,
     timeout,
@@ -296,6 +305,7 @@ def run_cmd(
         dry_run=dry_run,
         model=model,
         on_submit=None if dry_run else _state_writer(out_root),
+        show_logs=show_logs,
         qsub_retries=qsub_retries,
         qsub_retry_interval=qsub_retry_interval,
     )

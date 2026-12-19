@@ -95,6 +95,7 @@ __all__ = [
     "render_job_script",
     "submit_host",
     "poll_host",
+    "fetch_remote_tail",
     "collect_host",
     "collect_metrics_jsonl",
     "metrics_report",
@@ -115,6 +116,36 @@ def _run(
     return subprocess.run(
         cmd, cwd=cwd, capture_output=True, text=True, check=False
     )
+
+
+def fetch_remote_tail(
+    host: str, remote_dir: str, *, lines: int = 8, timeout: int = 20
+) -> tuple[str | None, str] | None:
+    """Return ``(filename, tail)`` for the newest ``*.log`` under *remote_dir*.
+
+    One SSH round-trip. Returns ``None`` when no log exists yet or the
+    directory is not reachable; ``(None, "")`` is avoided. Never raises:
+    failures are reported as ``None`` so the wait loop keeps polling.
+    """
+    q_dir = shlex.quote(remote_dir)
+    n = max(1, int(lines))
+    cmd = (
+        f"f=$(ls -t {q_dir}/*.log 2>/dev/null | head -n 1) || exit 3; "
+        f'[ -n "$f" ] && [ -r "$f" ] || exit 4; '
+        f"printf '@@NAME=%s\n' \"$f\"; tail -n {n} -- \"$f\""
+    )
+    try:
+        proc = _ssh(host, cmd, timeout=timeout)
+    except Exception:
+        return None
+    if proc.returncode != 0 or not proc.stdout:
+        return None
+    out = proc.stdout
+    if not out.startswith("@@NAME="):
+        # Unexpected output shape; surface it raw rather than crash.
+        return (None, out)
+    first, _, rest = out.partition("\n")
+    return (posixpath.basename(first[len("@@NAME="):].strip()), rest)
 
 
 def _ssh(
@@ -391,6 +422,7 @@ def poll_host(
     *,
     timeout: float = 0,
     interval: float = 30.0,
+    on_poll=None,
 ) -> tuple[str, int | None]:
     """Poll PBS until the job exits. Returns ``(state, exit_code)``.
 
@@ -404,6 +436,27 @@ def poll_host(
     deadline = None if timeout < 0 else time.monotonic() + timeout
     single = timeout == 0
     last_error: Exception | None = None
+    started = time.monotonic()
+
+    def _report(status, state=None, elapsed=None, exit_code=None, queue=None, error=None):
+        if on_poll is None:
+            return
+        try:
+            on_poll(
+                host=host,
+                job_id=job_id,
+                status=status,
+                state=state,
+                elapsed=elapsed,
+                exit_code=exit_code,
+                queue=queue,
+                error=error,
+                waited=time.monotonic() - started,
+            )
+        except Exception:
+            # Progress reporting must never break the wait loop.
+            pass
+
     while True:
         try:
             st = get_job_status_via_ssh(host, job_id, historical=True)
@@ -419,18 +472,33 @@ def poll_host(
                     sys.stderr.write(
                         f"poll_host({host}, {job_id}): giving up: {last_error}\n"
                     )
+                _report("error", error=str(last_error))
                 return "unknown", None
+            _report("poll-error", error=str(exc))
             time.sleep(interval)
             continue
         state = (st.state or "").lower()
         if st.exit_code is not None:
+            _report("done", state=state, elapsed=getattr(st, "elapsed", None),
+                    exit_code=st.exit_code, queue=getattr(st, "queue", None))
             return "done", st.exit_code
         if state in {"completed", "f", "x"}:
             # Job finished but PBS reported no Exit_status (or qstat fell
             # back to the text parser). We know it is done; we don't know how.
+            _report("done", state=state, elapsed=getattr(st, "elapsed", None),
+                    queue=getattr(st, "queue", None))
             return "done", None
         if single or (deadline is not None and time.monotonic() >= deadline):
+            _report("timeout" if not single else "poll", state=state,
+                    elapsed=getattr(st, "elapsed", None),
+                    queue=getattr(st, "queue", None))
             return "running", None
+        _report(
+            "poll",
+            state=state,
+            elapsed=getattr(st, "elapsed", None),
+            queue=getattr(st, "queue", None),
+        )
         time.sleep(interval)
 
 
@@ -521,6 +589,9 @@ def run_fleet(
     dry_run: bool = False,
     model: str | None = None,
     on_submit: Callable[[FleetResult], None] | None = None,
+    on_poll=None,
+    on_log=None,
+    show_logs: bool = True,
     qsub_retries: int = 20,
     qsub_retry_interval: float = 30.0,
 ) -> FleetResult:
@@ -576,32 +647,101 @@ def run_fleet(
         )
     if dry_run or not wait:
         return fleet
-    for res in fleet.results:
-        if res.status != "submitted" or not res.job_id:
-            continue
-        state, code = poll_host(
-            res.host, res.job_id, timeout=timeout, interval=poll_interval
-        )
+    pending = [
+        r for r in fleet.results if r.status == "submitted" and r.job_id
+    ]
+    if not pending:
+        return fleet
+    tracker = None
+    if on_poll is None:
+        try:
+            from ezpz import bench_fleet_render as render
+
+            tracker = render.wait_tracker(pending)
+            tracker.start()
+            on_poll = tracker.handle
+        except Exception:
+            on_poll = None
+            tracker = None
+    elif callable(on_poll) and getattr(on_poll, "start", None):
+        tracker = on_poll
+        tracker.start()
+        on_poll = tracker.handle
+    if not show_logs:
+        on_log = None
+    elif on_log is None and tracker is not None and hasattr(tracker, "handle_log"):
+        on_log = tracker.handle_log
+
+    single_pass = timeout == 0
+    deadline = None if timeout < 0 else time.monotonic() + timeout
+
+    def _settle(res: HostResult, state: str, code: int | None) -> None:
         res.exit_code = code
         res.status = {
             "done": "done",
             "running": "running",
             "unknown": "running",
         }[state]
-        _progress(
-            res.host,
-            f"finished state={state} exit={code}",
-            style="green" if code == 0 else "yellow",
-        )
+        if tracker is None:
+            if state == "done":
+                _progress(
+                    res.host,
+                    f"finished state={state} exit={code}",
+                    style="green" if code == 0 else "yellow",
+                )
+            else:
+                _progress(
+                    res.host,
+                    f"still {state}; collect later with `ezpz bench-fleet collect`",
+                    style="yellow",
+                )
         if state == "done":
             collect_host(res, out_root=out_root)
             collect_metrics_jsonl(res, out_root=out_root)
-        else:
-            _progress(
-                res.host,
-                f"still {state}; collect later with `ezpz bench-fleet collect`",
-                style="yellow",
-            )
+
+    try:
+        while pending:
+            remaining = []
+            for res in pending:
+                # One non-blocking probe per host per round; a transport
+                # error is reported as "unknown" and simply retried next
+                # round, matching poll_host's single-check semantics.
+                state, code = poll_host(
+                    res.host, res.job_id, timeout=0, on_poll=on_poll
+                )
+                if on_log is not None:
+                    # Show what the job is doing right now; the per-example
+                    # logs live under <workdir>/bench/*.log.
+                    bench_dir = posixpath.join(res.workdir, "bench")
+                    tail = fetch_remote_tail(
+                        res.host, bench_dir, lines=6
+                    )
+                    if tail is None:
+                        tail = fetch_remote_tail(
+                            res.host,
+                            posixpath.join(res.workdir, "logs"),
+                            lines=6,
+                        )
+                    if tail is not None:
+                        try:
+                            on_log(host=res.host, name=tail[0], text=tail[1])
+                        except Exception:
+                            pass
+                timed_out = not single_pass and (
+                    deadline is not None and time.monotonic() >= deadline
+                )
+                if state == "done":
+                    _settle(res, "done", code)
+                elif single_pass or timed_out:
+                    _settle(res, "running", None)
+                else:
+                    remaining.append(res)
+            pending = remaining
+            if pending:
+                time.sleep(poll_interval)
+    finally:
+        if tracker is not None:
+            tracker.finish(fleet)
     return fleet
 
 
@@ -723,9 +863,10 @@ def collect_metrics_jsonl(res: HostResult, *, out_root: Path) -> Path:
         shutil.rmtree(metrics_root)
     if not host_dir.is_dir():
         return metrics_root
+    ansi = re.compile(r"\x1b\[[0-9;]*m")
     pattern = re.compile(r"Metrics JSONL:\s*(\S+)")
     for log in sorted(host_dir.glob("*.log")):
-        text = log.read_text(encoding="utf-8", errors="replace")
+        text = ansi.sub("", log.read_text(encoding="utf-8", errors="replace"))
         matches = pattern.findall(text)
         if not matches:
             continue
