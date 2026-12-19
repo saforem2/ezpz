@@ -13,6 +13,8 @@ Explicitly, these are `ezpz <command>`:
       Run all examples and generate a report
     - 🗄️ [`ezpz bench-fleet`](./bench-fleet.md):
       Submit/collect the benchmark across Aurora, Sunspot, Polaris, Sirius
+    - 🔐 [`ezpz auth`](./auth.md):
+      Check or establish SSH/IRI authentication for the ALCF machines
     - 📮 [`ezpz submit`](./submit.md):
       Submit jobs to PBS (`qsub`) or SLURM (`sbatch`); generates job scripts
       automatically
