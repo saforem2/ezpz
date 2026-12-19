@@ -461,3 +461,127 @@ def test_auto_workdir_long_workdir_falls_back_to_home_tmp(tmp_path):
     deep.mkdir()
     got = _run_auto_workdir(tmp_path, PBS_O_WORKDIR=str(deep))
     assert got["TMPDIR"] == f"{tmp_path}/.ezpz/tmp"
+
+
+# ── cancel fallback rule ─────────────────────────────────────────────────────
+
+
+class _Status:
+    def __init__(self, backend: str, job_id: str = "123"):
+        self.job_id = job_id
+        self.backend = backend
+        self.state = "canceled"
+
+
+@pytest.mark.parametrize("msg", [
+    "IRI cancel 404: {\"title\": \"Not Found\"}",
+    "IRI cancel 400: bad job id",
+    "IRI cancel 422: unprocessable",
+    "IRI cancel 409: conflict",
+    "IRI cancel: unexpected response",
+])
+def test_cancel_iri_rejection_does_not_fall_back(monkeypatch, msg):
+    """A 4xx from IRI is an answer, not a transport failure: never retry over SSH."""
+    called = {"ssh": 0}
+
+    def _iri(host, job_id):
+        raise RemoteSubmitError(msg)
+
+    def _ssh(*a, **k):
+        called["ssh"] += 1
+        return _Status("ssh")
+
+    monkeypatch.setattr("ezpz.remote.cancel_via_iri", _iri)
+    monkeypatch.setattr("ezpz.remote.cancel_via_ssh", _ssh)
+    from ezpz.remote import cancel_remote
+
+    with pytest.raises(RemoteSubmitError):
+        cancel_remote("aurora", "123", backend="auto")
+    assert called["ssh"] == 0
+
+
+@pytest.mark.parametrize("msg", [
+    "alcf-tokens failed: boom",
+    "IRI cancel unreachable: timed out",
+    "IRI cancel unreachable: alcf-tokens exceeded its timeout",
+    "IRI cancel 500: boom",
+    "IRI cancel 401: token expired",
+    "IRI cancel 403: forbidden",
+    "IRI cancel 408: too slow",
+    "IRI cancel 429: rate limited",
+    "could not list IRI resources to find 'aurora': x",
+])
+def test_cancel_iri_transport_failure_falls_back_to_ssh(monkeypatch, msg):
+    from ezpz.remote import cancel_remote
+
+    monkeypatch.setattr(
+        "ezpz.remote.cancel_via_iri",
+        lambda *a, **k: (_ for _ in ()).throw(RemoteSubmitError(msg)),
+    )
+    monkeypatch.setattr("ezpz.remote.cancel_via_ssh", lambda *a, **k: _Status("ssh"))
+    assert cancel_remote("polaris", "123", backend="auto").backend == "ssh"
+
+
+def test_cancel_iri_success_does_not_touch_ssh(monkeypatch):
+    from ezpz.remote import cancel_remote
+
+    called = {"ssh": 0}
+    monkeypatch.setattr("ezpz.remote.cancel_via_iri", lambda *a, **k: _Status("iri"))
+    monkeypatch.setattr(
+        "ezpz.remote.cancel_via_ssh", lambda *a, **k: called.__setitem__("ssh", 1)
+    )
+    assert cancel_remote("aurora", "123", backend="auto").backend == "iri"
+    assert called["ssh"] == 0
+
+
+def test_cancel_non_iri_host_goes_straight_to_ssh(monkeypatch):
+    from ezpz.remote import cancel_remote
+
+    called = {"iri": 0}
+    monkeypatch.setattr(
+        "ezpz.remote.cancel_via_iri", lambda *a, **k: called.__setitem__("iri", 1)
+    )
+    monkeypatch.setattr("ezpz.remote.cancel_via_ssh", lambda *a, **k: _Status("ssh"))
+    assert cancel_remote("sunspot", "123", backend="auto").backend == "ssh"
+    assert called["iri"] == 0
+
+
+def test_cancel_backend_ssh_skips_iri(monkeypatch):
+    from ezpz.remote import cancel_remote
+
+    called = {"iri": 0}
+    monkeypatch.setattr(
+        "ezpz.remote.cancel_via_iri", lambda *a, **k: called.__setitem__("iri", 1)
+    )
+    monkeypatch.setattr("ezpz.remote.cancel_via_ssh", lambda *a, **k: _Status("ssh"))
+    assert cancel_remote("aurora", "123", backend="ssh").backend == "ssh"
+    assert called["iri"] == 0
+
+
+def test_cancel_via_iri_wraps_token_timeout_as_unreachable(monkeypatch):
+    """alcf-tokens exceeding its timeout must surface as an unreachable error."""
+    import subprocess as _sp
+
+    import pytest
+
+    from ezpz import remote
+
+    def _boom(*a, **k):
+        raise _sp.TimeoutExpired(cmd="alcf-tokens", timeout=60)
+
+    monkeypatch.setattr("ezpz.remote._iri_token", _boom)
+    with pytest.raises(RemoteSubmitError, match="IRI cancel unreachable"):
+        remote.cancel_via_iri("aurora", "123")
+
+
+def test_cancel_via_iri_wraps_resolution_timeout_as_unreachable(monkeypatch):
+    """A socket timeout during resource discovery must be retryable, not fatal."""
+    from ezpz import remote
+
+    monkeypatch.setattr("ezpz.remote._iri_token", lambda: "tok")
+    monkeypatch.setattr(
+        "ezpz.remote._resolve_resource_id",
+        lambda *a, **k: (_ for _ in ()).throw(TimeoutError("timed out")),
+    )
+    with pytest.raises(RemoteSubmitError, match="IRI cancel unreachable"):
+        remote.cancel_via_iri("aurora", "123")

@@ -17,12 +17,14 @@ and the command runs `qdel` or `scancel` accordingly. Remotely the same
 inference is applied to the `--remote` host; override it with
 `--scheduler` when a host's scheduler cannot be inferred.
 
-Remote cancellation tries SSH first (`qdel`/`scancel` on the login node)
-and falls back to the IRI `DELETE /compute/cancel/{resource_id}/{job_id}`
-endpoint only when the SSH path fails for a transport-class reason. A
-scheduler rejection (e.g. "Unknown Job Id") is never retried on another
-backend. See [Remote submission](../guides/remote-submission.md) for the
-fallback contract.
+Remote cancellation tries the IRI `DELETE /compute/cancel/{resource_id}/{job_id}`
+endpoint first on IRI-served hosts (Aurora, Polaris, Crux), falling back to
+`qdel`/`scancel` over SSH only when the IRI call could not be delivered
+(no token, unreachable, 5xx, 401/403/408/429). Other 4xx responses from IRI —
+a bad job id, an unknown job — are raised as-is and never retried over
+SSH, since the scheduler would reject it for the same reason. On Sunspot,
+Perlmutter and other non-IRI hosts, SSH is used directly. See
+[Remote submission](../guides/remote-submission.md) for the fallback contract.
 
 ## Options
 
@@ -30,7 +32,7 @@ fallback contract.
 |------|-------------|
 | `JOB_ID` (positional, required) | Job id to cancel |
 | `--remote HOST` | Host to cancel on (SSH name or ALCF resource). Omit for local `qdel`/`scancel`. |
-| `--backend {auto,ssh,iri}` | Remote backend with `--remote` (default: `auto`) |
+| `--backend {auto,ssh,iri}` | Remote backend with `--remote` (default: `auto`; IRI-first on Aurora/Polaris/Crux, SSH elsewhere) |
 | `--scheduler {PBS,SLURM}` | Override scheduler auto-detection |
 | `--dry-run` | Print what would run without cancelling (local and `--remote`; before v0.38.1 a local `--dry-run` ran `qdel`/`scancel`) |
 

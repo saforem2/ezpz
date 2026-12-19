@@ -1449,7 +1449,7 @@ def state_list(s):
     "--backend",
     default="auto",
     type=click.Choice(["auto", "ssh", "iri"]),
-    help="Remote backend with --remote (default: auto).",
+    help="Remote backend with --remote (default: auto; IRI-first on aurora/polaris/crux, SSH fallback).",
 )
 @click.option(
     "--scheduler",
