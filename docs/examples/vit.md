@@ -539,7 +539,7 @@ wandb: Run `wandb offline` to turn off syncing.
 wandb: Syncing run snowy-hill-239
 wandb:  View project at https://wandb.ai/<wandb-entity>/ezpz.examples.vit
 wandb:  View run at https://wandb.ai/<wandb-entity>/ezpz.examples.vit/runs/g19jy6bl
-[2025-12-31 12:13:10,974322][I][ezpz/dist:2069:setup_wandb] wandb.run=[snowy-hill-239](https://wandb.ai/<wandb-entity>/ezpz.examples.vit/runs/g19jy6bl)
+[2025-12-31 12:13:10,974322][I][ezpz/dist:2069:setup_wandb] wandb.run=`snowy-hill-239` (link omitted — private W&B run `g19jy6bl`)
 [2025-12-31 12:13:10,980450][I][ezpz/dist:2112:setup_wandb] Running on machine='SunSpot'
 [2025-12-31 12:13:10,983391][I][examples/vit:509:main] Using native for SDPA backend
 [2025-12-31 12:13:10,984013][I][examples/vit:535:main] Using AttentionBlock Attention with args.compile=False

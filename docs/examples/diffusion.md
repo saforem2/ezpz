@@ -566,7 +566,7 @@ wandb: Run `wandb offline` to turn off syncing.
 wandb: Syncing run desert-disco-103
 wandb:  View project at https://wandb.ai/<wandb-entity>/ezpz.examples.diffusion
 wandb:  View run at https://wandb.ai/<wandb-entity>/ezpz.examples.diffusion/runs/r6qkai0u
-[2025-12-31 12:10:43,252502][I][ezpz/dist:2069:setup_wandb] wandb.run=[desert-disco-103](https://wandb.ai/<wandb-entity>/ezpz.examples.diffusion/runs/r6qkai0u)
+[2025-12-31 12:10:43,252502][I][ezpz/dist:2069:setup_wandb] wandb.run=`desert-disco-103` (link omitted — private W&B run `r6qkai0u`)
 [2025-12-31 12:10:43,256976][I][ezpz/dist:2112:setup_wandb] Running on machine='SunSpot'
 [2025-12-31 12:10:43,264321][I][ezpz/dist:685:wrap_model] Wrapping model with: ddp
 2025:12:31-12:10:43:(104965) |CCL_WARN| value of CCL_OP_SYNC changed to be 1 (default:0)

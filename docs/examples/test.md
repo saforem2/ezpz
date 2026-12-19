@@ -444,7 +444,7 @@ wandb: Run `wandb offline` to turn off syncing.
 wandb: Syncing run glad-fire-6862
 wandb:  View project at https://wandb.ai/<wandb-entity>/ezpz.examples.test
 wandb:  View run at https://wandb.ai/<wandb-entity>/ezpz.examples.test/runs/de0ra7dh
-[2025-12-31 12:42:19,114502][I][ezpz/dist:2069:setup_wandb] wandb.run=[glad-fire-6862](https://wandb.ai/<wandb-entity>/ezpz.examples.test/runs/de0ra7dh)
+[2025-12-31 12:42:19,114502][I][ezpz/dist:2069:setup_wandb] wandb.run=`glad-fire-6862` (link omitted — private W&B run `de0ra7dh`)
 [2025-12-31 12:42:19,195945][I][ezpz/dist:2112:setup_wandb] Running on machine='localhost'
 [2025-12-31 12:42:19,575441][I][ezpz/examples/test:482:train] Took: 2.49 seconds to build trainer
 [2025-12-31 12:42:19,576180][I][ezpz/examples/test:486:train] config:
@@ -946,7 +946,7 @@ wandb: Run `wandb offline` to turn off syncing.
 wandb: Syncing run polar-surf-6861
 wandb:  View project at https://wandb.ai/<wandb-entity>/ezpz.examples.test
 wandb:  View run at https://wandb.ai/<wandb-entity>/ezpz.examples.test/runs/cppqal9m
-[2025-12-31 11:31:05,498721][I][ezpz/dist:2069:setup_wandb] wandb.run=[polar-surf-6861](https://wandb.ai/<wandb-entity>/ezpz.examples.test/runs/cppqal9m)
+[2025-12-31 11:31:05,498721][I][ezpz/dist:2069:setup_wandb] wandb.run=`polar-surf-6861` (link omitted — private W&B run `cppqal9m`)
 [2025-12-31 11:31:05,504592][I][ezpz/dist:2112:setup_wandb] Running on machine='SunSpot'
 [2025-12-31 11:31:05,852704][I][ezpz/examples/test:482:train] Took: 2.42 seconds to build trainer
 [2025-12-31 11:31:05,853930][I][ezpz/examples/test:486:train] config:

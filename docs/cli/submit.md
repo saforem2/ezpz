@@ -498,13 +498,13 @@ took: 5s
 
 | Example    | Status | Wall Time | Steps | Final Loss | dt (s, steady) | Throughput (steady) | W&B                                                                                       |
 |------------|--------|-----------|-------|------------|-------------|--------------|-------------------------------------------------------------------------------------------|
-| test       | ✅      | 2m36s     | 199   | 0.2045     | 0.0151      | —            | [link](https://wandb.ai/<wandb-entity>/ezpz.examples.test/runs/1z5ossno)                      |
-| fsdp       | ✅      | 40s       | —     | —          | —           | —            | [link](https://wandb.ai/<wandb-entity>/ezpz.examples.fsdp/runs/14qby73f)                      |
-| vit        | ✅      | 59s       | 4     | —          | —           | —            | [link](https://wandb.ai/<wandb-entity>/ezpz.examples.vit/runs/v8c3zcrg)                       |
-| fsdp_tp    | ✅      | 2m05s     | —     | —          | —           | —            | [link](https://wandb.ai/<wandb-entity>/ezpz.examples.fsdp_tp/runs/8bwphqxa)                   |
-| diffusion  | ✅      | 45s       | —     | —          | —           | —            | [link](https://wandb.ai/<wandb-entity>/ezpz.examples.diffusion/runs/yz3v0qcd)                 |
-| hf         | ✅      | 3m53s     | 105   | 1.5889     | 0.4126      | 124692 tok/s | [link](https://wandb.ai/<wandb-entity>/ezpz-hf-meta-llama-Llama-3.2-1B/runs/att7dkdq)         |
-| hf_trainer | ✅      | 2m53s     | —     | —          | —           | —            | [link](https://wandb.ai/<wandb-entity>/ezpz-hf_trainer-meta-llama-Llama-3.2-1B/runs/oawqgr4g) |
+| test       | ✅      | 2m36s     | 199   | 0.2045     | 0.0151      | —            | `link` (link omitted — private W&B run `1z5ossno`)                      |
+| fsdp       | ✅      | 40s       | —     | —          | —           | —            | `link` (link omitted — private W&B run `14qby73f`)                      |
+| vit        | ✅      | 59s       | 4     | —          | —           | —            | `link` (link omitted — private W&B run `v8c3zcrg`)                       |
+| fsdp_tp    | ✅      | 2m05s     | —     | —          | —           | —            | `link` (link omitted — private W&B run `8bwphqxa`)                   |
+| diffusion  | ✅      | 45s       | —     | —          | —           | —            | `link` (link omitted — private W&B run `yz3v0qcd`)                 |
+| hf         | ✅      | 3m53s     | 105   | 1.5889     | 0.4126      | 124692 tok/s | `link` (link omitted — private W&B run `att7dkdq`)         |
+| hf_trainer | ✅      | 2m53s     | —     | —          | —           | —            | `link` (link omitted — private W&B run `oawqgr4g`) |
 
 ## Account Fallback
 

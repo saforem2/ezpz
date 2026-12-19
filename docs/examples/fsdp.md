@@ -408,7 +408,7 @@ wandb: Run `wandb offline` to turn off syncing.
 wandb: Syncing run vivid-glade-86
 wandb:  View project at https://wandb.ai/<wandb-entity>/ezpz.examples.fsdp
 wandb:  View run at https://wandb.ai/<wandb-entity>/ezpz.examples.fsdp/runs/11cqdt05
-[2025-12-31 12:21:29,790902][I][ezpz/dist:2069:setup_wandb] wandb.run=[vivid-glade-86](https://wandb.ai/<wandb-entity>/ezpz.examples.fsdp/runs/11cqdt05)
+[2025-12-31 12:21:29,790902][I][ezpz/dist:2069:setup_wandb] wandb.run=`vivid-glade-86` (link omitted — private W&B run `11cqdt05`)
 [2025-12-31 12:21:29,796125][I][ezpz/dist:2112:setup_wandb] Running on machine='SunSpot'
 [2025-12-31 12:21:30,092593][I][examples/fsdp:196:prepare_model_optimizer_and_scheduler] 
 =================================================================

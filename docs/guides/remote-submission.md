@@ -244,7 +244,7 @@ in-script defaults. See [`ezpz submit`](../cli/submit.md#2-submit-an-existing-sc
     ezpz submit --remote aurora \
         -N 2 -q debug -A datascience --time 00:30:00 \
         --filesystems home:flare \
-        --workdir '/lus/flare/projects/AuroraGPT/me/run' \
+        --workdir '/lus/flare/projects/<allocation>/<user>/run' \
         -- python3 -m ezpz.examples.test --model small
     ```
 

@@ -50,6 +50,7 @@ notes/alcf-tickets.md
 notes/amsc-results-format-proposal.md
 notes/aurora-frameworks-2026.1.0-bugs.md
 notes/upstream-fsdp2-lora-deadlock.md
+notes/repro_fsdp2_lora_deadlock.py
 superpowers/
 python/tests/
 """

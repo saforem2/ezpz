@@ -11,6 +11,7 @@ See:
 - 🍋 [`ezpz`](./Code-Reference/index.md): For detailed documentation of the
   various modules provided by the `ezpz` library.
 
-For how the package is tested, see the `tests/` directory in the repo —
-in particular `tests/test_docs_snippets.py` and `tests/test_docs_example_flags.py`,
-which keep the examples in this site honest.
+For how the package is tested, see the `tests/` directory in the repo. The
+docs themselves are kept honest by `tests/test_docs_snippets.py` (every
+`--8<--` include resolves) and `tests/test_docs_example_flags.py` (every
+`--flag` in an example command is accepted by that example's parser).

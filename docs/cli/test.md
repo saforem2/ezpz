@@ -208,7 +208,7 @@ ezpz launch python3 -m ezpz.examples.test
         wandb: Syncing run soft-grass-6851
         wandb:  View project at https://wandb.ai/<wandb-entity>/ezpz.examples.test
         wandb:  View run at https://wandb.ai/<wandb-entity>/ezpz.examples.test/runs/rj4d7rus
-        [2025-12-26 14:59:39,090331][I][ezpz/distributed:1213:setup_wandb] wandb.run=[soft-grass-6851](https://wandb.ai/<wandb-entity>/ezpz.examples.test/runs/rj4d7rus)
+        [2025-12-26 14:59:39,090331][I][ezpz/distributed:1213:setup_wandb] wandb.run=`soft-grass-6851` (link omitted — private W&B run `rj4d7rus`)
         [2025-12-26 14:59:39,218933][I][ezpz/distributed:1256:setup_wandb] Running on machine='localhost'
         [2025-12-26 14:59:39,479361][I][ezpz/examples.test:482:train] Took: 2.08 seconds to build trainer
         [2025-12-26 14:59:39,480013][I][ezpz/examples.test:486:train] config:
@@ -668,7 +668,7 @@ ezpz launch python3 -m ezpz.examples.test
         ```
 
         ```bash
-        #[12/26/25,12:56:24][x4310c1s0b0n0][/f/AuroraGPT/AuroraGPT-v1/Experiments/AuroraGPT-2B/tt/saforem2/tmp/2025-12-26-124007]
+        #[12/26/25,12:56:24][<node>][/f/<allocation>/<project>/<user>/tmp/2025-12-26-124007]
         $ module load frameworks \
             && TMPDIR=$(pwd) uv run \
                 --python=$(which python3) \
@@ -801,7 +801,7 @@ ezpz launch python3 -m ezpz.examples.test
         wandb: Syncing run winter-salad-6843
         wandb:  View project at https://wandb.ai/<wandb-entity>/ezpz.examples.test
         wandb:  View run at https://wandb.ai/<wandb-entity>/ezpz.examples.test/runs/adhgoy9j
-        [2025-12-26 12:57:30,839972][I][ezpz/distributed:1213:setup_wandb] wandb.run=[winter-salad-6843](https://wandb.ai/<wandb-entity>/ezpz.examples.test/runs/adhgoy9j)
+        [2025-12-26 12:57:30,839972][I][ezpz/distributed:1213:setup_wandb] wandb.run=`winter-salad-6843` (link omitted — private W&B run `adhgoy9j`)
         [2025-12-26 12:57:30,846065][I][ezpz/distributed:1256:setup_wandb] Running on machine='Aurora'
         [2025-12-26 12:57:32,361320][I][ezpz/examples.test:482:train] Took: 8.15 seconds to build trainer
         [2025-12-26 12:57:32,362820][I][ezpz/examples.test:486:train] config:
@@ -1266,8 +1266,8 @@ ezpz launch python3 -m ezpz.examples.test
 
         ```bash
         (2025-09-25/base)
-        #[/eagle/AuroraGPT/<user>/projects/saforem2/tmp/2025-12-26-130131][⏱️ 1m56s]
-        #[12/26/25 @ 13:20:57][x3102c0s13b0n0]
+        #[/eagle/<allocation>/<user>/tmp/2025-12-26-130131][⏱️ 1m56s]
+        #[12/26/25 @ 13:20:57][<node>]
         ; TMPDIR=$(pwd) uv run --python=$(which python3) --with "git+https://github.com/saforem2/ezpz@distributed-metrics" ezpz test
             Updated https://github.com/saforem2/ezpz (e21d0a9cdc19557ad4f4be88fc2315af0fbfa2db)
             Updated https://github.com/saforem2/ambivalent (b8de07d9daad215d3db0d18b4aa99cb73107ef77)
@@ -1362,7 +1362,7 @@ ezpz launch python3 -m ezpz.examples.test
         wandb: Syncing run smart-breeze-6848
         wandb:  View project at https://wandb.ai/<wandb-entity>/ezpz.examples.test
         wandb:  View run at https://wandb.ai/<wandb-entity>/ezpz.examples.test/runs/01zkj7vc
-        [2025-12-26 13:21:55,570075][I][ezpz/distributed:1213:setup_wandb] wandb.run=[smart-breeze-6848](https://wandb.ai/<wandb-entity>/ezpz.examples.test/runs/01zkj7vc)
+        [2025-12-26 13:21:55,570075][I][ezpz/distributed:1213:setup_wandb] wandb.run=`smart-breeze-6848` (link omitted — private W&B run `01zkj7vc`)
         [2025-12-26 13:21:55,577966][I][ezpz/distributed:1256:setup_wandb] Running on machine='Polaris'
         [2025-12-26 13:21:56,263208][I][ezpz/examples.test:482:train] Took: 7.57 seconds to build trainer
         [2025-12-26 13:21:56,264200][I][ezpz/examples.test:486:train] config:

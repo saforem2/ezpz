@@ -1052,7 +1052,7 @@ wandb: Run `wandb offline` to turn off syncing.
 wandb: Syncing run good-grass-171
 wandb:  View project at https://wandb.ai/<wandb-entity>/ezpz-hf_trainer-meta-llama-Llama-3.2-1B
 wandb:  View run at https://wandb.ai/<wandb-entity>/ezpz-hf_trainer-meta-llama-Llama-3.2-1B/runs/00uzvvx5
-[2025-12-31 13:11:34,781999][I][ezpz/dist:2069:setup_wandb] wandb.run=[good-grass-171](https://wandb.ai/<wandb-entity>/ezpz-hf_trainer-meta-llama-Llama-3.2-1B/runs/00uzvvx5)
+[2025-12-31 13:11:34,781999][I][ezpz/dist:2069:setup_wandb] wandb.run=`good-grass-171` (link omitted — private W&B run `00uzvvx5`)
 [2025-12-31 13:11:34,868548][I][ezpz/dist:2112:setup_wandb] Running on machine='SunSpot'
 [2025-12-31 13:11:34,874006][W][examples/hf_trainer:121:parse_args] Process rank: 0, device: xpu:0, n_gpu: 1, distributed training: True
 [2025-12-31 13:11:34,875393][I][examples/hf_trainer:149:parse_args] Training/evaluation parameters TrainingArguments(
