@@ -17,7 +17,16 @@ def _resolve_hosts(hosts: tuple[str, ...]) -> list[str]:
         h = h.strip().lower()
         if h and h not in out:
             out.append(h)
+    if not out:
+        raise click.BadParameter("at least one non-empty host is required")
     return out
+
+
+def _timeout_seconds(value: float) -> int:
+    seconds = int(value)
+    if seconds < 1:
+        raise click.BadParameter("--timeout must be at least 1 second")
+    return seconds
 
 
 class AuthGroup(click.Group):
@@ -70,7 +79,7 @@ def _header(host: str) -> None:
 def check_cmd(hosts: tuple[str, ...], timeout: float, as_json: bool) -> None:
     """Probe hosts without prompting. Exit 1 if any host is unreachable."""
     targets = _resolve_hosts(hosts)
-    results = authcheck.probe_hosts(targets, timeout=int(timeout) or 1)
+    results = authcheck.probe_hosts(targets, timeout=_timeout_seconds(timeout))
     if as_json:
         import json
 
@@ -123,7 +132,7 @@ def login_cmd(hosts: tuple[str, ...], timeout: float) -> None:
             click.echo("")
         _header(host)
         # Fast path: already authenticated?
-        pre = authcheck.probe_host(host, timeout=int(timeout) or 1)
+        pre = authcheck.probe_host(host, timeout=_timeout_seconds(timeout))
         from ezpz import auth_render
 
         if pre.ok:
@@ -133,6 +142,6 @@ def login_cmd(hosts: tuple[str, ...], timeout: float) -> None:
         if pre.iri != "unavailable":
             detail = f": {pre.iri_detail}" if pre.iri_detail else ""
             auth_render.message("info", f"iri: {pre.iri}{detail}")
-        if authcheck.login(host, timeout=int(timeout) or 1) != 0:
+        if authcheck.login(host, timeout=_timeout_seconds(timeout)) != 0:
             rc = 1
     sys.exit(rc)

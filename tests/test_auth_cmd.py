@@ -113,7 +113,11 @@ def test_login_runs_interactive_ssh_after_iri_failure(monkeypatch, capsys):
 
     monkeypatch.setattr(authcheck.subprocess, "call", fake_call)
     # aurora => has_iri_backend True; alcf-tokens missing -> warn, then ssh
-    monkeypatch.setattr(authcheck.shutil, "which", lambda name: None)
+    monkeypatch.setattr(
+        authcheck.shutil,
+        "which",
+        lambda name: "/usr/bin/ssh" if name == "ssh" else None,
+    )
     rc = authcheck.login("aurora", timeout=1)
     assert rc == 0
     assert any("ssh" in " ".join(map(str, c)) for c in calls)
@@ -126,7 +130,11 @@ def test_login_reports_when_still_unable(monkeypatch, capsys):
         lambda h, timeout=10: _status(h, ssh_ok=False, ssh_detail="no", iri="error"),
     )
     monkeypatch.setattr(authcheck.subprocess, "call", lambda argv: 0)
-    monkeypatch.setattr(authcheck.shutil, "which", lambda name: None)
+    monkeypatch.setattr(
+        authcheck.shutil,
+        "which",
+        lambda name: "/usr/bin/ssh" if name == "ssh" else None,
+    )
     assert authcheck.login("aurora", timeout=1) == 1
 
 
@@ -164,3 +172,50 @@ def test_login_iri_only_when_ssh_fails_after_token_login(monkeypatch, capsys):
     )
     monkeypatch.setattr(authcheck.subprocess, "call", lambda argv: 255 if "ssh" in argv else 0)
     assert authcheck.login("aurora", timeout=1) == 0
+
+
+def test_probe_ssh_disables_prompts_and_starts_new_session(monkeypatch):
+    seen = {}
+
+    class _Proc:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def fake_run(argv, **kwargs):
+        seen["argv"] = list(argv)
+        seen["kwargs"] = kwargs
+        return _Proc()
+
+    monkeypatch.setattr(authcheck.shutil, "which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr(authcheck.subprocess, "run", fake_run)
+    ok, _ = authcheck._probe_ssh("aurora", timeout=7)
+    assert ok
+    argv = seen["argv"]
+    assert "-o" in argv
+    assert "BatchMode=yes" in argv
+    assert "NumberOfPasswordPrompts=0" in argv
+    assert any(a == "ConnectTimeout=7" for a in argv)
+    assert seen["kwargs"]["stdin"] is authcheck.subprocess.DEVNULL
+    assert seen["kwargs"]["start_new_session"] is True
+    env = seen["kwargs"]["env"]
+    assert env["SSH_ASKPASS"] == "/bin/false"
+    assert env["SSH_ASKPASS_REQUIRE"] == "never"
+
+
+def test_check_rejects_empty_host_list(monkeypatch):
+    from click.testing import CliRunner
+    from ezpz.cli.auth_cmd import auth_cmd
+
+    result = CliRunner().invoke(auth_cmd, ["check", "", "   "])
+    assert result.exit_code != 0
+    assert "non-empty host" in result.output
+
+
+def test_check_rejects_nonpositive_timeout(monkeypatch):
+    from click.testing import CliRunner
+    from ezpz.cli.auth_cmd import auth_cmd
+
+    result = CliRunner().invoke(auth_cmd, ["check", "aurora", "--timeout", "0"])
+    assert result.exit_code != 0
+    assert "--timeout" in result.output

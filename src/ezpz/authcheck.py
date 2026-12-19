@@ -179,7 +179,11 @@ def login(host: str, *, timeout: int = _DEFAULT_TIMEOUT) -> int:
 
     _log("info", f"opening an interactive ssh session to {host}")
     _log("info", "enter the password/one-time code when prompted")
-    rc = subprocess.call(["ssh", "-tt", host, "true"])
+    ssh = shutil.which("ssh")
+    if ssh is None:
+        _log("error", "ssh not found on PATH")
+        return 1
+    rc = subprocess.call([ssh, "-tt", host, "true"])
     if rc != 0:
         if iri_ok:
             _log("warn", f"ssh to {host} exited {rc}, but IRI authentication is available")

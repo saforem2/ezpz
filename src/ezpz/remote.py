@@ -489,6 +489,7 @@ def submit_via_iri(
     return RemoteResult(job_id or None, "iri", 0, "", stdout_path=out_path)
 
 
+# Also used by ``ezpz.authcheck`` to verify an IRI token actually works.
 def _resolve_resource_id(host: str, token: str) -> str:
     """Look up *host*'s IRI resource id at runtime.
 
@@ -537,6 +538,8 @@ def _resolve_resource_id(host: str, token: str) -> str:
     )
 
 
+# Note: `ezpz.authcheck` probes IRI via ``_iri_token``/``_resolve_resource_id``.
+# Keep those names stable (or update authcheck) — do not rename/remove them.
 def _iri_token() -> str:
     """Fetch an IRI access token via ``alcf-tokens``.
 

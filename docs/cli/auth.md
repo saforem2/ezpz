@@ -46,15 +46,19 @@ so a host reported `via iri` with a broken SSH leg can submit/query jobs but
 cannot fetch output. Sunspot, Perlmutter, Frontier and Sophia are SSH-only.
 
 ```console
-$ ezpz auth check
+$ ezpz auth check aurora sunspot polaris sirius
 aurora      OK    via iri  (iri=ok, ssh=ok)
 sunspot     OK    via ssh  (iri=n/a, ssh=ok)
 polaris     OK    via iri  (iri=ok, ssh=ok)
-sophia      ERROR iri=n/a | ssh: Permission denied (publickey,password).
+sirius      ERROR iri=n/a | ssh: Permission denied (publickey,password).
 
-1/4 unreachable: sophia
+1/4 unreachable: sirius
 run `ezpz auth login <host>` to authenticate interactively
 ```
+
+`ezpz auth check` with no arguments probes every known host (all of
+`aurora`, `sunspot`, `polaris`, `crux`, `sirius`, `sophia`, `perlmutter`,
+`frontier`), so the summary line counts all of them.
 
 `--json` emits `[{host, ok, backend, ssh: {ok, detail}, iri: {status, detail}}, ...]`
 with the same exit-code contract.
