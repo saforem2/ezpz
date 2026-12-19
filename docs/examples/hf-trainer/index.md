@@ -1039,7 +1039,7 @@ cpubind:list x1921c1s5b0n0 pid 87034 rank 11 11: mask 0x1c0000000000000000000000
 [2025-12-31 13:11:33,494] [INFO] [logging.py:107:log_dist] [Rank -1] [TorchCheckpointEngine] Initialized with serialization = False
 [2025-12-31 13:11:33,609] [INFO] [logging.py:107:log_dist] [Rank -1] [TorchCheckpointEngine] Initialized with serialization = False
 [2025-12-31 13:11:33,629] [INFO] [logging.py:107:log_dist] [Rank -1] [TorchCheckpointEngine] Initialized with serialization = False
-wandb: Currently logged in as: foremans (aurora_gpt) to https://api.wandb.ai. Use `wandb login --relogin` to force relogin
+wandb: Currently logged in as: <user> (<wandb-entity>) to https://api.wandb.ai. Use `wandb login --relogin` to force relogin
 [2025-12-31 13:11:33,959] [INFO] [logging.py:107:log_dist] [Rank -1] [TorchCheckpointEngine] Initialized with serialization = False
 [2025-12-31 13:11:34,200] [INFO] [logging.py:107:log_dist] [Rank -1] [TorchCheckpointEngine] Initialized with serialization = False
 [2025-12-31 13:11:34,286] [INFO] [logging.py:107:log_dist] [Rank -1] [TorchCheckpointEngine] Initialized with serialization = False
@@ -1047,12 +1047,12 @@ wandb: Currently logged in as: foremans (aurora_gpt) to https://api.wandb.ai. Us
 [2025-12-31 13:11:34,298] [INFO] [logging.py:107:log_dist] [Rank -1] [TorchCheckpointEngine] Initialized with serialization = False
 [2025-12-31 13:11:34,305] [INFO] [logging.py:107:log_dist] [Rank -1] [TorchCheckpointEngine] Initialized with serialization = False
 wandb: Tracking run with wandb version 0.23.1
-wandb: Run data is saved locally in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/wandb/run-20251231_131133-00uzvvx5
+wandb: Run data is saved locally in /lus/tegu/projects/<allocation>/ezpz/wandb/run-20251231_131133-00uzvvx5
 wandb: Run `wandb offline` to turn off syncing.
 wandb: Syncing run good-grass-171
-wandb:  View project at https://wandb.ai/aurora_gpt/ezpz-hf_trainer-meta-llama-Llama-3.2-1B
-wandb:  View run at https://wandb.ai/aurora_gpt/ezpz-hf_trainer-meta-llama-Llama-3.2-1B/runs/00uzvvx5
-[2025-12-31 13:11:34,781999][I][ezpz/dist:2069:setup_wandb] wandb.run=[good-grass-171](https://wandb.ai/aurora_gpt/ezpz-hf_trainer-meta-llama-Llama-3.2-1B/runs/00uzvvx5)
+wandb:  View project at https://wandb.ai/<wandb-entity>/ezpz-hf_trainer-meta-llama-Llama-3.2-1B
+wandb:  View run at https://wandb.ai/<wandb-entity>/ezpz-hf_trainer-meta-llama-Llama-3.2-1B/runs/00uzvvx5
+[2025-12-31 13:11:34,781999][I][ezpz/dist:2069:setup_wandb] wandb.run=`good-grass-171` (link omitted — private W&B run `00uzvvx5`)
 [2025-12-31 13:11:34,868548][I][ezpz/dist:2112:setup_wandb] Running on machine='SunSpot'
 [2025-12-31 13:11:34,874006][W][examples/hf_trainer:121:parse_args] Process rank: 0, device: xpu:0, n_gpu: 1, distributed training: True
 [2025-12-31 13:11:34,875393][I][examples/hf_trainer:149:parse_args] Training/evaluation parameters TrainingArguments(
@@ -1188,7 +1188,7 @@ warmup_ratio=0.0,
 warmup_steps=0,
 weight_decay=0.0,
 )
-[INFO|configuration_utils.py:765] 2025-12-31 13:11:37,787 >> loading configuration file config.json from cache at /home/foremans/.cache/huggingface/hub/models--meta-llama--Llama-3.2-1B/snapshots/4e20de362430cd3b72f300e6b0f18e50e7166e08/config.json
+[INFO|configuration_utils.py:765] 2025-12-31 13:11:37,787 >> loading configuration file config.json from cache at /home/<user>/.cache/huggingface/hub/models--meta-llama--Llama-3.2-1B/snapshots/4e20de362430cd3b72f300e6b0f18e50e7166e08/config.json
 [INFO|configuration_utils.py:839] 2025-12-31 13:11:37,798 >> Model config LlamaConfig {
   "architectures": [
     "LlamaForCausalLM"
@@ -1225,20 +1225,20 @@ weight_decay=0.0,
   "vocab_size": 128256
 }
 
-[INFO|tokenization_utils_base.py:2111] 2025-12-31 13:11:37,956 >> loading file tokenizer.json from cache at /home/foremans/.cache/huggingface/hub/models--meta-llama--Llama-3.2-1B/snapshots/4e20de362430cd3b72f300e6b0f18e50e7166e08/tokenizer.json
+[INFO|tokenization_utils_base.py:2111] 2025-12-31 13:11:37,956 >> loading file tokenizer.json from cache at /home/<user>/.cache/huggingface/hub/models--meta-llama--Llama-3.2-1B/snapshots/4e20de362430cd3b72f300e6b0f18e50e7166e08/tokenizer.json
 [INFO|tokenization_utils_base.py:2111] 2025-12-31 13:11:37,957 >> loading file tokenizer.model from cache at None
 [INFO|tokenization_utils_base.py:2111] 2025-12-31 13:11:37,957 >> loading file added_tokens.json from cache at None
-[INFO|tokenization_utils_base.py:2111] 2025-12-31 13:11:37,957 >> loading file special_tokens_map.json from cache at /home/foremans/.cache/huggingface/hub/models--meta-llama--Llama-3.2-1B/snapshots/4e20de362430cd3b72f300e6b0f18e50e7166e08/special_tokens_map.json
-[INFO|tokenization_utils_base.py:2111] 2025-12-31 13:11:37,957 >> loading file tokenizer_config.json from cache at /home/foremans/.cache/huggingface/hub/models--meta-llama--Llama-3.2-1B/snapshots/4e20de362430cd3b72f300e6b0f18e50e7166e08/tokenizer_config.json
+[INFO|tokenization_utils_base.py:2111] 2025-12-31 13:11:37,957 >> loading file special_tokens_map.json from cache at /home/<user>/.cache/huggingface/hub/models--meta-llama--Llama-3.2-1B/snapshots/4e20de362430cd3b72f300e6b0f18e50e7166e08/special_tokens_map.json
+[INFO|tokenization_utils_base.py:2111] 2025-12-31 13:11:37,957 >> loading file tokenizer_config.json from cache at /home/<user>/.cache/huggingface/hub/models--meta-llama--Llama-3.2-1B/snapshots/4e20de362430cd3b72f300e6b0f18e50e7166e08/tokenizer_config.json
 [INFO|tokenization_utils_base.py:2111] 2025-12-31 13:11:37,957 >> loading file chat_template.jinja from cache at None
 [INFO|tokenization_utils_base.py:2380] 2025-12-31 13:11:38,257 >> Special tokens have been added in the vocabulary, make sure the associated word embeddings are fine-tuned or trained.
-[INFO|modeling_utils.py:1172] 2025-12-31 13:11:38,311 >> loading weights file model.safetensors from cache at /home/foremans/.cache/huggingface/hub/models--meta-llama--Llama-3.2-1B/snapshots/4e20de362430cd3b72f300e6b0f18e50e7166e08/model.safetensors
+[INFO|modeling_utils.py:1172] 2025-12-31 13:11:38,311 >> loading weights file model.safetensors from cache at /home/<user>/.cache/huggingface/hub/models--meta-llama--Llama-3.2-1B/snapshots/4e20de362430cd3b72f300e6b0f18e50e7166e08/model.safetensors
 [INFO|configuration_utils.py:986] 2025-12-31 13:11:38,313 >> Generate config GenerationConfig {
   "bos_token_id": 128000,
   "eos_token_id": 128001
 }
 
-[INFO|configuration_utils.py:941] 2025-12-31 13:12:10,482 >> loading configuration file generation_config.json from cache at /home/foremans/.cache/huggingface/hub/models--meta-llama--Llama-3.2-1B/snapshots/4e20de362430cd3b72f300e6b0f18e50e7166e08/generation_config.json
+[INFO|configuration_utils.py:941] 2025-12-31 13:12:10,482 >> loading configuration file generation_config.json from cache at /home/<user>/.cache/huggingface/hub/models--meta-llama--Llama-3.2-1B/snapshots/4e20de362430cd3b72f300e6b0f18e50e7166e08/generation_config.json
 [INFO|configuration_utils.py:986] 2025-12-31 13:12:10,482 >> Generate config GenerationConfig {
   "bos_token_id": 128000,
   "do_sample": true,
@@ -1381,7 +1381,7 @@ Training completed. Do not forget to share your model on huggingface.co/models =
 [2025-12-31 13:19:48,219557][I][examples/hf_trainer:942:<module>] Took 500.42 seconds
 wandb:
 wandb: 🚀 View run good-grass-171 at:
-wandb: Find logs at: ../../../../../../lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/wandb/run-20251231_131133-00uzvvx5/logs
+wandb: Find logs at: ../../../../../../lus/tegu/projects/<allocation>/ezpz/wandb/run-20251231_131133-00uzvvx5/logs
 My guessed rank = 7
 My guessed rank = 11
 My guessed rank = 6

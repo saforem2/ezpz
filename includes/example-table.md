@@ -191,7 +191,7 @@
                 ```bash
                 # from MacBook Pro
                 $ ezpz launch python3 demo.py
-                [2026-01-08 07:22:31,989741][I][ezpz/launch:515:run] No active scheduler detected; falling back to local mpirun: mpirun -np 2 python3 /Users/samforeman/python/ezpz_demo.py
+                [2026-01-08 07:22:31,989741][I][ezpz/launch:515:run] No active scheduler detected; falling back to local mpirun: mpirun -np 2 python3 ~/python/ezpz_demo.py
                 Using [2 / 2] available "mps" devices !!
                 Hello from rank 0 / 2 on mps!
                 ```
@@ -200,7 +200,7 @@
 
                 ```bash
                 # from 2 nodes of Aurora:
-                #[aurora_frameworks-2025.2.0](foremans-aurora_frameworks-2025.2.0)[C v7.5.0-gcc][43s]
+                #[aurora_frameworks-2025.2.0](<user>-aurora_frameworks-2025.2.0)[C v7.5.0-gcc][43s]
                 #[01/08/26,07:26:10][x4604c5s2b0n0][~]
                 ; ezpz launch python3 demo.py
 

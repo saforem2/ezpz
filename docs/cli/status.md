@@ -72,7 +72,7 @@ ezpz status --remote aurora --states queued,active
 ### List with queue / owner filters
 
 ```bash
-ezpz status --remote aurora --queue debug --owner foremans --limit 50
+ezpz status --remote aurora --queue debug --owner <user> --limit 50
 ```
 
 ### Include finished jobs (IRI history)

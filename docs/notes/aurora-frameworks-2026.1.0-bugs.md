@@ -120,8 +120,8 @@ wandb 0.29.0
     2025.3.1 dist-info          : wandb-0.24.2.dist-info
 
 --- 2c2. IS THE REAL SHADOW A STRAY ./wandb IN CWD? (PBS cwd = $HOME)
-    cwd: /home/foremans
-    FOUND /home/foremans/wandb  -- 119 entries
+    cwd: /home/<user>
+    FOUND /home/<user>/wandb  -- 119 entries
     looks like wandb RUN OUTPUT, not a package:
       debug-internal.log
       debug.log
@@ -132,7 +132,7 @@ ModuleNotFoundError: No module named 'wandb'
 
 --- 2d. it imports as a namespace package (no __file__ of its own):
     __file__: None
-    __path__: ['/home/foremans/wandb']
+    __path__: ['/home/<user>/wandb']
     n attrs : 0
 
 ==================================================================

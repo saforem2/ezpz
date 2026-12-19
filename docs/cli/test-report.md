@@ -6,16 +6,16 @@ _Generated at 2026-01-14T18:52:21.425580Z_
 
 ### Paths
 
-- **Working directory**: /Users/samforeman/vibes
-- **Output directory**: /Users/samforeman/vibes/outputs/ezpz.examples.test/2026-01-14-125205
-- **Dataset root**: /Users/samforeman/vibes/outputs/ezpz.examples.test/datasets/mnist
-- **Hostname**: Sams-MacBook-Pro-2.local
+- **Working directory**: ~
+- **Output directory**: ~/outputs/ezpz.examples.test/2026-01-14-125205
+- **Dataset root**: ~/outputs/ezpz.examples.test/datasets/mnist
+- **Hostname**: workstation.local
 
 ### Python
 
 - **Version**: 3.12.8
 - **Implementation**: cpython
-- **Executable**: /Users/samforeman/vibes/saforem2/ezpz/venvs/alcfwl052.alcf.anl.gov/ezpz/bin/python3
+- **Executable**: ~/ezpz/venvs/alcfwl052.alcf.anl.gov/ezpz/bin/python3
 
 ### Torch
 
@@ -33,7 +33,7 @@ _Generated at 2026-01-14T18:52:21.425580Z_
 
 ### Environment Variables
 
-- **MASTER_ADDR**: Sams-MacBook-Pro-2.local
+- **MASTER_ADDR**: workstation.local
 - **MASTER_PORT**: 49936
 - **LOCAL_RANK**: 0
 - **RANK**: 0

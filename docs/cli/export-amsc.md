@@ -39,8 +39,8 @@ timestamp,system,config,nodes,gpus,status,wall_time_sec,throughput_tokens_per_se
     were taken from the dashboard's own requirements when that
     consumer was reachable, which makes it the only shape in play with
     a documented provenance. A proposal to make it the common format
-    is drafted in
-    [AmSC results-format proposal](../notes/amsc-results-format-proposal.md).
+    is drafted in the repo at `docs/notes/amsc-results-format-proposal.md`
+    (kept out of the published site because it is an unsent draft).
 
     Until that is settled: `--append` writes wherever you point it, and
     **will not translate columns**. Contributing to a benchmark that

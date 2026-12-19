@@ -81,7 +81,7 @@ ezpz.cleanup()
         [2026-01-15 16:29:59,463919][I][ezpz/distributed:569:setup_torch] Using device=mps with backend=gloo
         [2026-01-15 16:29:59,475974][I][ezpz/distributed:1525:_setup_ddp] Caught MASTER_PORT=61496 from environment!
         [2026-01-15 16:29:59,477538][I][ezpz/distributed:1530:_setup_ddp] Using torch.distributed.init_process_group with
-        - master_addr='Sams-MacBook-Pro-2.local'
+        - master_addr='workstation.local'
         - master_port='61496'
         - world_size=1
         - rank=0
@@ -91,7 +91,7 @@ ezpz.cleanup()
         [2026-01-15 16:29:59,478263][I][ezpz/distributed:1536:_setup_ddp] init_process_group: rank=0 world_size=1 backend=gloo
         [2026-01-15 16:29:59,789459][I][ezpz/distributed:569:setup_torch] Using device='mps' with backend='gloo' + 'gloo' for distributed training.
         [2026-01-15 16:29:59,872685][W][ezpz/distributed:1043:print_dist_setup] Using [1 / 1] available "mps" devices !!
-        [2026-01-15 16:29:59,873382][I][ezpz/distributed:578:setup_torch] ['Sams-MacBook-Pro-2.local'][device='mps'][node=0/0][rank=0/0][local_rank=0/0]
+        [2026-01-15 16:29:59,873382][I][ezpz/distributed:578:setup_torch] ['workstation.local'][device='mps'][node=0/0][rank=0/0][local_rank=0/0]
         [2026-01-15 16:30:01,875023][I][ezpz/history:214:__init__] Not using distributed metrics! Will only be tracked from a single rank...
         [2026-01-15 16:30:01,875595][I][ezpz/history:220:__init__] Using History with distributed_history=False
         [2026-01-15 16:30:02,316946][I][ezpz/example:30:<module>] iter=0 loss=31.003010 dt=0.435792
@@ -104,10 +104,10 @@ ezpz.cleanup()
         [2026-01-15 16:30:02,371596][I][ezpz/example:30:<module>] iter=7 loss=36.892731 dt=0.005253
         [2026-01-15 16:30:02,378344][I][ezpz/example:30:<module>] iter=8 loss=28.500504 dt=0.002372
         [2026-01-15 16:30:02,384270][I][ezpz/example:30:<module>] iter=9 loss=33.020760 dt=0.002239
-        /Users/samforeman/vibes/saforem2/ezpz/src/ezpz/history.py:2223: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+        ~/ezpz/src/ezpz/history.py:2223: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
         Consider using tensor.detach() first. (Triggered internally at /Users/runner/work/pytorch/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:837.)
         x = torch.Tensor(x).numpy(force=True)
-        [2026-01-15 16:30:02,458225][I][ezpz/history:2385:finalize] Saving plots to /Users/samforeman/vibes/saforem2/ezpz/outputs/History-2026-01-15-163002/2026-01-15-163002/plots/mplot (matplotlib) and /Users/samforeman/vibes/saforem2/ezpz/outputs/History-2026-01-15-163002/2026-01-15-163002/plots/tplot (tplot)
+        [2026-01-15 16:30:02,458225][I][ezpz/history:2385:finalize] Saving plots to ~/ezpz/outputs/History-2026-01-15-163002/2026-01-15-163002/plots/mplot (matplotlib) and ~/ezpz/outputs/History-2026-01-15-163002/2026-01-15-163002/plots/tplot (tplot)
         [2026-01-15 16:30:03,822720][I][ezpz/tplot:321:tplot] Using plot type: line
         [2026-01-15 16:30:03,823148][I][ezpz/tplot:323:tplot] Using plot marker: hd
                                  dt vs iter                       
@@ -130,7 +130,7 @@ ezpz.cleanup()
              └┬─────┬─────┬────┬─────┬─────┬─────┬────┬─────┬──────┘
         0     1     2     3    4     5     6     7    8     9       
         dt                            iter                          
-        text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/History-2026-01-15-163002/2026-01-15-163002/plots/tplot/dt.txt
+        text saved in ~/ezpz/outputs/History-2026-01-15-163002/2026-01-15-163002/plots/tplot/dt.txt
         [2026-01-15 16:30:03,827907][I][ezpz/tplot:321:tplot] Using plot type: hist
         [2026-01-15 16:30:03,828187][I][ezpz/tplot:323:tplot] Using plot marker: hd
                                 freq vs dt                        
@@ -153,7 +153,7 @@ ezpz.cleanup()
            └┬─────────────┬────────────┬─────────────┬────────────┬┘
            -0.02         0.10         0.22          0.34        0.46 
         freq                          dt                            
-        text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/History-2026-01-15-163002/2026-01-15-163002/plots/tplot/dt-hist.txt
+        text saved in ~/ezpz/outputs/History-2026-01-15-163002/2026-01-15-163002/plots/tplot/dt-hist.txt
         [2026-01-15 16:30:03,833010][I][ezpz/tplot:321:tplot] Using plot type: line
         [2026-01-15 16:30:03,833296][I][ezpz/tplot:323:tplot] Using plot marker: hd
                                 loss vs iter                      
@@ -176,10 +176,10 @@ ezpz.cleanup()
             └┬─────┬─────┬─────┬─────┬────┬─────┬─────┬─────┬──────┘
             1     2     3     4     5    6     7     8     9       
         loss                          iter                          
-        text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/History-2026-01-15-163002/2026-01-15-163002/plots/tplot/loss.txt
+        text saved in ~/ezpz/outputs/History-2026-01-15-163002/2026-01-15-163002/plots/tplot/loss.txt
         [2026-01-15 16:30:03,837141][W][ezpz/history:2420:finalize] h5py not found! Saving dataset as netCDF instead.
-        [2026-01-15 16:30:03,837503][I][utils/__init__:636:save_dataset] Saving dataset to: /Users/samforeman/vibes/saforem2/ezpz/outputs/History-2026-01-15-163002/2026-01-15-163002/dataset_dataset.nc
-        [2026-01-15 16:30:03,885343][I][ezpz/history:2433:finalize] Saving history report to /Users/samforeman/vibes/saforem2/ezpz/outputs/History-2026-01-15-163002/2026-01-15-163002/report.md
+        [2026-01-15 16:30:03,837503][I][utils/__init__:636:save_dataset] Saving dataset to: ~/ezpz/outputs/History-2026-01-15-163002/2026-01-15-163002/dataset_dataset.nc
+        [2026-01-15 16:30:03,885343][I][ezpz/history:2433:finalize] Saving history report to ~/ezpz/outputs/History-2026-01-15-163002/2026-01-15-163002/report.md
         >
         ```
 
@@ -194,7 +194,7 @@ ezpz.cleanup()
         [2026-01-15 16:25:47,138854][I][ezpz/distributed:569:setup_torch] Using device=mps with backend=gloo
         [2026-01-15 16:25:47,149140][I][ezpz/distributed:1525:_setup_ddp] Caught MASTER_PORT=60839 from environment!
         [2026-01-15 16:25:47,150476][I][ezpz/distributed:1530:_setup_ddp] Using torch.distributed.init_process_group with
-        - master_addr='Sams-MacBook-Pro-2.local'
+        - master_addr='workstation.local'
         - master_port='60839'
         - world_size=2
         - rank=0
@@ -203,9 +203,9 @@ ezpz.cleanup()
         - backend='gloo'
         [2026-01-15 16:25:47,151050][I][ezpz/distributed:1536:_setup_ddp] init_process_group: rank=0 world_size=2 backend=gloo
         [2026-01-15 16:25:47,242104][I][ezpz/distributed:569:setup_torch] Using device='mps' with backend='gloo' + 'gloo' for distributed training.
-        [2026-01-15 16:25:47,261869][I][ezpz/distributed:578:setup_torch] ['Sams-MacBook-Pro-2.local'][device='mps'][node=0/0][rank=1/1][local_rank=1/1]
+        [2026-01-15 16:25:47,261869][I][ezpz/distributed:578:setup_torch] ['workstation.local'][device='mps'][node=0/0][rank=1/1][local_rank=1/1]
         [2026-01-15 16:25:47,289930][W][ezpz/distributed:1043:print_dist_setup] Using [2 / 2] available "mps" devices !!
-        [2026-01-15 16:25:47,290348][I][ezpz/distributed:578:setup_torch] ['Sams-MacBook-Pro-2.local'][device='mps'][node=0/0][rank=0/1][local_rank=0/1]
+        [2026-01-15 16:25:47,290348][I][ezpz/distributed:578:setup_torch] ['workstation.local'][device='mps'][node=0/0][rank=0/1][local_rank=0/1]
         [2026-01-15 16:25:48,882995][I][ezpz/history:220:__init__] Using History with distributed_history=True
         [2026-01-15 16:25:49,293872][I][tmp/test:30:<module>] iter=0 loss=14.438349 dt=0.383613 loss/mean=18.930481 loss/max=23.422613 loss/min=14.438349 loss/std=4.492133 dt/mean=0.383651 dt/max=0.383690 dt/min=0.383613 dt/std=0.000000
         [2026-01-15 16:25:49,310545][I][tmp/test:30:<module>] iter=1 loss=38.289841 dt=0.006327 loss/mean=37.768768 loss/max=38.289841 loss/min=37.247700 loss/std=0.521159 dt/mean=0.006445 dt/max=0.006563 dt/min=0.006327 dt/std=0.000118
@@ -217,10 +217,10 @@ ezpz.cleanup()
         [2026-01-15 16:25:49,368605][I][tmp/test:30:<module>] iter=7 loss=30.643730 dt=0.002785 loss/mean=32.207088 loss/max=33.770447 loss/min=30.643730 loss/std=1.563398 dt/mean=0.002315 dt/max=0.002785 dt/min=0.001844 dt/std=0.000470
         [2026-01-15 16:25:49,377235][I][tmp/test:30:<module>] iter=8 loss=26.110786 dt=0.003046 loss/mean=33.217815 loss/max=40.324844 loss/min=26.110786 loss/std=7.107031 dt/mean=0.002361 dt/max=0.003046 dt/min=0.001676 dt/std=0.000685
         [2026-01-15 16:25:49,384409][I][tmp/test:30:<module>] iter=9 loss=22.861826 dt=0.001886 loss/mean=25.471987 loss/max=28.082148 loss/min=22.861826 loss/std=2.610158 dt/mean=0.002179 dt/max=0.002472 dt/min=0.001886 dt/std=0.000293
-        /Users/samforeman/vibes/saforem2/ezpz/src/ezpz/history.py:2223: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
+        ~/ezpz/src/ezpz/history.py:2223: UserWarning: Converting a tensor with requires_grad=True to a scalar may lead to unexpected behavior.
         Consider using tensor.detach() first. (Triggered internally at /Users/runner/work/pytorch/pytorch/pytorch/torch/csrc/autograd/generated/python_variable_methods.cpp:837.)
         x = torch.Tensor(x).numpy(force=True)
-        [2026-01-15 16:25:49,455888][I][ezpz/history:2385:finalize] Saving plots to /Users/samforeman/vibes/saforem2/ezpz/outputs/History-2026-01-15-162549/2026-01-15-162549/plots/mplot (matplotlib) and /Users/samforeman/vibes/saforem2/ezpz/outputs/History-2026-01-15-162549/2026-01-15-162549/plots/tplot (tplot)
+        [2026-01-15 16:25:49,455888][I][ezpz/history:2385:finalize] Saving plots to ~/ezpz/outputs/History-2026-01-15-162549/2026-01-15-162549/plots/mplot (matplotlib) and ~/ezpz/outputs/History-2026-01-15-162549/2026-01-15-162549/plots/tplot (tplot)
                             dt                                    dt/min
              ┌─────────────────────────────────┐     ┌─────────────────────────────────┐
         0.384┤▌                                │0.384┤-                                │
@@ -244,7 +244,7 @@ ezpz.cleanup()
              └┬───────┬───────┬───────┬───────┬┘     └┬───────┬───────┬───────┬───────┬┘
             1.0     3.2     5.5     7.8   10.0      1.0     3.2     5.5     7.8   10.0 
         dt/mean             iter                dt/max              iter                
-        text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/History-2026-01-15-162549/2026-01-15-162549/plots/tplot/dt.txt
+        text saved in ~/ezpz/outputs/History-2026-01-15-162549/2026-01-15-162549/plots/tplot/dt.txt
              ┌─────────────────────────────────────────────────────────────────────────┐
         0.384┤ ++ dt/max                                                               │
              │ -- dt/min                                                               │
@@ -268,7 +268,7 @@ ezpz.cleanup()
         0.002┤       ▝▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄│
              └┬─────────────────┬─────────────────┬─────────────────┬─────────────────┬┘
              1.0               3.2               5.5               7.8             10.0 
-        text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/History-2026-01-15-162549/2026-01-15-162549/plots/tplot/dt_summary.txt
+        text saved in ~/ezpz/outputs/History-2026-01-15-162549/2026-01-15-162549/plots/tplot/dt_summary.txt
                        dt/mean hist                             dt/max hist             
            ┌───────────────────────────────────┐   ┌───────────────────────────────────┐
         9.0┤████                               │9.0┤████                               │
@@ -292,7 +292,7 @@ ezpz.cleanup()
         0.0┤███                            ████│0.00┤█████████████████   ████   ███████│
            └┬────────┬───────┬────────┬───────┬┘    └┬───────┬────────┬───────┬────────┘
            -0.02    0.09    0.19     0.30   0.40   -0.00003 0.00016  0.00034 0.00053     
-        text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/History-2026-01-15-162549/2026-01-15-162549/plots/tplot/dt_hist.txt
+        text saved in ~/ezpz/outputs/History-2026-01-15-162549/2026-01-15-162549/plots/tplot/dt_hist.txt
                             loss                                  loss/min              
             ┌──────────────────────────────────┐    ┌──────────────────────────────────┐
         43.4┤              ▗▀▀▀▀▄▄▄▄           │39.3┤    -          ------------       │
@@ -316,7 +316,7 @@ ezpz.cleanup()
             └┬───────┬────────┬───────┬───────┬┘    └┬───────┬────────┬───────┬───────┬┘
             1.0     3.2      5.5     7.8   10.0     1.0     3.2      5.5     7.8   10.0 
         loss/mean           iter                loss/max            iter
-        text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/History-2026-01-15-162549/2026-01-15-162549/plots/tplot/loss.txt
+        text saved in ~/ezpz/outputs/History-2026-01-15-162549/2026-01-15-162549/plots/tplot/loss.txt
             ┌──────────────────────────────────────────────────────────────────────────┐
         56.3┤ ++ loss/max            +                                                 │
             │ -- loss/min           + +                                                │
@@ -340,7 +340,7 @@ ezpz.cleanup()
         14.4┤▌               ▝▀                                                        │
             └┬─────────────────┬──────────────────┬─────────────────┬─────────────────┬┘
             1.0               3.2                5.5               7.8             10.0 
-        text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/History-2026-01-15-162549/2026-01-15-162549/plots/tplot/loss_summary.txt
+        text saved in ~/ezpz/outputs/History-2026-01-15-162549/2026-01-15-162549/plots/tplot/loss_summary.txt
                     loss/mean hist                           loss/max hist           
             ┌──────────────────────────────────┐    ┌──────────────────────────────────┐
         2.00┤                           ███████│2.00┤             ███████████          │
@@ -364,9 +364,9 @@ ezpz.cleanup()
         0.00┤███    ██████████   ██████████████│0.00┤█████████████       ████      ████│
             └┬───────┬────────┬───────┬───────┬┘    └┬───────┬────────┬───────┬───────┬┘
         13.3    20.1     26.9    33.7   40.5    -0.2     4.4      8.9    13.5   18.1 
-        text saved in /Users/samforeman/vibes/saforem2/ezpz/outputs/History-2026-01-15-162549/2026-01-15-162549/plots/tplot/loss_hist.txt
+        text saved in ~/ezpz/outputs/History-2026-01-15-162549/2026-01-15-162549/plots/tplot/loss_hist.txt
         [2026-01-15 16:25:50,768264][W][ezpz/history:2420:finalize] h5py not found! Saving dataset as netCDF instead.
-        [2026-01-15 16:25:50,768640][I][utils/__init__:636:save_dataset] Saving dataset to: /Users/samforeman/vibes/saforem2/ezpz/outputs/History-2026-01-15-162549/2026-01-15-162549/dataset_dataset.nc
-        [2026-01-15 16:25:50,817704][I][ezpz/history:2433:finalize] Saving history report to /Users/samforeman/vibes/saforem2/ezpz/outputs/History-2026-01-15-162549/2026-01-15-162549/report.md
+        [2026-01-15 16:25:50,768640][I][utils/__init__:636:save_dataset] Saving dataset to: ~/ezpz/outputs/History-2026-01-15-162549/2026-01-15-162549/dataset_dataset.nc
+        [2026-01-15 16:25:50,817704][I][ezpz/history:2433:finalize] Saving history report to ~/ezpz/outputs/History-2026-01-15-162549/2026-01-15-162549/report.md
         >
         ```
