@@ -39,7 +39,8 @@ backend (SSH or IRI); otherwise `1`. Output columns report which backend
 worked, or the SSH/IRI error for the failures.
 
 **IRI is preferred** on hosts that serve it (Aurora, Polaris, Crux), matching
-`ezpz submit`/`status`/`cancel`, which use IRI first and fall back to SSH.
+`ezpz submit` uses IRI first (falling back to SSH). Note that `status` and
+`cancel` currently prefer SSH — `status` for full PBS/qstat fidelity (nodes, walltime, exec hosts) and `cancel` so a transport failure does not mask a scheduler rejection; both fall back to IRI. Logs and file fetches are still SSH-only today: IRI filesystem operations are async (you poll a task id), so `fetch`/`logs`/`bench-fleet` keep SSH.
 `via` therefore names IRI whenever it answers, even if SSH is also up — but
 SSH is still required for job logs, `scp`, and `bench-fleet`’s file transfer,
 so a host reported `via iri` with a broken SSH leg can submit/query jobs but
