@@ -64,6 +64,22 @@ expand_home() {
     printf '%s' "${v}"
 }
 
+# Values land inside a single-quoted `qsub -v '...'` list: a `,` splits the
+# list and a `'` breaks out of the quoting. Reject both.
+reject_qsub_unsafe() { # name value
+    case "$2" in
+    *,* | *\'* | *$'\n'* | *$'\r'*) die "$1 contains ',' or a quote/newline, which qsub -v cannot carry: $2" ;;
+    esac
+}
+
+# Argument interpolated into a remote `bash --login -c '...'` string: allow only
+# characters that can't break the quoting.
+reject_arg_unsafe() { # name value
+    case "$2" in
+    *[!A-Za-z0-9._/-]*) die "$1 contains characters outside [A-Za-z0-9._/-]: $2" ;;
+    esac
+}
+
 # ---- model presets ----------------------------------------------------------
 # preset -> "<hf id>|<extra vllm args>|<served name>"
 # Hub IDs verified 2026-10-14. frameworks/2026.1.0 (vllm 0.26.1.dev0+xpu) registers
@@ -107,8 +123,12 @@ cmd_stage() {
     local dest
     dest="$(eval echo "${MODEL_ROOT}")/${hf_id}"
     if [ "$(hostname -s | cut -c1-11)" != "sunspot-uan" ]; then
+        reject_arg_unsafe "model preset" "$1"
+        case "${REMOTE_SCRIPT}" in
+        *\'* | *$'\n'*) die "REMOTE_SCRIPT must not contain a single quote or newline: ${REMOTE_SCRIPT}" ;;
+        esac
         log "not on a Sunspot login node; re-running over ssh ${SUNSPOT_HOST}"
-        exec ssh "${SUNSPOT_HOST}" "bash --login -c '${REMOTE_SCRIPT} stage ${1}'"
+        exec ssh "${SUNSPOT_HOST}" "bash --login -c '${REMOTE_SCRIPT} stage $1'"
     fi
     mkdir -p "${dest}" || die "cannot create ${dest}"
     log "downloading ${hf_id} -> ${dest}"
@@ -137,6 +157,19 @@ cmd_submit() {
         esac
     done
     resolve_preset "${model}" >/dev/null # validate early
+    reject_arg_unsafe "model" "${model}"
+    # These are interpolated into a single-quoted qsub -v list; reject chars
+    # that would split it or break the quoting.
+    local vname
+    for vname in MODEL_ROOT SERVE_WORK WORK REMOTE_REPO REMOTE_SCRIPT SERVE_PYTHONPATH_PREPEND SERVE_MODEL; do
+        reject_qsub_unsafe "${vname}" "${!vname}"
+    done
+    for vname in tp_ov pp_ov extra_env extra_args SERVE_PORT RAY_PORT MAX_MODEL_LEN GPU_MEM_UTIL RAY_NUM_CPUS; do
+        reject_qsub_unsafe "${vname}" "${!vname}"
+    done
+    case "${REMOTE_SCRIPT} ${WORK} ${MODEL_ROOT} ${REMOTE_REPO}" in
+    *[[:space:]]*) die "REMOTE_SCRIPT/SERVE_WORK/MODEL_ROOT/REMOTE_REPO must not contain whitespace (they are unquoted in the remote command)" ;;
+    esac
     local script="${REMOTE_SCRIPT}"
     local vars="SERVE_MODEL=${model},SERVE_PORT=${PORT},RAY_PORT=${RAY_PORT},MAX_MODEL_LEN=${MAX_MODEL_LEN},GPU_MEM_UTIL=${GPU_MEM_UTIL},MODEL_ROOT=${MODEL_ROOT},SERVE_WORK=${WORK},REMOTE_REPO=${REMOTE_REPO},RAY_NUM_CPUS=${RAY_NUM_CPUS},SERVE_PYTHONPATH_PREPEND=${SERVE_PYTHONPATH_PREPEND:-},TP_OVERRIDE=${tp_ov},PP_OVERRIDE=${pp_ov},SERVE_EXTRA_ENV=${extra_env},SERVE_EXTRA_ARGS=${extra_args}"
     # shellcheck disable=SC2016

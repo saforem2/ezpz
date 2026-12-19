@@ -124,7 +124,15 @@ be reached to count threads. The deadlock cause is a theory; the patch fixed
 `vllm` sets `VllmConfig.max_concurrent_batches` to the pipeline size, so two
 batches overlap across stages. The patch returns 1 instead. Concurrent requests
 still batch together inside each step. It loads through an import hook, only
-when `SERVE_FORCE_SINGLE_BATCH=1`:
+when `SERVE_FORCE_SINGLE_BATCH=1`.
+
+Set this only when you see the cross-stage hang (stage-0 in `isend_tensor_dict`,
+stage-1 in `irecv_tensor_dict`). Every pipeline-parallel run that picks up this
+`sitecustomize` gets batches serialized, including runs that have nothing to do
+with the hang, so do not set it as a default and remove it once the upstream fix
+lands. It also logs rather than fails if patching fails — if the job log has no
+`[sitecustomize] VllmConfig.max_concurrent_batches forced to 1` line, the patch
+did not apply and the hang will still be there.
 
 ```bash
 SERVE_PYTHONPATH_PREPEND='$HOME/vllm-serve/patches' RAY_NUM_CPUS=8 \
