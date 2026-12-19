@@ -49,9 +49,11 @@ uv pip install ezpz-ai
 ??? tip "Colorized `--help` output"
 
     `ezpz` and its example modules print syntax-highlighted `--help` text.
-    This is automatic on **Python 3.14+** (argparse colorizes natively).
-    On earlier Python versions, install the `cli` extra to get the same
-    colors on any interpreter:
+    The `cli` extra installs `rich-argparse` (argparse-based help, e.g.
+    `ezpz launch --help` and the example modules) and `rich-click` (the
+    top-level `ezpz` command and subcommands). It works on every supported
+    Python. The argparse side is automatic on **Python 3.14+**, which
+    colorizes natively:
 
     ```bash linenums='0'
     uv pip install --no-cache --link-mode=copy "ezpz-ai[cli]"

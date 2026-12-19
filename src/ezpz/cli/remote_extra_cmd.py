@@ -2,7 +2,8 @@
 from __future__ import annotations
 import json
 import sys
-import click
+
+from ezpz.cli._rich import click
 
 def _parse_walltime(s: str) -> int:
     s=s.strip()
