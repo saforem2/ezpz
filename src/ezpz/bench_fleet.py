@@ -863,9 +863,10 @@ def collect_metrics_jsonl(res: HostResult, *, out_root: Path) -> Path:
         shutil.rmtree(metrics_root)
     if not host_dir.is_dir():
         return metrics_root
+    ansi = re.compile(r"\x1b\[[0-9;]*m")
     pattern = re.compile(r"Metrics JSONL:\s*(\S+)")
     for log in sorted(host_dir.glob("*.log")):
-        text = log.read_text(encoding="utf-8", errors="replace")
+        text = ansi.sub("", log.read_text(encoding="utf-8", errors="replace"))
         matches = pattern.findall(text)
         if not matches:
             continue

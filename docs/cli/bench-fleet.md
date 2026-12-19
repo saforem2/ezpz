@@ -76,7 +76,10 @@ performance table are rendered with [rich](https://rich.readthedocs.io/)
 each host's PBS state (`queued`/`active`/`completed`), queue, and elapsed
 time, refreshed every `--poll-interval` seconds (default 30), along with a
 tail of the newest per-example log on each host (`bench/*.log`, falling back
-to the job's own `logs/job.log`). Use `--no-logs` to skip the per-host `ssh`
+to the job's own `logs/job.log`). Per-example logs are written with ANSI
+colors preserved (ezpz forces `FORCE_COLOR` in the benchmark child env
+unless `NO_COLOR`/`NOCOLOR` is set), and the preview decodes those escape
+codes so lines render colored. Use `--no-logs` to skip the per-host `ssh`
 tail on slow links; the status table still updates. When output is
 piped or redirected — or `EZPZ_NO_RICH` is set — the same information is
 printed as plain text (state-change lines during the wait) so logs stay

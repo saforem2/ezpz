@@ -131,3 +131,56 @@ def test_run_example_survives_non_utf8_child_output(tmp_path):
     assert result["exit_code"] == 0
     logged = (tmp_path / "test.log").read_text(encoding="utf-8")
     assert "\ufffd" in logged
+
+
+def test_run_example_preserves_ansi_codes(tmp_path):
+    """The saved benchmark log must keep child ANSI sequences.
+
+    ezpz's logger emits color codes only when asked (NO_COLOR unset and a
+    usable TERM), so benchmark children get FORCE_COLOR et al. injected and
+    their escape sequences must survive into <example>.log untouched; the
+    parsers that consume the log strip them on read.
+    """
+    import json
+
+    from ezpz.examples import run_all
+
+    script = (
+        "import sys; "
+        "sys.stdout.write('\\x1b[31mred\\x1b[0m plain\\n'); "
+        "sys.stdout.flush()"
+    )
+    result = run_all.run_example(
+        name="test",
+        cmd=[sys.executable, "-c", script],
+        bench_dir=tmp_path,
+        index=1,
+        total=1,
+    )
+    assert result["exit_code"] == 0
+    raw = (tmp_path / "test.log").read_bytes()
+    assert b"\x1b[31mred\x1b[0m" in raw
+    # The same line is still parseable once ANSI is stripped.
+    assert run_all._strip_ansi(raw.decode()).strip() == "red plain"
+
+
+def test_run_example_respects_no_color(tmp_path, monkeypatch):
+    from ezpz.examples import run_all
+
+    monkeypatch.setenv("NO_COLOR", "1")
+    script = (
+        "import os, sys; "
+        "sys.stdout.write('FORCE_COLOR=' + str(os.environ.get('FORCE_COLOR')) "
+        "+ ' CLICOLOR_FORCE=' + str(os.environ.get('CLICOLOR_FORCE')) + '\\n')"
+    )
+    result = run_all.run_example(
+        name="test",
+        cmd=[sys.executable, "-c", script],
+        bench_dir=tmp_path,
+        index=1,
+        total=1,
+    )
+    assert result["exit_code"] == 0
+    out = (tmp_path / "test.log").read_text(encoding="utf-8")
+    assert "FORCE_COLOR=None" in out
+    assert "CLICOLOR_FORCE=None" in out

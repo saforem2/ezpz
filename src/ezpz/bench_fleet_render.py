@@ -16,6 +16,7 @@ from pathlib import Path  # noqa: F401  (re-exported for type hints in callers)
 
 from rich import box
 from rich.console import Console, Group
+from rich.ansi import AnsiDecoder
 from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
@@ -317,12 +318,20 @@ class WaitTracker:
                 row["note"],
             )
         parts: list = [table]
+        decoder = AnsiDecoder()
         for host, (name, text) in self._logs.items():
             if not text.strip():
                 continue
             title = f"{host} — {name or 'log'}"
             lines = text.rstrip("\n").splitlines()[-6:]
-            body = Text("\n".join(lines), style="dim", overflow="fold")
+            body = Text()
+            for i, line in enumerate(lines):
+                if i:
+                    body.append("\n")
+                # Logs may contain SGR sequences; decode them into styled
+                # segments so colors survive instead of printing as text.
+                for seg in decoder.decode(line):
+                    body.append_text(seg)
             parts.append(Panel(body, title=title, border_style="grey37",
                                title_align="left", padding=(0, 1)))
         return Group(*parts)
@@ -379,12 +388,15 @@ class WaitTracker:
             self._live.update(self._table())
         elif not self.use_rich:
             # Plain mode: emit freshly-seen log lines once each poll.
-            key = (name, text)
-            if self._last_plain.get(("log", host)) != hash(key):
-                self._last_plain[("log", host)] = hash(key)
+            key = hash((name, text))
+            if self._last_plain.get(("log", host)) != key:
+                self._last_plain[("log", host)] = key
                 if text.strip():
+                    import re as _re
+
+                    clean = _re.sub(r"\x1b\[[0-9;]*m", "", text)
                     print(f"----- {host}:{name or 'log'} (tail) -----", flush=True)
-                    print("\n".join(text.rstrip().splitlines()[-6:]), flush=True)
+                    print("\n".join(clean.rstrip().splitlines()[-6:]), flush=True)
 
     def finish(self, fleet) -> None:
         by_host = {r.host: r for r in fleet.results}
