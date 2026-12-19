@@ -32,6 +32,8 @@ __all__ = [
     "print_fleet_report",
     "print_metrics",
     "print_progress",
+    "wait_tracker",
+    "WaitTracker",
 ]
 
 
@@ -226,3 +228,162 @@ def print_progress(host: str, message: str, *, style: str = "cyan", file=None) -
     text = Text(f"[{host}] ", style="bold cyan")
     text.append(message, style=style)
     console(file=file).print(text)
+
+
+# ── live wait display ────────────────────────────────────────────────────────
+
+import time as _time
+
+from rich.live import Live
+
+_STATE_STYLE = {
+    "active": "green",
+    "queued": "yellow",
+    "held": "red",
+    "completed": "green",
+    "failed": "red",
+    "poll-error": "red",
+    "error": "red",
+    "done": "green",
+    "timeout": "yellow",
+}
+
+
+def _fmt_elapsed(seconds: float | None) -> str:
+    if seconds is None:
+        return "—"
+    try:
+        total = int(float(seconds))
+    except (TypeError, ValueError):
+        return str(seconds)
+    h, rem = divmod(total, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+class WaitTracker:
+    """Render live per-host job state while waiting for PBS jobs.
+
+    On a TTY this is a rich Live table that refreshes on every poll. When
+    output is piped (or EZPZ_NO_RICH is set) it prints one line per state
+    change instead, so logs stay readable.
+    """
+
+    def __init__(self, results, *, file=None):
+        self.file = file
+        self.use_rich = not plain_output(file)
+        self._rows = {
+            r.host: {
+                "job_id": r.job_id or "-",
+                "state": "submitted",
+                "queue": None,
+                "elapsed": None,
+                "note": "",
+            }
+            for r in results
+            if r.job_id
+        }
+        self._last_plain: dict[str, str] = {}
+        self._started = _time.monotonic()
+        self._live: Live | None = None
+
+    # -- rendering ---------------------------------------------------------
+    def _table(self) -> Table:
+        table = Table(
+            title="waiting for bench-fleet jobs",
+            box=box.SIMPLE_HEAD,
+            header_style="bold",
+            title_style="bold cyan",
+            caption=f"poll every few seconds · elapsed {_fmt_elapsed(_time.monotonic() - self._started)}",
+            caption_style="dim",
+            pad_edge=False,
+        )
+        table.add_column("host", style="bold")
+        table.add_column("job")
+        table.add_column("state")
+        table.add_column("queue")
+        table.add_column("elapsed", justify="right")
+        table.add_column("note", overflow="fold", max_width=60)
+        for host, row in self._rows.items():
+            state = row["state"]
+            style = _STATE_STYLE.get(state, "white")
+            table.add_row(
+                host,
+                row["job_id"].split(".")[0],
+                Text(state, style=style),
+                row["queue"] or "—",
+                _fmt_elapsed(row["elapsed"]),
+                row["note"],
+            )
+        return table
+
+    # -- lifecycle ---------------------------------------------------------
+    def start(self) -> None:
+        if not self._rows:
+            return
+        if self.use_rich:
+            self._live = Live(
+                self._table(), console=console(file=self.file),
+                refresh_per_second=4, transient=False,
+            )
+            self._live.start()
+        else:
+            print("waiting for jobs...", flush=True)
+
+    def handle(self, *, host, job_id=None, status="poll", state=None, elapsed=None,
+               queue=None, error=None, waited=0.0, **_ignored) -> None:
+        row = self._rows.get(host)
+        if row is None:
+            return
+        if state:
+            row["state"] = state
+        elif status in {"poll-error", "error"}:
+            row["state"] = "poll-error"
+        elif status == "timeout":
+            row["state"] = "still running"
+        if queue:
+            row["queue"] = queue
+        if elapsed is not None:
+            row["elapsed"] = elapsed
+        if error:
+            row["note"] = str(error)[:120]
+        elif status == "done":
+            row["note"] = "done"
+        elif status == "timeout":
+            row["note"] = "timed out waiting"
+        if self.use_rich:
+            if self._live is not None:
+                self._live.update(self._table())
+            return
+        key = f"{row['state']}|{row['note']}"
+        if self._last_plain.get(host) != key:
+            self._last_plain[host] = key
+            note = f" ({row['note']})" if row["note"] else ""
+            print(f"[{host}] {row['state']}{note}", flush=True)
+
+    def finish(self, fleet) -> None:
+        by_host = {r.host: r for r in fleet.results}
+        for host, row in self._rows.items():
+            res = by_host.get(host)
+            if res is None:
+                continue
+            if res.status == "done":
+                row["state"] = "done"
+                row["note"] = f"exit={res.exit_code}"
+            elif res.status in {"failed", "unreachable"}:
+                row["state"] = res.status
+                row["note"] = (res.error or "")[:120]
+            elif res.status == "running":
+                row["state"] = "still running"
+        if self.use_rich:
+            if self._live is not None:
+                self._live.update(self._table())
+                self._live.stop()
+                self._live = None
+        else:
+            for host, row in self._rows.items():
+                print(f"[{host}] {row['state']} {row['note']}".rstrip(), flush=True)
+
+
+def wait_tracker(results, *, file=None) -> WaitTracker:
+    return WaitTracker(results, file=file)

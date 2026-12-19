@@ -72,11 +72,13 @@ the local run directory.
 
 On a terminal, the status report, submission progress, `hosts` table and
 performance table are rendered with [rich](https://rich.readthedocs.io/)
-(colored status, aligned tables). When output is piped or redirected — or
-`EZPZ_NO_RICH` is set — the same information is printed as plain text so
-logs stay greppable. Artifacts written to disk (`report.md`,
-`--metrics-out`) are always plain Markdown and are unaffected by either
-mode.
+(colored status, aligned tables). While waiting for jobs, a live table shows
+each host's PBS state (`queued`/`active`/`completed`), queue, and elapsed
+time, refreshed every `--poll-interval` seconds (default 30). When output is
+piped or redirected — or `EZPZ_NO_RICH` is set — the same information is
+printed as plain text (state-change lines during the wait) so logs stay
+greppable. Artifacts written to disk (`report.md`, `--metrics-out`) are
+always plain Markdown and are unaffected by either mode.
 
 ## Built-in profiles
 

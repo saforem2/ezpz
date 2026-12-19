@@ -906,3 +906,89 @@ def test_format_report_verdict_precedence():
     done = bf.HostResult(host="d", workdir="/x", status="done", exit_code=0)
     assert bf.overall_verdict(bf.FleetResult(run_id="r", results=[done, waiting])) == "PENDING"
     assert bf.overall_verdict(bf.FleetResult(run_id="r", results=[done])) == "PASS"
+
+
+def test_poll_host_reports_status_via_callback(monkeypatch):
+    events = []
+
+    class FakeStatus:
+        state = "active"
+        exit_code = None
+        elapsed = "0:01:05"
+        queue = "workq"
+
+    monkeypatch.setattr(
+        bf, "get_job_status_via_ssh", lambda *a, **k: FakeStatus()
+    )
+    state, code = bf.poll_host(
+        "aurora", "1.aurora", timeout=0,
+        on_poll=lambda **kw: events.append(kw),
+    )
+    assert state == "running"
+    assert events and events[-1]["state"] == "active"
+    assert events[-1]["elapsed"] == "0:01:05"
+
+
+def test_run_fleet_polls_hosts_interleaved(monkeypatch, tmp_path):
+    # Both hosts must be polled in the same round instead of draining one
+    # host before ever touching the other.
+    calls = []
+
+    monkeypatch.setattr(bf, "build_wheel", lambda dest: tmp_path / "w.whl")
+    monkeypatch.setattr(
+        bf,
+        "submit_host",
+        lambda profile, **kwargs: bf.HostResult(
+            host=profile.host,
+            workdir=kwargs["workdir"],
+            job_id=f"{profile.host}.1",
+            status="submitted",
+        ),
+    )
+
+    def fake_poll(host, job_id, *, timeout=0, interval=30.0, on_poll=None):
+        calls.append(host)
+        if calls.count(host) >= 2:
+            return ("done", 0)
+        return ("running", None)
+
+    monkeypatch.setattr(bf, "poll_host", fake_poll)
+    monkeypatch.setattr(bf, "collect_host", lambda res, *, out_root: res)
+    monkeypatch.setattr(bf, "collect_metrics_jsonl", lambda res, *, out_root: None)
+    monkeypatch.setattr(bf.time, "sleep", lambda *_: None)
+
+    fleet = bf.run_fleet(
+        ["sunspot", "sirius"],
+        run_id="bench-t",
+        out_root=tmp_path,
+        wait=True,
+        timeout=100,
+        poll_interval=0,
+    )
+    assert [r.status for r in fleet.results] == ["done", "done"]
+    # Round 1 polls both hosts before either finishes.
+    assert calls[:2] == ["sunspot", "sirius"]
+
+
+def test_wait_tracker_plain_mode_prints_state_changes(capsys, monkeypatch):
+    from ezpz import bench_fleet_render as render
+
+    monkeypatch.setenv("EZPZ_NO_RICH", "1")
+    fleet = bf.FleetResult(
+        run_id="r",
+        results=[
+            bf.HostResult(host="aurora", workdir="/w", status="submitted", job_id="1.a"),
+        ],
+    )
+    tracker = render.wait_tracker(fleet.results)
+    tracker.start()
+    tracker.handle(host="aurora", job_id="1.a", status="poll", state="queued", waited=0)
+    tracker.handle(host="aurora", job_id="1.a", status="poll", state="queued", waited=1)
+    tracker.handle(host="aurora", job_id="1.a", status="poll", state="active", waited=2)
+    fleet.results[0].status = "done"
+    fleet.results[0].exit_code = 0
+    tracker.finish(fleet)
+    out = capsys.readouterr().out
+    assert out.count("queued") == 1  # de-duplicated
+    assert "active" in out
+    assert "done" in out
