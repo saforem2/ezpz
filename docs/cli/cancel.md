@@ -20,8 +20,8 @@ inference is applied to the `--remote` host; override it with
 Remote cancellation tries the IRI `DELETE /compute/cancel/{resource_id}/{job_id}`
 endpoint first on IRI-served hosts (Aurora, Polaris, Crux), falling back to
 `qdel`/`scancel` over SSH only when the IRI call could not be delivered
-(no token, unreachable, 5xx/408/429). A 4xx from IRI — a bad job id, a
-forbidden request, an unknown job — is raised as-is and never retried over
+(no token, unreachable, 5xx, 401/403/408/429). Other 4xx responses from IRI —
+a bad job id, an unknown job — are raised as-is and never retried over
 SSH, since the scheduler would reject it for the same reason. On Sunspot,
 Perlmutter and other non-IRI hosts, SSH is used directly. See
 [Remote submission](../guides/remote-submission.md) for the fallback contract.

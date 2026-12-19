@@ -476,7 +476,8 @@ class _Status:
 @pytest.mark.parametrize("msg", [
     "IRI cancel 404: {\"title\": \"Not Found\"}",
     "IRI cancel 400: bad job id",
-    "IRI cancel 403: forbidden",
+    "IRI cancel 422: unprocessable",
+    "IRI cancel 409: conflict",
     "IRI cancel: unexpected response",
 ])
 def test_cancel_iri_rejection_does_not_fall_back(monkeypatch, msg):
@@ -502,7 +503,10 @@ def test_cancel_iri_rejection_does_not_fall_back(monkeypatch, msg):
 @pytest.mark.parametrize("msg", [
     "alcf-tokens failed: boom",
     "IRI cancel unreachable: timed out",
+    "IRI cancel unreachable: alcf-tokens exceeded its timeout",
     "IRI cancel 500: boom",
+    "IRI cancel 401: token expired",
+    "IRI cancel 403: forbidden",
     "IRI cancel 408: too slow",
     "IRI cancel 429: rate limited",
     "could not list IRI resources to find 'aurora': x",
@@ -552,3 +556,32 @@ def test_cancel_backend_ssh_skips_iri(monkeypatch):
     monkeypatch.setattr("ezpz.remote.cancel_via_ssh", lambda *a, **k: _Status("ssh"))
     assert cancel_remote("aurora", "123", backend="ssh").backend == "ssh"
     assert called["iri"] == 0
+
+
+def test_cancel_via_iri_wraps_token_timeout_as_unreachable(monkeypatch):
+    """alcf-tokens exceeding its timeout must surface as an unreachable error."""
+    import subprocess as _sp
+
+    import pytest
+
+    from ezpz import remote
+
+    def _boom(*a, **k):
+        raise _sp.TimeoutExpired(cmd="alcf-tokens", timeout=60)
+
+    monkeypatch.setattr("ezpz.remote._iri_token", _boom)
+    with pytest.raises(RemoteSubmitError, match="IRI cancel unreachable"):
+        remote.cancel_via_iri("aurora", "123")
+
+
+def test_cancel_via_iri_wraps_resolution_timeout_as_unreachable(monkeypatch):
+    """A socket timeout during resource discovery must be retryable, not fatal."""
+    from ezpz import remote
+
+    monkeypatch.setattr("ezpz.remote._iri_token", lambda: "tok")
+    monkeypatch.setattr(
+        "ezpz.remote._resolve_resource_id",
+        lambda *a, **k: (_ for _ in ()).throw(TimeoutError("timed out")),
+    )
+    with pytest.raises(RemoteSubmitError, match="IRI cancel unreachable"):
+        remote.cancel_via_iri("aurora", "123")
