@@ -598,25 +598,27 @@ def collect_host(res: HostResult, *, out_root: Path) -> HostResult:
     log = _remote_cat(res.host, posixpath.join(res.workdir, "logs", "job.log"))
     if log:
         res.log_tail = log.splitlines()[-60:]
-    if not res.wandb_urls:
-        urls: list[str] = []
-        for logfile in sorted(dest.glob("*.log")):
-            try:
-                urls.extend(
-                    parse_wandb_urls(
-                        logfile.read_text(encoding="utf-8", errors="replace")
-                    )
+    urls: list[str] = []
+    for logfile in sorted(dest.glob("*.log")):
+        try:
+            urls.extend(
+                parse_wandb_urls(
+                    logfile.read_text(encoding="utf-8", errors="replace")
                 )
-            except OSError:
-                continue
-        if log:
-            urls.extend(parse_wandb_urls(log))
-        deduped: dict[str, None] = {}
+            )
+        except OSError:
+            continue
+    if log:
+        urls.extend(parse_wandb_urls(log))
+    # The remote grep only runs when the downloaded logs produced nothing:
+    # it costs an SSH round-trip and the logs are usually authoritative.
+    if not urls:
+        urls = fetch_wandb_urls(res.host, bench_dir)
+    if urls:
+        merged: dict[str, None] = dict.fromkeys(res.wandb_urls)
         for url in urls:
-            deduped.setdefault(url, None)
-        res.wandb_urls = list(deduped)
-    if not res.wandb_urls:
-        res.wandb_urls = fetch_wandb_urls(res.host, bench_dir)
+            merged.setdefault(url, None)
+        res.wandb_urls = list(merged)
     if (
         res.status in {"submitted", "running", "done"}
         and res.timings_csv is None
@@ -659,7 +661,14 @@ def run_fleet(
     qsub_retries: int = 20,
     qsub_retry_interval: float = 30.0,
 ) -> FleetResult:
-    """Build one wheel and run the benchmark on *hosts*."""
+    """Build one wheel and run the benchmark on *hosts*.
+
+    When ``on_poll``/``on_log``/``on_wandb`` are supplied by the caller, only
+    those callbacks are invoked; the built-in live view is skipped unless
+    ``on_poll`` is omitted. ``on_log``/``on_wandb`` additionally require the
+    corresponding callback (or the built-in tracker) to be present — pass a
+    tracker via ``on_poll`` to get live logs and wandb URLs.
+    """
     run_id = run_id or _now_stamp()
     validate_run_id(run_id)
     out_root = (
@@ -721,7 +730,7 @@ def run_fleet(
         try:
             from ezpz import bench_fleet_render as render
 
-            tracker = render.wait_tracker(pending)
+            tracker = render.wait_tracker(pending, poll_interval=poll_interval)
             tracker.start()
             on_poll = tracker.handle
         except Exception:
@@ -732,7 +741,11 @@ def run_fleet(
         tracker.start()
         on_poll = tracker.handle
     if not show_logs:
+        # --no-logs is the slow-link escape hatch: no per-poll remote reads at
+        # all (neither log tails nor the whole-tree wandb grep). URLs are
+        # still collected from the downloaded logs by `collect` afterwards.
         on_log = None
+        on_wandb = None
     elif on_log is None and tracker is not None and hasattr(tracker, "handle_log"):
         on_log = tracker.handle_log
     if on_wandb is None and tracker is not None and hasattr(tracker, "handle_wandb"):
@@ -778,12 +791,14 @@ def run_fleet(
                 bench_dir = posixpath.join(res.workdir, "bench")
                 # Scrape wandb run URLs from the per-example logs. The URL is
                 # printed once near the start of each example, so it scrolls
-                # out of the tail window; grep the whole file instead.
-                found = fetch_wandb_urls(res.host, bench_dir)
-                new_urls = [u for u in found if u not in res.wandb_urls]
-                if new_urls:
-                    res.wandb_urls.extend(new_urls)
-                    if on_wandb is not None:
+                # out of the tail window; grep the whole file instead. Skipped
+                # entirely when nothing consumes the URLs (e.g. --no-logs), to
+                # avoid a full-tree grep over SSH on every poll.
+                if on_wandb is not None:
+                    found = fetch_wandb_urls(res.host, bench_dir)
+                    new_urls = [u for u in found if u not in res.wandb_urls]
+                    if new_urls:
+                        res.wandb_urls.extend(new_urls)
                         try:
                             on_wandb(host=res.host, urls=list(res.wandb_urls))
                         except Exception:
@@ -816,7 +831,11 @@ def run_fleet(
                     remaining.append(res)
             pending = remaining
             if pending:
-                time.sleep(poll_interval)
+                sleep_for = poll_interval
+                if deadline is not None:
+                    sleep_for = min(sleep_for, max(0.0, deadline - time.monotonic()))
+                if sleep_for > 0:
+                    time.sleep(sleep_for)
     finally:
         if tracker is not None:
             tracker.finish(fleet)

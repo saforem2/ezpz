@@ -84,10 +84,12 @@ the terminal (most terminals make the link clickable). The URLs are also
 written into `state.json`, printed in plain (non-TTY) mode as
 `[host] wandb <url>` lines, collected from the fetched logs by `collect`, and
 listed in `report.md`. Per-example logs are written with ANSI
-colors preserved (ezpz forces `FORCE_COLOR` in the benchmark child env
-unless `NO_COLOR`/`NOCOLOR` is set), and the preview decodes those escape
-codes so lines render colored. Use `--no-logs` to skip the per-host `ssh`
-tail on slow links; the status table still updates. When output is
+colors preserved (the benchmark child env gets `FORCE_COLOR` etc. unless
+`NO_COLOR`/`NOCOLOR` is set or they are preset), and the preview decodes
+those escape codes so lines render colored. Use `--no-logs` to skip the
+per-host `ssh` tail **and** the per-poll wandb-URL grep on slow links; the
+status table still updates, and URLs are then collected from the fetched
+logs by `collect`. When output is
 piped or redirected — or `EZPZ_NO_RICH` is set — the same information is
 printed as plain text (state-change lines during the wait) so logs stay
 greppable. Artifacts written to disk (`report.md`, `--metrics-out`) are

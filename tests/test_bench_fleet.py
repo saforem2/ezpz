@@ -955,6 +955,8 @@ def test_run_fleet_polls_hosts_interleaved(monkeypatch, tmp_path):
     monkeypatch.setattr(bf, "poll_host", fake_poll)
     monkeypatch.setattr(bf, "collect_host", lambda res, *, out_root: res)
     monkeypatch.setattr(bf, "collect_metrics_jsonl", lambda res, *, out_root: None)
+    monkeypatch.setattr(bf, "fetch_wandb_urls", lambda *a, **k: [])
+    monkeypatch.setattr(bf, "fetch_remote_tail", lambda *a, **k: None)
     monkeypatch.setattr(bf.time, "sleep", lambda *_: None)
 
     fleet = bf.run_fleet(
@@ -1110,6 +1112,39 @@ def test_collect_host_scrapes_wandb_urls_from_downloaded_logs(
     out = bf.collect_host(res, out_root=tmp_path)
     assert out.wandb_urls == [
         "https://wandb.ai/aurora_gpt/ezpz.examples.fsdp_tp/runs/m83jsrlo"
+    ]
+
+
+def test_collect_host_merges_existing_wandb_urls_with_scraped(
+    tmp_path, monkeypatch
+):
+    class _Result:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+
+    def fake_run(cmd, **kwargs):
+        dest = Path(cmd[-1])
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / "fsdp.log").write_text(
+            "wandb: run at https://wandb.ai/aurora_gpt/ezpz/runs/newrun123\n"
+        )
+        return _Result()
+
+    monkeypatch.setattr(bf.subprocess, "run", fake_run)
+    monkeypatch.setattr(bf, "_remote_cat", lambda host, path: "")
+    monkeypatch.setattr(bf, "fetch_wandb_urls", lambda *a, **k: [])
+
+    res = bf.HostResult(
+        host="aurora",
+        workdir="/scratch/bench-x",
+        status="submitted",
+        wandb_urls=["https://wandb.ai/aurora_gpt/ezpz/runs/oldrun456"],
+    )
+    out = bf.collect_host(res, out_root=tmp_path)
+    assert out.wandb_urls == [
+        "https://wandb.ai/aurora_gpt/ezpz/runs/oldrun456",
+        "https://wandb.ai/aurora_gpt/ezpz/runs/newrun123",
     ]
 
 

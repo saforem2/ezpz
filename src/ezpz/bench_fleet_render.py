@@ -279,6 +279,17 @@ def _fmt_elapsed(seconds: float | None) -> str:
     return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
 
 
+def _fmt_interval(seconds: float | None) -> str:
+    if seconds is None:
+        return "few seconds"
+    total = float(seconds)
+    if total < 1:
+        return f"{total*1000:.0f}ms"
+    if total == int(total):
+        return f"{int(total)}s"
+    return f"{total:.1f}s"
+
+
 class WaitTracker:
     """Render live per-host job state while waiting for PBS jobs.
 
@@ -287,8 +298,9 @@ class WaitTracker:
     change instead, so logs stay readable.
     """
 
-    def __init__(self, results, *, file=None):
+    def __init__(self, results, *, file=None, poll_interval: float | None = None):
         self.file = file
+        self.poll_interval = poll_interval
         self.use_rich = not plain_output(file)
         self._rows = {
             r.host: {
@@ -314,7 +326,7 @@ class WaitTracker:
             box=box.SIMPLE_HEAD,
             header_style="bold",
             title_style="bold cyan",
-            caption=f"poll every few seconds · elapsed {_fmt_elapsed(_time.monotonic() - self._started)}",
+            caption=f"poll every {_fmt_interval(self.poll_interval)} · elapsed {_fmt_elapsed(_time.monotonic() - self._started)}",
             caption_style="dim",
             pad_edge=False,
         )
@@ -382,6 +394,10 @@ class WaitTracker:
             row["queue"] = queue
         if elapsed is not None:
             row["elapsed"] = elapsed
+        elif status in {"poll", "done"} and not error:
+            # A successful poll clears a stale transport-error note.
+            if row["note"] and (row["state"] or "") != "done":
+                row["note"] = ""
         if error:
             row["note"] = str(error)[:120]
         elif status == "done":
@@ -459,5 +475,5 @@ class WaitTracker:
                     print(f"[{host}] wandb {url}", flush=True)
 
 
-def wait_tracker(results, *, file=None) -> WaitTracker:
-    return WaitTracker(results, file=file)
+def wait_tracker(results, *, file=None, poll_interval: float | None = None) -> WaitTracker:
+    return WaitTracker(results, file=file, poll_interval=poll_interval)

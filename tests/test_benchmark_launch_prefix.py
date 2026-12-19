@@ -168,6 +168,9 @@ def test_run_example_respects_no_color(tmp_path, monkeypatch):
     from ezpz.examples import run_all
 
     monkeypatch.setenv("NO_COLOR", "1")
+    monkeypatch.delenv("FORCE_COLOR", raising=False)
+    monkeypatch.delenv("CLICOLOR_FORCE", raising=False)
+    monkeypatch.delenv("PY_COLORS", raising=False)
     script = (
         "import os, sys; "
         "sys.stdout.write('FORCE_COLOR=' + str(os.environ.get('FORCE_COLOR')) "
