@@ -95,6 +95,7 @@ __all__ = [
     "render_job_script",
     "submit_host",
     "poll_host",
+    "fetch_remote_tail",
     "collect_host",
     "collect_metrics_jsonl",
     "metrics_report",
@@ -115,6 +116,36 @@ def _run(
     return subprocess.run(
         cmd, cwd=cwd, capture_output=True, text=True, check=False
     )
+
+
+def fetch_remote_tail(
+    host: str, remote_dir: str, *, lines: int = 8, timeout: int = 20
+) -> tuple[str | None, str] | None:
+    """Return ``(filename, tail)`` for the newest ``*.log`` under *remote_dir*.
+
+    One SSH round-trip. Returns ``None`` when no log exists yet or the
+    directory is not reachable; ``(None, "")`` is avoided. Never raises:
+    failures are reported as ``None`` so the wait loop keeps polling.
+    """
+    q_dir = shlex.quote(remote_dir)
+    n = max(1, int(lines))
+    cmd = (
+        f"f=$(ls -t {q_dir}/*.log 2>/dev/null | head -n 1) || exit 3; "
+        f'[ -n "$f" ] && [ -r "$f" ] || exit 4; '
+        f"printf '@@NAME=%s\n' \"$f\"; tail -n {n} -- \"$f\""
+    )
+    try:
+        proc = _ssh(host, cmd, timeout=timeout)
+    except Exception:
+        return None
+    if proc.returncode != 0 or not proc.stdout:
+        return None
+    out = proc.stdout
+    if not out.startswith("@@NAME="):
+        # Unexpected output shape; surface it raw rather than crash.
+        return (None, out)
+    first, _, rest = out.partition("\n")
+    return (posixpath.basename(first[len("@@NAME="):].strip()), rest)
 
 
 def _ssh(
@@ -559,6 +590,8 @@ def run_fleet(
     model: str | None = None,
     on_submit: Callable[[FleetResult], None] | None = None,
     on_poll=None,
+    on_log=None,
+    show_logs: bool = True,
     qsub_retries: int = 20,
     qsub_retry_interval: float = 30.0,
 ) -> FleetResult:
@@ -634,6 +667,10 @@ def run_fleet(
         tracker = on_poll
         tracker.start()
         on_poll = tracker.handle
+    if not show_logs:
+        on_log = None
+    elif on_log is None and tracker is not None and hasattr(tracker, "handle_log"):
+        on_log = tracker.handle_log
 
     single_pass = timeout == 0
     deadline = None if timeout < 0 else time.monotonic() + timeout
@@ -672,6 +709,24 @@ def run_fleet(
                 state, code = poll_host(
                     res.host, res.job_id, timeout=0, on_poll=on_poll
                 )
+                if on_log is not None:
+                    # Show what the job is doing right now; the per-example
+                    # logs live under <workdir>/bench/*.log.
+                    bench_dir = posixpath.join(res.workdir, "bench")
+                    tail = fetch_remote_tail(
+                        res.host, bench_dir, lines=6
+                    )
+                    if tail is None:
+                        tail = fetch_remote_tail(
+                            res.host,
+                            posixpath.join(res.workdir, "logs"),
+                            lines=6,
+                        )
+                    if tail is not None:
+                        try:
+                            on_log(host=res.host, name=tail[0], text=tail[1])
+                        except Exception:
+                            pass
                 timed_out = not single_pass and (
                     deadline is not None and time.monotonic() >= deadline
                 )

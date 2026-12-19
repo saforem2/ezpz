@@ -992,3 +992,48 @@ def test_wait_tracker_plain_mode_prints_state_changes(capsys, monkeypatch):
     assert out.count("queued") == 1  # de-duplicated
     assert "active" in out
     assert "done" in out
+
+
+def test_fetch_remote_tail_parses_name_and_body(monkeypatch):
+    class Fake:
+        returncode = 0
+        stdout = "@@NAME=/scratch/run/bench/fsdp.log\nstep 1 loss=2.3\nstep 2\n"
+        stderr = ""
+
+    monkeypatch.setattr(bf, "_ssh", lambda host, cmd, timeout=30: Fake())
+    name, body = bf.fetch_remote_tail("aurora", "/scratch/run/bench", lines=2)
+    assert name == "fsdp.log"
+    assert "step 2" in body
+
+
+def test_fetch_remote_tail_returns_none_on_failure(monkeypatch):
+    class Fail:
+        returncode = 4
+        stdout = ""
+        stderr = "no logs"
+
+    monkeypatch.setattr(bf, "_ssh", lambda host, cmd, timeout=30: Fail())
+    assert bf.fetch_remote_tail("aurora", "/nope") is None
+
+    class Boom:
+        def __call__(self, *a, **k):
+            raise TimeoutError("ssh hung")
+
+    monkeypatch.setattr(bf, "_ssh", Boom())
+    assert bf.fetch_remote_tail("aurora", "/nope") is None
+
+
+def test_wait_tracker_handle_log_stores_tail():
+    from ezpz import bench_fleet_render as render
+
+    fleet = bf.FleetResult(
+        run_id="r",
+        results=[
+            bf.HostResult(host="aurora", workdir="/w", status="submitted", job_id="1.a"),
+        ],
+    )
+    t = render.WaitTracker(fleet.results)
+    t.use_rich = False
+    t.handle_log(host="aurora", name="test.log", text="a\nb\n")
+    assert t._logs["aurora"][0] == "test.log"
+    assert "b" in t._logs["aurora"][1]

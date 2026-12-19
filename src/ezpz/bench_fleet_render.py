@@ -286,9 +286,10 @@ class WaitTracker:
         self._last_plain: dict[str, str] = {}
         self._started = _time.monotonic()
         self._live: Live | None = None
+        self._logs: dict[str, tuple[str | None, str]] = {}
 
     # -- rendering ---------------------------------------------------------
-    def _table(self) -> Table:
+    def _table(self) -> Group:
         table = Table(
             title="waiting for bench-fleet jobs",
             box=box.SIMPLE_HEAD,
@@ -303,7 +304,7 @@ class WaitTracker:
         table.add_column("state")
         table.add_column("queue")
         table.add_column("elapsed", justify="right")
-        table.add_column("note", overflow="fold", max_width=60)
+        table.add_column("note", overflow="fold", max_width=50)
         for host, row in self._rows.items():
             state = row["state"]
             style = _STATE_STYLE.get(state, "white")
@@ -315,7 +316,16 @@ class WaitTracker:
                 _fmt_elapsed(row["elapsed"]),
                 row["note"],
             )
-        return table
+        parts: list = [table]
+        for host, (name, text) in self._logs.items():
+            if not text.strip():
+                continue
+            title = f"{host} — {name or 'log'}"
+            lines = text.rstrip("\n").splitlines()[-6:]
+            body = Text("\n".join(lines), style="dim", overflow="fold")
+            parts.append(Panel(body, title=title, border_style="grey37",
+                               title_align="left", padding=(0, 1)))
+        return Group(*parts)
 
     # -- lifecycle ---------------------------------------------------------
     def start(self) -> None:
@@ -360,6 +370,21 @@ class WaitTracker:
             self._last_plain[host] = key
             note = f" ({row['note']})" if row["note"] else ""
             print(f"[{host}] {row['state']}{note}", flush=True)
+
+    def handle_log(self, *, host, name=None, text="", **_ignored) -> None:
+        if host not in self._rows:
+            return
+        self._logs[host] = (name, text or "")
+        if self.use_rich and self._live is not None:
+            self._live.update(self._table())
+        elif not self.use_rich:
+            # Plain mode: emit freshly-seen log lines once each poll.
+            key = (name, text)
+            if self._last_plain.get(("log", host)) != hash(key):
+                self._last_plain[("log", host)] = hash(key)
+                if text.strip():
+                    print(f"----- {host}:{name or 'log'} (tail) -----", flush=True)
+                    print("\n".join(text.rstrip().splitlines()[-6:]), flush=True)
 
     def finish(self, fleet) -> None:
         by_host = {r.host: r for r in fleet.results}
