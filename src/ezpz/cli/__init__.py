@@ -21,6 +21,7 @@ from ezpz.cli.completion_cmd import completion_cmd
 from ezpz.cli.fetch_cmd import fetch_cmd, logs_cmd
 from ezpz.cli.submit_cmd import submit_cmd
 from ezpz.cli.bench_fleet_cmd import bench_fleet_cmd
+from ezpz.cli.auth_cmd import auth_cmd
 from ezpz.cli.update_cmd import update_cmd
 from ezpz.cli.test_cmd import test_cmd
 from ezpz.cli.fix_cmd import fix_cmd
@@ -53,6 +54,7 @@ main.add_command(launch_cmd, name="launch")
 
 main.add_command(submit_cmd, name="submit")
 main.add_command(bench_fleet_cmd, name="bench-fleet")
+main.add_command(auth_cmd, name="auth")
 
 main.add_command(status_cmd, name="status")
 main.add_command(watch_cmd, name="watch")

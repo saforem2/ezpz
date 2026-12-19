@@ -172,13 +172,32 @@ These can be broken down (~roughly) into:
    Python API for writing hardware-agnostic, distributed PyTorch code.
 
 1. 🧰 [**CLI**](./cli/index.md): `ezpz <command>`
-   Utilities for launching and managing distributed PyTorch jobs:
-    - 🚀 [`ezpz launch`](./cli/launch/index.md): Launch commands with _automatic
-      **job scheduler** detection_ (PBS, Slurm)
-    - 📤 [`ezpz submit`](./cli/submit.md): Submit batch jobs to PBS or Slurm
-    - 💯 [`ezpz test`](./cli/test.md): Run simple distributed smoke test
-    - 📊 [`ezpz benchmark`](./cli/benchmark.md): Run and compare example benchmarks
-    - 🩺 [`ezpz doctor`](./cli/doctor.md): Health check your environment
+   Utilities for launching, submitting, and managing distributed PyTorch jobs:
+
+| `ezpz <cmd>` | what it does |
+|:---|:---|
+| [`ezpz launch`](./cli/launch/index.md) | launch a command across the detected scheduler (PBS/Slurm/mpirun) |
+| [`ezpz test`](./cli/test.md) | distributed smoke test (allgather/allreduce sanity) |
+| [`ezpz submit`](./cli/submit.md) | generate and submit a PBS/SLURM job script |
+| [`ezpz status`](./cli/status.md) | job status, local or over SSH/IRI (fan-out, filters, JSON) |
+| [`ezpz watch`](./cli/watch.md) | poll a queue and notify on Q→R / R→F transitions |
+| [`ezpz cancel`](./cli/cancel.md) | cancel a queued or running job |
+| [`ezpz extend`](./cli/extend.md) | extend walltime / retarget queue or account (`update-job` alias) |
+| [`ezpz auth`](./cli/auth.md) | check or establish SSH/IRI authentication to remote machines |
+| [`ezpz fetch`](./cli/fetch.md) | read a job's stdout/stderr without an interactive session |
+| [`ezpz logs`](./cli/logs.md) | per-example benchmark logs for a run |
+| [`ezpz bench-fleet`](./cli/bench-fleet.md) | run the benchmark suite across ALCF machines and collect results |
+| [`ezpz benchmark`](./cli/benchmark.md) | run the example benchmarks locally and report |
+| [`ezpz resources`](./cli/resources.md) | list IRI compute resources (Aurora, Polaris, Crux, …) |
+| [`ezpz incidents`](./cli/incidents.md) | list IRI incidents — maintenance windows, outages |
+| [`ezpz yeet`](./cli/yeet.md) | distribute files/envs to worker nodes via parallel rsync |
+| [`ezpz tar-env`](./cli/tar-env.md) | pack the current environment into a tarball |
+| [`ezpz doctor`](./cli/doctor.md) | diagnose the local environment for launch readiness |
+| [`ezpz fix`](./cli/fix.md) | apply the fixes `doctor` suggests (oneAPI, Intel MPI, …) |
+| [`ezpz kill`](./cli/kill.md) | kill ezpz-launched processes (local node or `--all-nodes`) |
+| [`ezpz update`](./cli/update.md) | upgrade ezpz in the active environment |
+| [`ezpz completion`](./cli/completion.md) | emit shell completion for bash/zsh/fish |
+| [`ezpz export-amsc`](./cli/export-amsc.md) | export a finished run as one AmSC benchmark CSV row |
 
 ## ✨ Features
 
