@@ -125,6 +125,15 @@ def probe_hosts(
         return [f.result() for f in futures]
 
 
+def _log(level: str, text: str) -> None:
+    try:
+        from ezpz.auth_render import message
+    except Exception:
+        print(f"[{level.upper()}] {text}", flush=True)
+        return
+    message(level, text)
+
+
 def login(host: str, *, timeout: int = _DEFAULT_TIMEOUT) -> int:
     """Drive an *interactive* login for *host*. Returns 0 on success.
 
@@ -135,7 +144,7 @@ def login(host: str, *, timeout: int = _DEFAULT_TIMEOUT) -> int:
     from ezpz.remote import has_iri_backend
 
     if not os.isatty(0):
-        print("error: `ezpz auth login` needs an interactive terminal", flush=True)
+        _log("error", "ezpz auth login needs an interactive terminal")
         return 1
 
     if has_iri_backend(host):
@@ -143,9 +152,8 @@ def login(host: str, *, timeout: int = _DEFAULT_TIMEOUT) -> int:
         if pre.iri == "ok":
             pass  # token already usable
         else:
-            print(f"[INFO] IRI token not usable for {host} ({pre.iri}"
-                  + (f": {pre.iri_detail}" if pre.iri_detail else "")
-                  + "); trying alcf-tokens login iri")
+            detail = f": {pre.iri_detail}" if pre.iri_detail else ""
+            _log("info", f"IRI token not usable for {host} ({pre.iri}{detail}); trying alcf-tokens login iri")
             exe = shutil.which("alcf-tokens")
             uvx = None if exe else shutil.which("uvx")
             if exe:
@@ -154,24 +162,24 @@ def login(host: str, *, timeout: int = _DEFAULT_TIMEOUT) -> int:
                 rc = subprocess.call([uvx, "alcf-tokens", "login", "iri"])
             else:
                 rc = None
-                print("[WARN] alcf-tokens not found; install it or set ALCF_IRI_TOKEN")
+                _log("warn", "alcf-tokens not found; install it or set ALCF_IRI_TOKEN")
             if rc not in (0, None):
-                print(f"[WARN] alcf-tokens exited {rc}; continuing with ssh")
+                _log("warn", f"alcf-tokens exited {rc}; continuing with ssh")
 
-    print(f"[INFO] opening an interactive ssh session to {host}")
-    print("[INFO] enter the password/one-time code when prompted")
+    _log("info", f"opening an interactive ssh session to {host}")
+    _log("info", "enter the password/one-time code when prompted")
     rc = subprocess.call(["ssh", "-tt", host, "true"])
     if rc != 0:
-        print(f"[ERROR] ssh to {host} exited {rc}")
+        _log("error", f"ssh to {host} exited {rc}")
         return 1
     status = probe_host(host, timeout=timeout)
     if status.ok:
-        print(f"[OK] {host}: authenticated via {status.backend}")
-        print("[INFO] subsequent ezpz commands will reuse the ssh ControlMaster connection")
+        _log("ok", f"{host}: authenticated via {status.backend}")
+        _log("info", "subsequent ezpz commands will reuse the ssh ControlMaster connection")
         return 0
-    print(f"[ERROR] {host}: ssh login succeeded but a non-interactive probe still fails: {status.ssh_detail}")
-    print("[INFO] ezpz needs ControlMaster/ControlPersist in ~/.ssh/config for this host")
-    print("[INFO] (e.g. `ControlMaster auto` + `ControlPath ~/.ssh/sockets/%r@%h-%p` + `ControlPersist yes`)")
+    _log("error", f"{host}: ssh login succeeded but a non-interactive probe still fails: {status.ssh_detail}")
+    _log("info", "ezpz needs ControlMaster/ControlPersist in ~/.ssh/config for this host")
+    _log("info", "e.g. `ControlMaster auto` + `ControlPath ~/.ssh/sockets/%r@%h-%p` + `ControlPersist yes`")
     return 1
 
 

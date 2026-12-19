@@ -5,6 +5,9 @@ talks to ALCF machines over SSH (`qsub`, `qstat`, `scp`) and, on Aurora,
 Polaris and Crux, over the ALCF IRI API. Both need to be authenticated; this
 command makes that state visible and recoverable.
 
+Output is rendered as a rich table on a TTY; when piped (or `EZPZ_NO_RICH=1` is
+set) you get the plain, greppable format shown below.
+
 ```bash
 # Probe every host ezpz knows about (SSH + IRI). No prompting, safe for scripts.
 ezpz auth check

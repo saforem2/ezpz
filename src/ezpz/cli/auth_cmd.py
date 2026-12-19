@@ -51,6 +51,17 @@ def auth_cmd() -> None:
     """
 
 
+def _header(host: str) -> None:
+    from ezpz import auth_render
+
+    if auth_render.plain_output():
+        click.echo(f"==> {host}")
+        return
+    from rich.text import Text
+
+    auth_render.console().print(Text(f"==> {host}", style="bold cyan"))
+
+
 @auth_cmd.command("check")
 @click.argument("hosts", nargs=-1)
 @click.option("--timeout", type=float, default=10.0, show_default=True,
@@ -75,23 +86,29 @@ def check_cmd(hosts: tuple[str, ...], timeout: float, as_json: bool) -> None:
         ], indent=2))
         sys.exit(0 if all(r.ok for r in results) else 1)
 
-    width = max(len(r.host) for r in results)
-    for r in results:
-        if r.ok:
-            ssh = "ok" if r.ssh_ok else "failed"
-            iri = r.iri if r.iri != "unavailable" else "n/a"
-            click.echo(f"{r.host:<{width}}  OK    via {r.backend:<4} (ssh={ssh}, iri={iri})")
-        else:
-            ssh = r.ssh_detail or "failed"
-            iri = r.iri if r.iri != "unavailable" else "n/a"
-            click.echo(f"{r.host:<{width}}  ERROR ssh: {ssh} | iri={iri}")
+    from ezpz import auth_render
+
     bad = [r for r in results if not r.ok]
+    if auth_render.plain_output():
+        width = max(len(r.host) for r in results)
+        for r in results:
+            if r.ok:
+                ssh = "ok" if r.ssh_ok else "failed"
+                iri = r.iri if r.iri != "unavailable" else "n/a"
+                click.echo(f"{r.host:<{width}}  OK    via {r.backend:<4} (ssh={ssh}, iri={iri})")
+            else:
+                ssh = r.ssh_detail or "failed"
+                iri = r.iri if r.iri != "unavailable" else "n/a"
+                click.echo(f"{r.host:<{width}}  ERROR ssh: {ssh} | iri={iri}")
+        if bad:
+            click.echo("")
+            click.echo(
+                f"{len(bad)}/{len(results)} unreachable: {', '.join(r.host for r in bad)}"
+            )
+            click.echo("run `ezpz auth login <host>` to authenticate interactively")
+    else:
+        auth_render.render_check(results)
     if bad:
-        click.echo("")
-        click.echo(
-            f"{len(bad)}/{len(results)} unreachable: {', '.join(r.host for r in bad)}"
-        )
-        click.echo("run `ezpz auth login <host>` to authenticate interactively")
         sys.exit(1)
 
 
@@ -106,16 +123,18 @@ def login_cmd(hosts: tuple[str, ...], timeout: float) -> None:
     for i, host in enumerate(targets):
         if i:
             click.echo("")
-        click.echo(f"==> {host}")
+        _header(host)
         # Fast path: already authenticated?
         pre = authcheck.probe_host(host, timeout=int(timeout) or 1)
+        from ezpz import auth_render
+
         if pre.ok:
-            via = pre.backend
-            click.echo(f"[OK] {host}: already authenticated ({via})")
+            auth_render.message("ok", f"{host}: already authenticated ({pre.backend})")
             continue
-        click.echo(f"[INFO] ssh probe failed: {pre.ssh_detail}")
+        auth_render.message("info", f"ssh probe failed: {pre.ssh_detail}")
         if pre.iri != "unavailable":
-            click.echo(f"[INFO] iri: {pre.iri}{': ' + pre.iri_detail if pre.iri_detail else ''}")
+            detail = f": {pre.iri_detail}" if pre.iri_detail else ""
+            auth_render.message("info", f"iri: {pre.iri}{detail}")
         if authcheck.login(host, timeout=int(timeout) or 1) != 0:
             rc = 1
     sys.exit(rc)
