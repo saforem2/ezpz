@@ -42,6 +42,19 @@ copyright = """
 Copyright &copy; 2026 Sam Foreman
 """
 
+# Internal working documents kept in the repo but not published to the site:
+# unsent support tickets and upstream-issue drafts, design/plan specs, and
+# auto-generated API test-notes (stale, redundant with `pytest tests/`).
+exclude_docs = """
+notes/alcf-tickets.md
+notes/amsc-results-format-proposal.md
+notes/aurora-frameworks-2026.1.0-bugs.md
+notes/upstream-fsdp2-lora-deadlock.md
+notes/repro_fsdp2_lora_deadlock.py
+superpowers/
+python/tests/
+"""
+
 nav = [
     # { "🍋 ezpz" = ["index.md"] },
     # { "" = "index.md" },
@@ -231,35 +244,8 @@ nav = [
         "notes/index.md",
         { "🖍️ Overview" = "notes/diagrams.md" },
         { "🏔️ Perlmutter" = "notes/perlmutter.md" },
-        { "📐 AmSC format proposal" = "notes/amsc-results-format-proposal.md" },
         { "🧤 Hands-On Slides" = "notes/slides-2025-05-07.md" },
         { "🏖️ Shell Environment" = "notes/shell-environment.md" },
-
-        # { "WIP" = [
-        #     { "🧪 Tests" = [
-        #         { "🧪 Tests" = "python/tests/index.md" },
-        #         { "configs" = "python/tests/test-configs.md" },
-        #         { "configs-improved" = "python/tests/test-configs-improved.md" },
-        #         { "comprehensive harness" = "python/tests/comprehensive-test.md" },
-        #         { "dist" = "python/tests/test-dist.md" },
-        #         { "ezpz" = "python/tests/test-ezpz.md" },
-        #         { "jobs" = "python/tests/test-jobs.md" },
-        #         { "launch" = "python/tests/test-launch.md" },
-        #         { "lazy" = "python/tests/test-lazy.md" },
-        #         { "logging" = "python/tests/test-log.md" },
-        #         { "modules" = "python/tests/test-modules-directly.md" },
-        #         { "property based" = "python/tests/test-property-based.md" },
-        #         { "profile" = "python/tests/test-profile.md" },
-        #         { "history" = "python/tests/test-history.md" },
-        #         { "simple" = "python/tests/simple-test.md" },
-        #         { "simple-runner" = "python/tests/simple-test-runner.md" },
-        #         { "simple-ezpz" = "python/tests/test-simple-ezpz.md" },
-        #         { "tp" = "python/tests/test-tp.md" },
-        #         { "tplot" = "python/tests/test-tplot.md" },
-        #         { "utils" = "python/tests/test-utils.md" },
-        #         { "utils-improved" = "python/tests/test-utils-improved.md" },
-        #     ] },
-        # ] },
     ] },
 ]
 

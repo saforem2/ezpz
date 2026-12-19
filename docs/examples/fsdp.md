@@ -13,7 +13,7 @@ one-line equivalent.
 !!! info "Key API Functions"
 
     - [`setup_torch()`][ezpz.distributed.setup_torch] — Initialize distributed training
-    - [`FullyShardedDataParallel`][torch.distributed.fsdp.FullyShardedDataParallel] — Raw FSDP wrap (used here)
+    - `FullyShardedDataParallel` — Raw FSDP wrap (used here; from `torch.distributed.fsdp`)
     - [`wrap_model(use_fsdp=True)`][ezpz.distributed.wrap_model] — `ezpz`'s one-line equivalent for production code
     - [`TrainConfig`][ezpz.configs.TrainConfig] — Training configuration
 
@@ -28,10 +28,10 @@ ezpz launch python3 -m ezpz.examples.fsdp
 
 ## What this example demonstrates
 
-- Wrapping a CNN with PyTorch's [`FullyShardedDataParallel`][torch.distributed.fsdp.FullyShardedDataParallel]
+- Wrapping a CNN with PyTorch's `FullyShardedDataParallel`
   + a `MixedPrecision` policy so parameters, gradients, and optimizer states are
   sharded across ranks while compute stays in `bf16`/`fp16`.
-- Per-rank dataloader sampling with [`DistributedSampler`][torch.utils.data.DistributedSampler]
+- Per-rank dataloader sampling with `torch.utils.data.DistributedSampler`
   and `sampler.set_epoch(epoch)` so each rank sees a different shuffle every epoch.
 - Cross-rank metric aggregation with `dist.all_reduce` so every worker reports the
   same global train/test loss and accuracy.
@@ -401,14 +401,14 @@ cpubind:list x1921c0s3b0n0 pid 107054 rank 11 11: mask 0x1c000000000000000000000
 [2025-12-31 12:21:27,620579][I][ezpz/dist:1774:setup_torch] ['x1921c0s7b0n0'][device='xpu'][node=0/1][rank=18/23][local_rank=06/11]
 [2025-12-31 12:21:28,206982][I][ezpz/dist:2039:setup_wandb] Setting up wandb from rank=0
 [2025-12-31 12:21:28,207580][I][ezpz/dist:2040:setup_wandb] Using WB_PROJECT=ezpz.examples.fsdp
-wandb: Currently logged in as: foremans (aurora_gpt) to https://api.wandb.ai. Use `wandb login --relogin` to force relogin
+wandb: Currently logged in as: <user> (<wandb-entity>) to https://api.wandb.ai. Use `wandb login --relogin` to force relogin
 wandb: Tracking run with wandb version 0.23.1
-wandb: Run data is saved locally in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/wandb/run-20251231_122128-11cqdt05
+wandb: Run data is saved locally in /lus/tegu/projects/<allocation>/ezpz/wandb/run-20251231_122128-11cqdt05
 wandb: Run `wandb offline` to turn off syncing.
 wandb: Syncing run vivid-glade-86
-wandb:  View project at https://wandb.ai/aurora_gpt/ezpz.examples.fsdp
-wandb:  View run at https://wandb.ai/aurora_gpt/ezpz.examples.fsdp/runs/11cqdt05
-[2025-12-31 12:21:29,790902][I][ezpz/dist:2069:setup_wandb] wandb.run=[vivid-glade-86](https://wandb.ai/aurora_gpt/ezpz.examples.fsdp/runs/11cqdt05)
+wandb:  View project at https://wandb.ai/<wandb-entity>/ezpz.examples.fsdp
+wandb:  View run at https://wandb.ai/<wandb-entity>/ezpz.examples.fsdp/runs/11cqdt05
+[2025-12-31 12:21:29,790902][I][ezpz/dist:2069:setup_wandb] wandb.run=`vivid-glade-86` (link omitted — private W&B run `11cqdt05`)
 [2025-12-31 12:21:29,796125][I][ezpz/dist:2112:setup_wandb] Running on machine='SunSpot'
 [2025-12-31 12:21:30,092593][I][examples/fsdp:196:prepare_model_optimizer_and_scheduler] 
 =================================================================
@@ -450,7 +450,7 @@ Non-trainable params: 0
 [2025-12-31 12:21:58,692175][I][examples/fsdp:340:fsdp_main] epoch=9 dt=0.359963 train_loss=0.069403 test_loss=0.041198 test_acc=98.571144 dt/mean=0.360091 dt/max=0.363091 dt/min=0.356911 dt/std=0.001945 train_loss/mean=0.069403 train_loss/max=0.069403 train_loss/min=0.069403 train_loss/std=0.000022 test_loss/mean=0.041198 test_loss/max=0.041198 test_loss/min=0.041198 test_loss/std=0.000011 test_acc/mean=98.571152 test_acc/max=98.571144 test_acc/min=98.571144 test_acc/std=0.000000
 [2025-12-31 12:21:59,091674][I][examples/fsdp:340:fsdp_main] epoch=10 dt=0.358637 train_loss=0.068348 test_loss=0.041941 test_acc=98.571144 dt/mean=0.358994 dt/max=0.361870 dt/min=0.356423 dt/std=0.001696 train_loss/mean=0.068348 train_loss/max=0.068348 train_loss/min=0.068348 train_loss/std=0.000000 test_loss/mean=0.041941 test_loss/max=0.041941 test_loss/min=0.041941 test_loss/std=0.000000 test_acc/mean=98.571152 test_acc/max=98.571144 test_acc/min=98.571144 test_acc/std=0.000000
 [2025-12-31 12:21:59,093446][I][examples/fsdp:342:fsdp_main] 11 epochs took 28.9s
-[2025-12-31 12:21:59,124624][I][ezpz/history:2385:finalize] Saving plots to /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/plots/mplot (matplotlib) and /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/plots/tplot (tplot)
+[2025-12-31 12:21:59,124624][I][ezpz/history:2385:finalize] Saving plots to /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/plots/mplot (matplotlib) and /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/plots/tplot (tplot)
                      dt                                    dt/min
     ┌──────────────────────────────────┐    ┌──────────────────────────────────┐
 12.5┤▌                                 │11.9┤-                                 │
@@ -480,7 +480,7 @@ dt                  iter                0.060┤  *                             
     └┬───────┬────────┬───────┬───────┬┘    └┬───────┬────────┬───────┬───────┬┘
     1.0     3.2      5.5     7.8   10.0     1.0     3.2      5.5     7.8   10.0
 dt/mean             iter                dt/max              iter
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/plots/tplot/dt.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/plots/tplot/dt.txt
     ┌──────────────────────────────────────────────────────────────────────────┐
 12.5┤ ++ dt/max                                                                │
     │ -- dt/min                                                                │
@@ -510,7 +510,7 @@ text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/out
  0.4┤       ▝▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄│
     └┬─────────────────┬──────────────────┬─────────────────┬─────────────────┬┘
     1.0               3.2                5.5               7.8             10.0
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/plots/tplot/dt_summary.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/plots/tplot/dt_summary.txt
                dt/mean hist                             dt/max hist
    ┌───────────────────────────────────┐   ┌───────────────────────────────────┐
 9.0┤████                               │9.0┤████                               │
@@ -540,7 +540,7 @@ text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/out
 0.0┤███                            ████│0.0┤███                            ████│
    └┬────────┬───────┬────────┬───────┬┘   └┬────────┬───────┬────────┬───────┬┘
   -0.2      3.0     6.1      9.3   12.4   -0.004   0.028   0.060    0.092 0.124
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/plots/tplot/dt_hist.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/plots/tplot/dt_hist.txt
                   test_acc                              test_acc/min
      ┌─────────────────────────────────┐     ┌─────────────────────────────────┐
 98.57┤              ▗▄▄▄▄▄▄▄▄▄▄▞▀▀▀▀▀▀▀│98.57┤           ----------------------│
@@ -570,7 +570,7 @@ test_acc            iter                0.0156┤        *   *                  
      └┬───────┬───────┬───────┬───────┬┘     └┬───────┬───────┬───────┬───────┬┘
      1.0     3.2     5.5     7.8   10.0      1.0     3.2     5.5     7.8   10.0
 test_acc/mean       iter                test_acc/max        iter
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/plots/tplot/test_acc.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/plots/tplot/test_acc.txt
      ┌─────────────────────────────────────────────────────────────────────────┐
 98.57┤ ++ test_acc/max                                    ▗▄▄▄▞▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀│
      │ -- test_acc/min             ▗▄▄▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▘···                 │
@@ -600,7 +600,7 @@ text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/out
 95.56┤▌                                                                        │
      └┬─────────────────┬─────────────────┬─────────────────┬─────────────────┬┘
      1.0               3.2               5.5               7.8             10.0
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/plots/tplot/test_acc_summary.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/plots/tplot/test_acc_summary.txt
             test_acc/mean hist                       test_acc/max hist
    ┌───────────────────────────────────┐   ┌───────────────────────────────────┐
 7.0┤                               ████│7.0┤                               ████│
@@ -630,7 +630,7 @@ text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/out
 0.0┤███                  ███    ███████│0.0┤███                            ████│
    └┬────────┬───────┬────────┬───────┬┘   └┬────────┬───────┬────────┬────────┘
   95.4     96.2    97.1     97.9   98.7   -0.0014  0.0071  0.0156  0.0241
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/plots/tplot/test_acc_hist.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/plots/tplot/test_acc_hist.txt
                   test_loss                             test_loss/min
      ┌─────────────────────────────────┐     ┌─────────────────────────────────┐
 0.143┤▌                                │0.143┤-                                │
@@ -660,7 +660,7 @@ test_loss           iter                0.0000108┤ *     *       * ***     *  
      └┬───────┬───────┬───────┬───────┬┘     └┬───────┬───────┬───────┬───────┬┘
      1.0     3.2     5.5     7.8   10.0      1.0     3.2     5.5     7.8   10.0
 test_loss/mean      iter                test_loss/max       iter
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/plots/tplot/test_loss.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/plots/tplot/test_loss.txt
      ┌─────────────────────────────────────────────────────────────────────────┐
 0.143┤ ++ test_loss/max                                                        │
      │ -- test_loss/min                                                        │
@@ -690,7 +690,7 @@ text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/out
 0.041┤                                         ▀▀▀▀▀▀▀▀▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄│
      └┬─────────────────┬─────────────────┬─────────────────┬─────────────────┬┘
      1.0               3.2               5.5               7.8             10.0
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/plots/tplot/test_loss_summary.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/plots/tplot/test_loss_summary.txt
            test_loss/mean hist                     test_loss/max hist
  ┌─────────────────────────────────────┐ ┌─────────────────────────────────────┐
 6┤████                                 │6┤████                                 │
@@ -720,7 +720,7 @@ text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/out
 0┤███████    ████                  ████│0.00┤███              ███    ███   ████│
  └┬────────┬────────┬────────┬────────┬┘    └┬────────────────┬───────┬────────┘
  0.037   0.064    0.092    0.120  0.148   -0.0000010      0.0000108 0.0000167
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/plots/tplot/test_loss_hist.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/plots/tplot/test_loss_hist.txt
                  train_loss                            train_loss/min
      ┌─────────────────────────────────┐     ┌─────────────────────────────────┐
 0.597┤▌                                │0.597┤-                                │
@@ -750,7 +750,7 @@ train_loss          iter                0.000086┤ *                           
      └┬───────┬───────┬───────┬───────┬┘     └┬───────┬───────┬───────┬───────┬┘
      1.0     3.2     5.5     7.8   10.0      1.0     3.2     5.5     7.8   10.0
 train_loss/mean     iter                train_loss/max      iter
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/plots/tplot/train_loss.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/plots/tplot/train_loss.txt
      ┌─────────────────────────────────────────────────────────────────────────┐
 0.597┤ ++ train_loss/max                                                       │
      │ -- train_loss/min                                                       │
@@ -780,7 +780,7 @@ text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/out
 0.068┤                                ▝▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄│
      └┬─────────────────┬─────────────────┬─────────────────┬─────────────────┬┘
      1.0               3.2               5.5               7.8             10.0
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/plots/tplot/train_loss_summary.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/plots/tplot/train_loss_summary.txt
            train_loss/mean hist                     train_loss/max hist
    ┌───────────────────────────────────┐   ┌───────────────────────────────────┐
 8.0┤████                               │8.0┤████                               │
@@ -810,10 +810,10 @@ text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/out
 0.0┤███    ███                     ████│0┤███████                          ████│
    └┬────────┬───────┬────────┬───────┬┘ └┬─────────────────┬────────┬─────────┘
   0.04     0.19    0.33     0.48   0.62  -0.000008      0.000086  0.000133
-text saved in /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/plots/tplot/train_loss_hist.txt
+text saved in /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/plots/tplot/train_loss_hist.txt
 [2025-12-31 12:22:03,182749][W][ezpz/history:2320:save_dataset] Unable to save dataset to W&B, skipping!
-[2025-12-31 12:22:03,184704][I][utils/__init__:651:dataset_to_h5pyfile] Saving dataset to: /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/train_dataset.h5
-[2025-12-31 12:22:03,196685][I][ezpz/history:2433:finalize] Saving history report to /lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/report.md
+[2025-12-31 12:22:03,184704][I][utils/__init__:651:dataset_to_h5pyfile] Saving dataset to: /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/train_dataset.h5
+[2025-12-31 12:22:03,196685][I][ezpz/history:2433:finalize] Saving history report to /lus/tegu/projects/<allocation>/ezpz/outputs/ezpz-fsdp/2025-12-31-122159/report.md
 [2025-12-31 12:22:03,202017][I][examples/fsdp:360:fsdp_main] dataset=<xarray.Dataset> Size: 2kB
 Dimensions:          (draw: 10)
 Coordinates:
@@ -835,7 +835,7 @@ Data variables: (12/25)
 [2025-12-31 12:22:03,205311][I][examples/fsdp:452:<module>] Took 36.24 seconds
 wandb:
 wandb: 🚀 View run vivid-glade-86 at: 
-wandb: Find logs at: ../../../../../../lus/tegu/projects/datascience/foremans/projects/saforem2/ezpz/wandb/run-20251231_122128-11cqdt05/logs
+wandb: Find logs at: ../../../../../../lus/tegu/projects/<allocation>/ezpz/wandb/run-20251231_122128-11cqdt05/logs
 [2025-12-31 12:22:04,704632][I][ezpz/launch:447:launch] ----[🍋 ezpz.launch][stop][2025-12-31-122204]----
 [2025-12-31 12:22:04,705324][I][ezpz/launch:448:launch] Execution finished with 0.
 [2025-12-31 12:22:04,705724][I][ezpz/launch:449:launch] Executing finished in 42.32 seconds.

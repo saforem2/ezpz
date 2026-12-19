@@ -301,7 +301,7 @@ Generated job script:
 #PBS -N ezpz
 
 set -eo pipefail
-cd /lus/flare/projects/AuroraGPT/foremans/projects/saforem2/ezpz
+cd /lus/flare/projects/<allocation>/ezpz
 
 # ── Environment setup ──
 source /path/to/site-packages/ezpz/bin/utils.sh && ezpz_setup_env
@@ -310,7 +310,7 @@ ezpz benchmark
 
 ------------------------------------------------------------
 Submitted job 8414055.aurora-pbs-0001.hostmgmt.cm.aurora.alcf.anl.gov
-Script saved to /lus/flare/projects/AuroraGPT/foremans/projects/saforem2/ezpz/.ezpz-submit-20260402_102453.sh
+Script saved to /lus/flare/projects/<allocation>/ezpz/.ezpz-submit-20260402_102453.sh
 took: 5s
 ```
 
@@ -321,9 +321,9 @@ took: 5s
     ```bash
     [2026-04-02-104328][I][/dev/fd/63:2850] Detected PBS scheduler environment.
     [2026-04-02-104328][W][/dev/fd/63:2886] Current working directory does not match PBS_O_WORKDIR! This may cause issues with the job submission.
-    [2026-04-02-104328][W][/dev/fd/63:2887] PBS_O_WORKDIR /flare/AuroraGPT/foremans/projects/saforem2/ezpz
-    [2026-04-02-104328][W][/dev/fd/63:2888] WORKING_DIR /lus/flare/projects/AuroraGPT/foremans/projects/saforem2/ezpz
-    [2026-04-02-104328][W][/dev/fd/63:2889] Exporting PBS_O_WORKDIR=WORKING_DIR=/lus/flare/projects/AuroraGPT/foremans/projects/saforem2/ezpz and continuing...
+    [2026-04-02-104328][W][/dev/fd/63:2887] PBS_O_WORKDIR /flare/AuroraGPT/<user>/projects/saforem2/ezpz
+    [2026-04-02-104328][W][/dev/fd/63:2888] WORKING_DIR /lus/flare/projects/<allocation>/ezpz
+    [2026-04-02-104328][W][/dev/fd/63:2889] Exporting PBS_O_WORKDIR=WORKING_DIR=/lus/flare/projects/<allocation>/ezpz and continuing...
     [2026-04-02-104328][I][/dev/fd/63:2582] [ezpz_setup_env]...
     [2026-04-02-104328][I][/dev/fd/63:1363] [PYTHON]
     [2026-04-02-104328][I][/dev/fd/63:1370]   - No conda_prefix OR pythonuserbase OR virtual_env found in environment. Setting up conda...
@@ -382,10 +382,10 @@ took: 5s
     [2026-04-02-104330][I][/dev/fd/63:1219]   - No VIRTUAL_ENV found in environment!
     [2026-04-02-104330][I][/dev/fd/63:1222]   - Looking for venv in venvs/aurora/ezpz-aurora_frameworks-2025.3.1...
     [2026-04-02-104330][I][/dev/fd/63:1246]   - Activating existing venv in VENV_DIR=venvs/ezpz-aurora_frameworks-2025.3.1
-    [2026-04-02-104330][I][/dev/fd/63:1248]   - Found /lus/flare/projects/AuroraGPT/foremans/projects/saforem2/ezpz/venvs/aurora/ezpz-aurora_frameworks-2025.3.1/bin/activate
-    [2026-04-02-104330][I][/dev/fd/63:1418]   - Using python from: /lus/flare/projects/AuroraGPT/foremans/projects/saforem2/ezpz/venvs/aurora/ezpz-aurora_frameworks-2025.3.1/bin/python3
+    [2026-04-02-104330][I][/dev/fd/63:1248]   - Found /lus/flare/projects/<allocation>/ezpz/venvs/aurora/ezpz-aurora_frameworks-2025.3.1/bin/activate
+    [2026-04-02-104330][I][/dev/fd/63:1418]   - Using python from: /lus/flare/projects/<allocation>/ezpz/venvs/aurora/ezpz-aurora_frameworks-2025.3.1/bin/python3
     [2026-04-02-104330][I][/dev/fd/63:2424] [JOB]
-    [2026-04-02-104330][I][/dev/fd/63:2425]   - Parsing job env for foremans
+    [2026-04-02-104330][I][/dev/fd/63:2425]   - Parsing job env for <user>
     [2026-04-02-104330][I][/dev/fd/63:2426]   - Detected pbs scheduler
     [2026-04-02-104330][I][/dev/fd/63:2427]   - Machine: aurora
     [2026-04-02-104330][I][/dev/fd/63:2428]   - Hostname: x4514c6s0b0n0
@@ -498,13 +498,13 @@ took: 5s
 
 | Example    | Status | Wall Time | Steps | Final Loss | dt (s, steady) | Throughput (steady) | W&B                                                                                       |
 |------------|--------|-----------|-------|------------|-------------|--------------|-------------------------------------------------------------------------------------------|
-| test       | ✅      | 2m36s     | 199   | 0.2045     | 0.0151      | —            | [link](https://wandb.ai/aurora_gpt/ezpz.examples.test/runs/1z5ossno)                      |
-| fsdp       | ✅      | 40s       | —     | —          | —           | —            | [link](https://wandb.ai/aurora_gpt/ezpz.examples.fsdp/runs/14qby73f)                      |
-| vit        | ✅      | 59s       | 4     | —          | —           | —            | [link](https://wandb.ai/aurora_gpt/ezpz.examples.vit/runs/v8c3zcrg)                       |
-| fsdp_tp    | ✅      | 2m05s     | —     | —          | —           | —            | [link](https://wandb.ai/aurora_gpt/ezpz.examples.fsdp_tp/runs/8bwphqxa)                   |
-| diffusion  | ✅      | 45s       | —     | —          | —           | —            | [link](https://wandb.ai/aurora_gpt/ezpz.examples.diffusion/runs/yz3v0qcd)                 |
-| hf         | ✅      | 3m53s     | 105   | 1.5889     | 0.4126      | 124692 tok/s | [link](https://wandb.ai/aurora_gpt/ezpz-hf-meta-llama-Llama-3.2-1B/runs/att7dkdq)         |
-| hf_trainer | ✅      | 2m53s     | —     | —          | —           | —            | [link](https://wandb.ai/aurora_gpt/ezpz-hf_trainer-meta-llama-Llama-3.2-1B/runs/oawqgr4g) |
+| test       | ✅      | 2m36s     | 199   | 0.2045     | 0.0151      | —            | `link` (link omitted — private W&B run `1z5ossno`)                      |
+| fsdp       | ✅      | 40s       | —     | —          | —           | —            | `link` (link omitted — private W&B run `14qby73f`)                      |
+| vit        | ✅      | 59s       | 4     | —          | —           | —            | `link` (link omitted — private W&B run `v8c3zcrg`)                       |
+| fsdp_tp    | ✅      | 2m05s     | —     | —          | —           | —            | `link` (link omitted — private W&B run `8bwphqxa`)                   |
+| diffusion  | ✅      | 45s       | —     | —          | —           | —            | `link` (link omitted — private W&B run `yz3v0qcd`)                 |
+| hf         | ✅      | 3m53s     | 105   | 1.5889     | 0.4126      | 124692 tok/s | `link` (link omitted — private W&B run `att7dkdq`)         |
+| hf_trainer | ✅      | 2m53s     | —     | —          | —           | —            | `link` (link omitted — private W&B run `oawqgr4g`) |
 
 ## Account Fallback
 

@@ -63,21 +63,21 @@ See [`ezpz fix`](fix.md) for the subcommands that remediate these checks.
 #[12/26/25 @ 15:06:12][~/v/s/ezpz][distributed-metrics][$✘»!?]
 ; ezpz doctor
 == Runtime Context ==
-User: samforeman
+User: <user>
 Machine: arm64
-Hostname: Sams-MacBook-Pro-2.local
+Hostname: workstation.local
 PBS_JOBID: N/A
 PBS_NODEFILE: N/A
-ezpz: 0.12.4 (/Users/samforeman/vibes/saforem2/ezpz/src/ezpz/__init__.py)
+ezpz: 0.12.4 (~/ezpz/src/ezpz/__init__.py)
 
 Module list:
   bash: line 1: module: command not found
 
 Active environment:
-  Virtual env: /Users/samforeman/vibes/saforem2/ezpz/venvs/sams-macbook-pro-2.local/ezpz
+  Virtual env: ~/ezpz/venvs/workstation.local/ezpz
 
-Python: /Users/samforeman/vibes/saforem2/ezpz/venvs/sams-macbook-pro-2.local/ezpz/bin/python3 (3.12.8)
-PyTorch: 2.9.1 (/Users/samforeman/vibes/saforem2/ezpz/venvs/sams-macbook-pro-2.local/ezpz/lib/python3.12/site-packages/torch/__init__.py)
+Python: ~/ezpz/venvs/workstation.local/ezpz/bin/python3 (3.12.8)
+PyTorch: 2.9.1 (~/ezpz/venvs/workstation.local/ezpz/lib/python3.12/site-packages/torch/__init__.py)
 
 [✅ OKAY] [mpi      ]: mpi4py import succeeded and an MPI launcher was found.
 [✅ OKAY] [wandb    ]: wandb authentication provided in '~/.netrc' Should be all set.
@@ -95,12 +95,12 @@ PyTorch: 2.9.1 (/Users/samforeman/vibes/saforem2/ezpz/venvs/sams-macbook-pro-2.l
 ```bash
 ; ezpz doctor
 == Runtime Context ==
-User: foremans
+User: <user>
 Machine: x86_64
 Hostname: x4712c1s0b0n0
 PBS_JOBID: 8227686.aurora-pbs-0001.hostmgmt.cm.aurora.alcf.anl.gov
 PBS_NODEFILE: /var/spool/pbs/aux/8227686.aurora-pbs-0001.hostmgmt.cm.aurora.alcf.anl.gov
-ezpz: v0.12.4 (/lus/flare/projects/AuroraGPT/AuroraGPT-v1/Experiments/AuroraGPT-2B/tt/saforem2/ezpz-distributed-metrics/src/ezpz/__init__.py)
+ezpz: v0.12.4 (/lus/flare/projects/<allocation>/ezpz-distributed-metrics/src/ezpz/__init__.py)
 
 Module list:
   gcc-runtime/13.3.0-ghotoln <H>
@@ -119,10 +119,10 @@ Module list:
   frameworks/2025.2.0
 
 Active environment:
-  Virtual env: /lus/flare/projects/AuroraGPT/AuroraGPT-v1/Experiments/AuroraGPT-2B/tt/saforem2/ezpz-distributed-metrics/venvs/aurora/ezpz-distributed-metrics-aurora_frameworks-2025.2.0
+  Virtual env: /lus/flare/projects/<allocation>/ezpz-distributed-metrics/venvs/aurora/ezpz-distributed-metrics-aurora_frameworks-2025.2.0
   Conda env: /opt/aurora/25.190.0/frameworks/aurora_frameworks-2025.2.0 (/opt/aurora/25.190.0/frameworks/aurora_frameworks-2025.2.0)
 
-Python: /lus/flare/projects/AuroraGPT/AuroraGPT-v1/Experiments/AuroraGPT-2B/tt/saforem2/ezpz-distributed-metrics/venvs/aurora/ezpz-distributed-metrics-aurora_frameworks-2025.2.0/bin/python3 (3.10.14)
+Python: /lus/flare/projects/<allocation>/ezpz-distributed-metrics/venvs/aurora/ezpz-distributed-metrics-aurora_frameworks-2025.2.0/bin/python3 (3.10.14)
 PyTorch: 2.8.0a0+gitba56102 (/opt/aurora/25.190.0/frameworks/aurora_frameworks-2025.2.0/lib/python3.10/site-packages/torch/__init__.py)
 
 Scheduler resources:

@@ -7,7 +7,7 @@ plots and reports at the end of a run.
 
 !!! info "Recent changes"
 
-    **Tracker integration** (v0.11): `History` now owns a `Tracker`
+    **Tracker integration** (since v0.12): `History` now owns a `Tracker`
     internally. Pass `backends=` directly to `History()` instead of
     managing wandb separately:
 

@@ -184,7 +184,7 @@ availability (`module avail copper`):
 | Sunspot, 1 node × 12 ranks, `ezpz submit ... --copper --copper-address-book discover`, marker package routed via `--copper-path` | exit 0; ranks imported through the mount; import path confirmed as `/tmp/$USER/copper-<jobid>/...` |
 | Sunspot, 2 nodes × 12 ranks, direct `ezpz launch --copper --copper-address-book discover`, 256 MiB file read through the routed mount by 24 ranks | exit 0; all ranks read the same file through `/tmp/$USER/copper-<jobid>/...` with identical SHA-256 |
 | Sunspot, same `--copper-address-book facility` | exits 2 before ranks launch: `prepared address book generation failed` because Sunspot nodes are not in the staged Aurora facility book |
-| Aurora, 2 nodes × 12 ranks, `ezpz launch --copper --copper-address-book facility`, 256 MiB file read through the routed mount by 24 ranks | exit 0; all ranks reported `sha=a6d72ac7690f53be` read through `/tmp/foremans/copper-<jobid>/...`; Copper ready in ~15 s; job total ~24 s |
+| Aurora, 2 nodes × 12 ranks, `ezpz launch --copper --copper-address-book facility`, 256 MiB file read through the routed mount by 24 ranks | exit 0; all ranks reported `sha=a6d72ac7690f53be` read through `/tmp/<user>/copper-<jobid>/...`; Copper ready in ~15 s; job total ~24 s |
 | Polaris / Sirius | **not supported**: no `copper` module in the module tree |
 | `ezpz submit --remote aurora --copper ...` | dry-run only; untested end-to-end |
 
