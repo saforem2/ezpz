@@ -45,6 +45,11 @@ SSH is still required for job logs, `scp`, and `bench-fleet`’s file transfer,
 so a host reported `via iri` with a broken SSH leg can submit/query jobs but
 cannot fetch output. Sunspot, Perlmutter, Frontier and Sophia are SSH-only.
 
+`--timeout` bounds only the SSH connect (default 10s). The IRI probe uses the
+`alcf-tokens` CLI with its own (longer, ~60s) internal timeout, so `ezpz auth
+check --timeout 5` can still block for a minute or two on a host whose
+token is missing or stale.
+
 ```console
 $ ezpz auth check aurora sunspot polaris sirius
 aurora      OK    via iri  (iri=ok, ssh=ok)
