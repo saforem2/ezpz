@@ -3741,8 +3741,28 @@ def train(
             loss = torch.as_tensor(_fb.loss)
             # --8<-- [end:train_forward_backward]
             # --8<-- [start:train_optim_step]
+            # Grad stats must be read post-clip but pre-zero_grad, i.e. inside
+            # optim_step's before_zero_grad hook; collecting them here would
+            # see param.grad is None and log constant 0.0.
+            _grad_stash: dict[str, object] = {}
+
+            def _stash_grad_stats() -> None:
+                # optim_step increments train_state.global_step after this
+                # hook fires; +1 matches the post-step cadence the metrics
+                # block below uses.
+                if (train_state.global_step + 1) % max(metrics_every, 1) == 0:
+                    _grad_stash["stats"] = _collect_param_grad_stats(
+                        model, device
+                    )
+                    if track_hist and ezpz.get_rank() == 0:
+                        _grad_stash["layer_norms"] = (
+                            _collect_layer_grad_norms(base_model)
+                        )
+
             with ezpz_range("optimizer"):
-                _opt_resp = _tinker_step.optim_step(train_state)
+                _opt_resp = _tinker_step.optim_step(
+                    train_state, before_zero_grad=_stash_grad_stats
+                )
             grad_norm_preclip = _opt_resp.grad_norm
             # AdamW state (exp_avg/exp_avg_sq) is allocated by the first step on
             # a fresh run (a resumed run already has it from load_checkpoint);
@@ -3772,7 +3792,10 @@ def train(
             if grad_norm_preclip is not None:
                 metrics["grad/norm_preclip"] = float(grad_norm_preclip)
             if global_step % max(metrics_every, 1) == 0:
-                metrics.update(_collect_param_grad_stats(model, device))
+                # Invariant: the hook above populates "stats" whenever this
+                # branch runs (identical cadence check). Crash loudly rather
+                # than log fake zeros if that ever drifts.
+                metrics.update(_grad_stash["stats"])
                 metrics["opt/iter"] = (global_step,)
                 metrics["opt/lr"] = float(optimizer.param_groups[0]["lr"])
                 metrics["input/iter"] = (global_step,)
@@ -3792,7 +3815,7 @@ def train(
                 # step still holds them) and stashed in _step_probe.
                 metrics.update(_step_probe)
                 if track_hist and ezpz.get_rank() == 0:
-                    layer_grad_norms = _collect_layer_grad_norms(base_model)
+                    layer_grad_norms = _grad_stash.get("layer_norms", [])
                     if layer_grad_norms:
                         layer_grad_hist = _histogram_dict(
                             torch.tensor(layer_grad_norms), hist_bins

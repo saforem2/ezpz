@@ -248,6 +248,47 @@ class TestGradientAccumulation:
         optim_step(st)
         assert m.output.weight.grad is None
 
+    def test_before_zero_grad_sees_clipped_grads(self):
+        """Hook fires post-step, pre-zero: grads are clipped but attached."""
+        m, o = _fresh()
+        st = _state(m, o, args=_args(max_grad_norm=0.5))
+        forward_backward(st, _batch(0))
+        seen = {}
+
+        def hook():
+            total = torch.zeros(())
+            n = 0
+            for p in m.parameters():
+                assert p.grad is not None, "hook ran after zero_grad"
+                total += p.grad.float().pow(2).sum()
+                n += 1
+            seen["norm"] = float(total.sqrt())
+            seen["n"] = n
+
+        optim_step(st, before_zero_grad=hook)
+        assert seen["n"] == len(list(m.parameters()))
+        # clip_grad_norm_ caps the total norm at max_grad_norm=0.5, so the
+        # hook must observe <= 0.5 (fp32 slack), not the raw preclip norm.
+        assert seen["norm"] <= 0.5 + 1e-5
+        # and grads are gone afterwards, as before
+        assert all(p.grad is None for p in m.parameters())
+
+    def test_before_zero_grad_observes_post_clip_grads(self):
+        """Hook must observe the post-clip grad, matching fsdp_tp's grad/* semantics."""
+        m, o = _fresh()
+        st = _state(m, o, args=_args(max_grad_norm=0.5))
+        forward_backward(st, _batch(0))
+        preclip = [p.grad.clone() for p in m.parameters()]
+        seen = []
+
+        optim_step(st, before_zero_grad=lambda: seen.extend(
+            p.grad.clone() for p in m.parameters()
+        ))
+        raw = torch.sqrt(sum(g.float().pow(2).sum() for g in preclip))
+        hooked = torch.sqrt(sum(g.float().pow(2).sum() for g in seen))
+        assert raw > 0.5, "fixture should exceed the clip threshold"
+        assert hooked == pytest.approx(0.5, rel=1e-4)
+
 
 # ---------------------------------------------------------------------------
 # optim_step
