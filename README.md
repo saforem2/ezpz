@@ -54,9 +54,35 @@ the [API Cheat Sheet](https://ezpz.cool/quickstart/#api-cheat-sheet).
 ezpz launch python3 train.py    # launch distributed training
 ezpz submit -N 2 -q debug -- python3 train.py   # submit batch job to PBS/SLURM
 ezpz test                       # smoke-test your setup
-ezpz benchmark                  # run + compare example benchmarks
 ezpz doctor                     # diagnose environment issues
 ```
+
+Every command:
+
+| `ezpz <cmd>` | what it does |
+|:---|:---|
+| [`ezpz launch`](https://ezpz.cool/cli/launch/) | launch a command across the detected scheduler (PBS/Slurm/mpirun) |
+| [`ezpz test`](https://ezpz.cool/cli/test/) | distributed smoke test (allgather/allreduce sanity) |
+| [`ezpz submit`](https://ezpz.cool/cli/submit/) | generate and submit a PBS/SLURM job script |
+| [`ezpz status`](https://ezpz.cool/cli/status/) | job status, local or over SSH/IRI (fan-out, filters, JSON) |
+| [`ezpz watch`](https://ezpz.cool/cli/watch/) | poll a queue and notify on Q→R / R→F transitions |
+| [`ezpz cancel`](https://ezpz.cool/cli/cancel/) | cancel a queued or running job |
+| [`ezpz extend`](https://ezpz.cool/cli/extend/) | extend walltime / retarget queue or account (`update-job` alias) |
+| [`ezpz auth`](https://ezpz.cool/cli/auth/) | check or establish SSH/IRI authentication to remote machines |
+| [`ezpz fetch`](https://ezpz.cool/cli/fetch/) | read a job's stdout/stderr without an interactive session |
+| [`ezpz logs`](https://ezpz.cool/cli/logs/) | per-example benchmark logs for a run |
+| [`ezpz bench-fleet`](https://ezpz.cool/cli/bench-fleet/) | run the benchmark suite across ALCF machines and collect results |
+| [`ezpz benchmark`](https://ezpz.cool/cli/benchmark/) | run the example benchmarks locally and report |
+| [`ezpz resources`](https://ezpz.cool/cli/resources/) | list IRI compute resources (Aurora, Polaris, Crux, …) |
+| [`ezpz incidents`](https://ezpz.cool/cli/incidents/) | list IRI incidents — maintenance windows, outages |
+| [`ezpz yeet`](https://ezpz.cool/cli/yeet/) | distribute files/envs to worker nodes via parallel rsync |
+| [`ezpz tar-env`](https://ezpz.cool/cli/tar-env/) | pack the current environment into a tarball |
+| [`ezpz doctor`](https://ezpz.cool/cli/doctor/) | diagnose the local environment for launch readiness |
+| [`ezpz fix`](https://ezpz.cool/cli/fix/) | apply the fixes `doctor` suggests (oneAPI, Intel MPI, …) |
+| [`ezpz kill`](https://ezpz.cool/cli/kill/) | kill ezpz-launched processes (local node or `--all-nodes`) |
+| [`ezpz update`](https://ezpz.cool/cli/update/) | upgrade ezpz in the active environment |
+| [`ezpz completion`](https://ezpz.cool/cli/completion/) | emit shell completion for bash/zsh/fish |
+| [`ezpz export-amsc`](https://ezpz.cool/cli/export-amsc/) | export a finished run as one AmSC benchmark CSV row |
 
 ## Why ezpz?
 
