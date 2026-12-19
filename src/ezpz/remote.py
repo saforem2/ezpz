@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shlex
 import subprocess
 import urllib.parse
@@ -1172,6 +1173,28 @@ def get_job_status_via_ssh(
     raise RemoteSubmitError(f"could not parse status for {job_id}")
 
 
+_IRI_CANCEL_4XX = re.compile(r"IRI cancel (4\d\d)\b")
+
+
+def _iri_cancel_is_final(exc: RemoteSubmitError) -> bool:
+    """True when an IRI cancel failure is a definitive answer, not a transport problem.
+
+    Only a clear 4xx from the API (bad job id, forbidden, gone) is final;
+    everything else (no token, unreachable host, 5xx, unexpected response)
+    means the request may not have been delivered, so SSH is a safe retry.
+    """
+    msg = str(exc)
+    if "unexpected response" in msg:
+        return True
+    m = _IRI_CANCEL_4XX.search(msg)
+    if not m:
+        # Token acquisition, resource lookup and network failures: the request
+        # may never have reached the scheduler, so SSH is a safe retry.
+        return False
+    # 408 Request Timeout and 429 Too Many Requests are retryable transports.
+    return int(m.group(1)) not in (408, 429)
+
+
 def cancel_via_iri(host: str, job_id: str) -> RemoteJobStatus:
     """Cancel via IRI DELETE /compute/cancel/{rid}/{job_id} (204 on success)."""
     token = _iri_token()
@@ -1200,6 +1223,8 @@ def cancel_via_iri(host: str, job_id: str) -> RemoteJobStatus:
             else str(exc)
         )
         raise RemoteSubmitError(f"IRI cancel {exc.code}: {detail}") from exc
+    except (TimeoutError, OSError) as exc:
+        raise RemoteSubmitError(f"IRI cancel unreachable: {exc}") from exc
     raise RemoteSubmitError("IRI cancel: unexpected response")
 
 
@@ -1527,7 +1552,15 @@ def cancel_remote(
     backend: str = "auto",
     scheduler: str | None = None,
 ) -> RemoteJobStatus:
-    """Cancel with same auto-fallback rule as submit: 255 → IRI, else stop."""
+    """Cancel a job, preferring IRI on IRI-capable hosts.
+
+    ``auto`` tries IRI first (Aurora, Polaris, Crux) and falls back to SSH
+    only when the IRI call could not be delivered — i.e. no usable token,
+    network/transport failure, a 5xx, or 408/429. Any other 4xx response
+    is the API's answer to the request (bad id, forbidden, already gone) and
+    is raised, not retried over SSH: the scheduler would only reject it again.
+    On non-IRI hosts (Sunspot, Perlmutter, ...) this goes straight to SSH.
+    """
     backend = backend.lower()
     if backend not in {"ssh", "iri", "auto"}:
         raise RemoteSubmitError(
@@ -1535,19 +1568,13 @@ def cancel_remote(
         )
     if backend == "iri":
         return cancel_via_iri(host, job_id)
-    # try SSH first
-    try:
+    if backend == "ssh":
         return cancel_via_ssh(host, job_id, scheduler=scheduler)
-    except RemoteSubmitError as exc:
-        if backend == "ssh":
-            raise
-        # auto: only fall back on transport failure (255) and IRI-capable host
-        msg = str(exc)
-        # Heuristic: check if error came from SSH transport vs scheduler
-        # cancel_via_ssh raises with scheduler stderr for scheduler rejections — do NOT fall back
-        if "Unknown Job Id" in msg or "Invalid job" in msg:
-            raise
-        if not has_iri_backend(host):
-            raise
-        logger.warning("SSH cancel failed, falling back to IRI: %s", msg)
-        return cancel_via_iri(host, job_id)
+    if has_iri_backend(host):
+        try:
+            return cancel_via_iri(host, job_id)
+        except RemoteSubmitError as exc:
+            if _iri_cancel_is_final(exc):
+                raise
+            logger.warning("IRI cancel failed (%s), falling back to SSH", exc)
+    return cancel_via_ssh(host, job_id, scheduler=scheduler)
