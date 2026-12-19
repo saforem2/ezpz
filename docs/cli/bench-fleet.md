@@ -76,7 +76,14 @@ performance table are rendered with [rich](https://rich.readthedocs.io/)
 each host's PBS state (`queued`/`active`/`completed`), queue, and elapsed
 time, refreshed every `--poll-interval` seconds (default 30), along with a
 tail of the newest per-example log on each host (`bench/*.log`, falling back
-to the job's own `logs/job.log`). Per-example logs are written with ANSI
+to the job's own `logs/job.log`). The note column also shows the Weights &
+Biases run URL(s) each example logged (`wandb.ai/<entity>/<project>/runs/<id>`)
+once they appear in the logs — the wait loop greps `bench/*.log` on each poll
+because the URL scrolls out of the tail window — so you can open the run from
+the terminal (most terminals make the link clickable). The URLs are also
+written into `state.json`, printed in plain (non-TTY) mode as
+`[host] wandb <url>` lines, collected from the fetched logs by `collect`, and
+listed in `report.md`. Per-example logs are written with ANSI
 colors preserved (ezpz forces `FORCE_COLOR` in the benchmark child env
 unless `NO_COLOR`/`NOCOLOR` is set), and the preview decodes those escape
 codes so lines render colored. Use `--no-logs` to skip the per-host `ssh`

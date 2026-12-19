@@ -250,6 +250,23 @@ _STATE_STYLE = {
 }
 
 
+def _note_cell(row) -> Text:
+    """Note column: status text plus any discovered wandb run links."""
+    text = Text()
+    note = (row.get("note") or "").strip()
+    if note:
+        text.append(note)
+    for url in row.get("wandb") or []:
+        if text.plain:
+            text.append("\n")
+        run = url.rstrip("/").rsplit("/", 1)[-1]
+        project = url.split("/runs/")[0].rsplit("/", 1)[-1]
+        text.append(f"{project}/{run}", style=f"link {url} cyan underline")
+    if not text.plain:
+        return Text("")
+    return text
+
+
 def _fmt_elapsed(seconds: float | None) -> str:
     if seconds is None:
         return "—"
@@ -280,6 +297,7 @@ class WaitTracker:
                 "queue": None,
                 "elapsed": None,
                 "note": "",
+                "wandb": list(getattr(r, "wandb_urls", ()) or ()),
             }
             for r in results
             if r.job_id
@@ -305,7 +323,7 @@ class WaitTracker:
         table.add_column("state")
         table.add_column("queue")
         table.add_column("elapsed", justify="right")
-        table.add_column("note", overflow="fold", max_width=50)
+        table.add_column("note", overflow="fold", max_width=60)
         for host, row in self._rows.items():
             state = row["state"]
             style = _STATE_STYLE.get(state, "white")
@@ -315,7 +333,7 @@ class WaitTracker:
                 Text(state, style=style),
                 row["queue"] or "—",
                 _fmt_elapsed(row["elapsed"]),
-                row["note"],
+                _note_cell(row),
             )
         parts: list = [table]
         decoder = AnsiDecoder()
@@ -380,6 +398,21 @@ class WaitTracker:
             note = f" ({row['note']})" if row["note"] else ""
             print(f"[{host}] {row['state']}{note}", flush=True)
 
+    def handle_wandb(self, *, host, urls=None, **_ignored) -> None:
+        row = self._rows.get(host)
+        if row is None:
+            return
+        fresh = [u for u in (urls or []) if u not in row["wandb"]]
+        if not fresh:
+            return
+        row["wandb"].extend(fresh)
+        if self.use_rich:
+            if self._live is not None:
+                self._live.update(self._table())
+            return
+        for url in fresh:
+            print(f"[{host}] wandb {url}", flush=True)
+
     def handle_log(self, *, host, name=None, text="", **_ignored) -> None:
         if host not in self._rows:
             return
@@ -404,6 +437,8 @@ class WaitTracker:
             res = by_host.get(host)
             if res is None:
                 continue
+            if getattr(res, "wandb_urls", None):
+                row["wandb"] = list(res.wandb_urls)
             if res.status == "done":
                 row["state"] = "done"
                 row["note"] = f"exit={res.exit_code}"
@@ -420,6 +455,8 @@ class WaitTracker:
         else:
             for host, row in self._rows.items():
                 print(f"[{host}] {row['state']} {row['note']}".rstrip(), flush=True)
+                for url in row["wandb"]:
+                    print(f"[{host}] wandb {url}", flush=True)
 
 
 def wait_tracker(results, *, file=None) -> WaitTracker:

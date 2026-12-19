@@ -96,6 +96,8 @@ __all__ = [
     "submit_host",
     "poll_host",
     "fetch_remote_tail",
+    "fetch_wandb_urls",
+    "parse_wandb_urls",
     "collect_host",
     "collect_metrics_jsonl",
     "metrics_report",
@@ -116,6 +118,47 @@ def _run(
     return subprocess.run(
         cmd, cwd=cwd, capture_output=True, text=True, check=False
     )
+
+
+_WANDB_URL_RE = re.compile(r"https://wandb\.ai/[A-Za-z0-9_.\-]+/[A-Za-z0-9_.\-]+/runs/[A-Za-z0-9_.\-]+")
+
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def parse_wandb_urls(text: str) -> list[str]:
+    """Extract unique ``wandb.ai/<entity>/<project>/runs/<id>`` URLs from *text*.
+
+    ANSI escapes are stripped first, and URLs are de-duplicated in order of
+    first appearance. Trailing sentence punctuation is trimmed.
+    """
+    if not text:
+        return []
+    clean = _ANSI_RE.sub("", text)
+    seen: dict[str, None] = {}
+    for match in _WANDB_URL_RE.finditer(clean):
+        seen.setdefault(match.group(0).rstrip(".,;:)]}"), None)
+    return list(seen)
+
+
+def fetch_wandb_urls(
+    host: str, remote_dir: str, *, timeout: int = 20
+) -> list[str]:
+    """Grep every ``*.log`` under *remote_dir* for wandb run URLs.
+
+    One SSH round-trip; only matched URLs cross the wire. Returns an empty
+    list on any failure so the wait loop keeps polling.
+    """
+    q_dir = shlex.quote(remote_dir)
+    # grep -o keeps the transfer to just the matching URLs; exits 1 on no match.
+    cmd = (
+        f"grep -hoE 'https://wandb\\.ai/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/runs/[A-Za-z0-9_.-]+' "
+        f"{q_dir}/*.log 2>/dev/null"
+    )
+    try:
+        proc = _ssh(host, cmd, timeout=timeout)
+    except Exception:
+        return []
+    return parse_wandb_urls(proc.stdout)
 
 
 def fetch_remote_tail(
@@ -289,6 +332,7 @@ class HostResult:
     report_md: str | None = None
     error: str | None = None
     log_tail: list[str] = field(default_factory=list)
+    wandb_urls: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -554,6 +598,25 @@ def collect_host(res: HostResult, *, out_root: Path) -> HostResult:
     log = _remote_cat(res.host, posixpath.join(res.workdir, "logs", "job.log"))
     if log:
         res.log_tail = log.splitlines()[-60:]
+    if not res.wandb_urls:
+        urls: list[str] = []
+        for logfile in sorted(dest.glob("*.log")):
+            try:
+                urls.extend(
+                    parse_wandb_urls(
+                        logfile.read_text(encoding="utf-8", errors="replace")
+                    )
+                )
+            except OSError:
+                continue
+        if log:
+            urls.extend(parse_wandb_urls(log))
+        deduped: dict[str, None] = {}
+        for url in urls:
+            deduped.setdefault(url, None)
+        res.wandb_urls = list(deduped)
+    if not res.wandb_urls:
+        res.wandb_urls = fetch_wandb_urls(res.host, bench_dir)
     if (
         res.status in {"submitted", "running", "done"}
         and res.timings_csv is None
@@ -591,6 +654,7 @@ def run_fleet(
     on_submit: Callable[[FleetResult], None] | None = None,
     on_poll=None,
     on_log=None,
+    on_wandb=None,
     show_logs: bool = True,
     qsub_retries: int = 20,
     qsub_retry_interval: float = 30.0,
@@ -671,6 +735,8 @@ def run_fleet(
         on_log = None
     elif on_log is None and tracker is not None and hasattr(tracker, "handle_log"):
         on_log = tracker.handle_log
+    if on_wandb is None and tracker is not None and hasattr(tracker, "handle_wandb"):
+        on_wandb = tracker.handle_wandb
 
     single_pass = timeout == 0
     deadline = None if timeout < 0 else time.monotonic() + timeout
@@ -709,10 +775,22 @@ def run_fleet(
                 state, code = poll_host(
                     res.host, res.job_id, timeout=0, on_poll=on_poll
                 )
+                bench_dir = posixpath.join(res.workdir, "bench")
+                # Scrape wandb run URLs from the per-example logs. The URL is
+                # printed once near the start of each example, so it scrolls
+                # out of the tail window; grep the whole file instead.
+                found = fetch_wandb_urls(res.host, bench_dir)
+                new_urls = [u for u in found if u not in res.wandb_urls]
+                if new_urls:
+                    res.wandb_urls.extend(new_urls)
+                    if on_wandb is not None:
+                        try:
+                            on_wandb(host=res.host, urls=list(res.wandb_urls))
+                        except Exception:
+                            pass
                 if on_log is not None:
                     # Show what the job is doing right now; the per-example
                     # logs live under <workdir>/bench/*.log.
-                    bench_dir = posixpath.join(res.workdir, "bench")
                     tail = fetch_remote_tail(
                         res.host, bench_dir, lines=6
                     )
@@ -836,6 +914,11 @@ def format_report(fleet: FleetResult) -> str:
             lines.append("```")
             lines.append(r.timings_csv.rstrip())
             lines.append("```")
+            lines.append("")
+        if r.wandb_urls:
+            lines.append(f"## {r.host} — wandb")
+            for url in r.wandb_urls:
+                lines.append(f"- {url}")
             lines.append("")
         if r.error:
             lines.append(f"## {r.host} — error")

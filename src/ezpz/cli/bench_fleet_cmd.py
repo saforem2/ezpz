@@ -61,6 +61,7 @@ def _write_state(out_root: Path, run_id: str, fleet) -> None:
                 "status": r.status,
                 "exit_code": r.exit_code,
                 "error": r.error,
+                "wandb_urls": list(getattr(r, "wandb_urls", ()) or ()),
             }
             for r in fleet.results
         },
@@ -446,9 +447,12 @@ def collect_cmd(out_root, timeout, fmt, metrics_out) -> None:
     # state.json; without this, collect would relabel them `pending` and
     # blank the report.
     for r in fleet.results:
+        prior = state["hosts"].get(r.host) or {}
+        if not getattr(r, "wandb_urls", None):
+            if prior.get("wandb_urls"):
+                r.wandb_urls = list(prior["wandb_urls"])
         if r.job_id:
             continue
-        prior = state["hosts"].get(r.host) or {}
         if prior.get("status") in {"failed", "unreachable", "skipped"}:
             r.status = prior["status"]
             r.error = prior.get("error") or r.error

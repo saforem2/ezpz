@@ -1037,3 +1037,124 @@ def test_wait_tracker_handle_log_stores_tail():
     t.handle_log(host="aurora", name="test.log", text="a\nb\n")
     assert t._logs["aurora"][0] == "test.log"
     assert "b" in t._logs["aurora"][1]
+
+
+def test_parse_wandb_urls_strips_ansi_and_dedups():
+    text = (
+        "\x1b[36mwandb: 🚀 View run at https://wandb.ai/aurora_gpt/ezpz.examples.fsdp_tp/runs/m83jsrlo\x1b[0m\n"
+        "wandb.run=[x](https://wandb.ai/aurora_gpt/ezpz.examples.fsdp_tp/runs/m83jsrlo)\n"
+        "see also https://wandb.ai/aurora_gpt/ezpz.examples.test/runs/abc123, please.\n"
+    )
+    urls = bf.parse_wandb_urls(text)
+    assert urls == [
+        "https://wandb.ai/aurora_gpt/ezpz.examples.fsdp_tp/runs/m83jsrlo",
+        "https://wandb.ai/aurora_gpt/ezpz.examples.test/runs/abc123",
+    ]
+
+
+def test_fetch_wandb_urls_greps_remote_logs(monkeypatch):
+    seen = {}
+
+    def fake_ssh(host, cmd, *, timeout=120, stdin=None):
+        seen["cmd"] = cmd
+
+        class R:
+            returncode = 0
+            stdout = (
+                "https://wandb.ai/a/b/runs/1\n"
+                "https://wandb.ai/a/b/runs/2\n"
+            )
+            stderr = ""
+
+        return R()
+
+    monkeypatch.setattr(bf, "_ssh", fake_ssh)
+    urls = bf.fetch_wandb_urls("sunspot", "/work/bench")
+    assert urls == ["https://wandb.ai/a/b/runs/1", "https://wandb.ai/a/b/runs/2"]
+    assert "grep" in seen["cmd"] and "/work/bench/*.log" in seen["cmd"]
+
+
+def test_fetch_wandb_urls_returns_empty_on_failure(monkeypatch):
+    monkeypatch.setattr(
+        bf,
+        "_ssh",
+        lambda *a, **k: (_ for _ in ()).throw(TimeoutError("ssh hung")),
+    )
+    assert bf.fetch_wandb_urls("sunspot", "/work/bench") == []
+
+
+def test_collect_host_scrapes_wandb_urls_from_downloaded_logs(
+    tmp_path, monkeypatch
+):
+    class _Result:
+        def __init__(self):
+            self.returncode = 0
+            self.stdout = ""
+            self.stderr = ""
+
+    def fake_run(cmd, **kwargs):
+        dest = Path(cmd[-1])
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / "fsdp_tp.log").write_text(
+            "wandb: 🚀 View run at https://wandb.ai/aurora_gpt/ezpz.examples.fsdp_tp/runs/m83jsrlo\n"
+        )
+        return _Result()
+
+    monkeypatch.setattr(bf.subprocess, "run", fake_run)
+    monkeypatch.setattr(bf, "_remote_cat", lambda host, path: "")
+    monkeypatch.setattr(bf, "fetch_wandb_urls", lambda *a, **k: [])
+
+    res = bf.HostResult(
+        host="aurora", workdir="/scratch/bench-x", status="submitted"
+    )
+    out = bf.collect_host(res, out_root=tmp_path)
+    assert out.wandb_urls == [
+        "https://wandb.ai/aurora_gpt/ezpz.examples.fsdp_tp/runs/m83jsrlo"
+    ]
+
+
+def test_format_report_includes_wandb_links():
+    fleet = bf.FleetResult(
+        run_id="r",
+        results=[
+            bf.HostResult(
+                host="aurora",
+                workdir="/w",
+                status="done",
+                exit_code=0,
+                wandb_urls=["https://wandb.ai/a/b/runs/xyz"],
+            )
+        ],
+    )
+    report = bf.format_report(fleet)
+    assert "https://wandb.ai/a/b/runs/xyz" in report
+
+
+def test_wait_tracker_handle_wandb_appends_note(capsys):
+    from ezpz import bench_fleet_render as render
+
+    fleet = bf.FleetResult(
+        run_id="r",
+        results=[
+            bf.HostResult(
+                host="aurora", workdir="/w", status="submitted", job_id="1.a"
+            ),
+        ],
+    )
+    t = render.WaitTracker(fleet.results)
+    t.use_rich = False
+    t.handle_wandb(host="aurora", urls=["https://wandb.ai/a/b/runs/xyz"])
+    t.handle_wandb(host="aurora", urls=["https://wandb.ai/a/b/runs/xyz"])
+    assert t._rows["aurora"]["wandb"] == ["https://wandb.ai/a/b/runs/xyz"]
+    out = capsys.readouterr().out
+    assert out.count("https://wandb.ai/a/b/runs/xyz") == 1
+
+
+def test_wait_tracker_note_cell_links_wandb():
+    from ezpz import bench_fleet_render as render
+
+    cell = render._note_cell(
+        {"note": "done", "wandb": ["https://wandb.ai/a/b/runs/xyz"]}
+    )
+    assert "b/xyz" in cell.plain
+    assert "done" in cell.plain
