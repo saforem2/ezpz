@@ -370,6 +370,8 @@ def forward_backward(
 def optim_step(
     state: TrainState,
     adam_params: Optional[AdamParams] = None,
+    *,
+    before_zero_grad: Optional[Callable[[], None]] = None,
 ) -> OptimStepResponse:
     """Clip, update, advance the profiler, then zero the grads.
 
@@ -383,6 +385,11 @@ def optim_step(
             them without rebuilding the optimizer. When ``None``, the
             optimizer's existing LR and ``args.max_grad_norm`` are used,
             reproducing the current behavior exactly.
+        before_zero_grad: optional hook invoked after ``optimizer.step()``
+            but before ``zero_grad`` -- the only point where gradients are
+            already clipped yet still attached to the parameters. Use it to
+            capture post-clip grad statistics (e.g. ``fsdp_tp``'s
+            ``grad/*`` metrics). Runs on every call; exceptions propagate.
     """
     args = state.args
     clip = args.max_grad_norm
@@ -397,6 +404,10 @@ def optim_step(
             state.model.parameters(), clip
         )
     state.optimizer.step()
+    if before_zero_grad is not None:
+        # Grads are post-clip here and still attached; zero_grad (below)
+        # would detach them, so any consumer of `.grad` must run now.
+        before_zero_grad()
     state.global_step += 1
     # Advance the torch.profiler schedule once per OPTIMIZER step (not per
     # microbatch). No-op when not profiling.
