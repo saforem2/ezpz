@@ -150,10 +150,11 @@ def login(host: str, *, timeout: int = _DEFAULT_TIMEOUT) -> int:
         _log("error", "ezpz auth login needs an interactive terminal")
         return 1
 
+    iri_ok = False
     if has_iri_backend(host):
         pre = probe_host(host, timeout=timeout)
         if pre.iri == "ok":
-            pass  # token already usable
+            iri_ok = True
         else:
             detail = f": {pre.iri_detail}" if pre.iri_detail else ""
             _log("info", f"IRI token not usable for {host} ({pre.iri}{detail}); trying alcf-tokens login iri")
@@ -168,17 +169,31 @@ def login(host: str, *, timeout: int = _DEFAULT_TIMEOUT) -> int:
                 _log("warn", "alcf-tokens not found; install it or set ALCF_IRI_TOKEN")
             if rc not in (0, None):
                 _log("warn", f"alcf-tokens exited {rc}; continuing with ssh")
+            else:
+                # Re-probe IRI: a successful login gives us a working backend
+                # even if SSH is unavailable, so don't make SSH a hard gate.
+                iri_ok = _probe_iri(host)[0] == "ok"
+                if iri_ok:
+                    _log("ok", f"{host}: IRI authentication succeeded")
+                    return 0
 
     _log("info", f"opening an interactive ssh session to {host}")
     _log("info", "enter the password/one-time code when prompted")
     rc = subprocess.call(["ssh", "-tt", host, "true"])
     if rc != 0:
+        if iri_ok:
+            _log("warn", f"ssh to {host} exited {rc}, but IRI authentication is available")
+            return 0
         _log("error", f"ssh to {host} exited {rc}")
         return 1
     status = probe_host(host, timeout=timeout)
     if status.ok:
         _log("ok", f"{host}: authenticated via {status.backend}")
-        _log("info", "subsequent ezpz commands will reuse the ssh ControlMaster connection")
+        if status.backend == "ssh":
+            _log("info", "subsequent ezpz commands will reuse the ssh ControlMaster connection")
+        return 0
+    if iri_ok:
+        _log("warn", f"{host}: ssh probe still fails ({status.ssh_detail}) but IRI authentication works")
         return 0
     _log("error", f"{host}: ssh login succeeded but a non-interactive probe still fails: {status.ssh_detail}")
     _log("info", "ezpz needs ControlMaster/ControlPersist in ~/.ssh/config for this host")

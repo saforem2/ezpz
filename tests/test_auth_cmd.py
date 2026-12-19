@@ -128,3 +128,39 @@ def test_login_reports_when_still_unable(monkeypatch, capsys):
     monkeypatch.setattr(authcheck.subprocess, "call", lambda argv: 0)
     monkeypatch.setattr(authcheck.shutil, "which", lambda name: None)
     assert authcheck.login("aurora", timeout=1) == 1
+
+
+def test_login_accepts_iri_when_ssh_still_fails(monkeypatch, capsys):
+    """Successful alcf-tokens login should count even if ssh never comes up."""
+    monkeypatch.setattr("os.isatty", lambda fd: True)
+    # Pre-login probe: iri broken, ssh broken. Post-token re-probe: iri ok.
+    states = iter([
+        _status("aurora", ssh_ok=False, ssh_detail="prompt", iri="no-token"),
+        _status("aurora", ssh_ok=False, ssh_detail="still down", iri="ok"),
+    ])
+    monkeypatch.setattr(authcheck, "probe_host", lambda h, timeout=10: next(states, _status(h, ssh_ok=False, iri="ok")))
+    monkeypatch.setattr(authcheck, "_probe_iri", lambda host: ("ok", "api reachable, resource resolved"))
+    monkeypatch.setattr(
+        authcheck.shutil, "which",
+        lambda name: "/usr/local/bin/alcf-tokens" if name == "alcf-tokens" else None,
+    )
+    monkeypatch.setattr(authcheck.subprocess, "call", lambda argv: 0)
+    rc = authcheck.login("aurora", timeout=1)
+    assert rc == 0
+    assert "IRI authentication succeeded" in capsys.readouterr().out
+
+
+def test_login_iri_only_when_ssh_fails_after_token_login(monkeypatch, capsys):
+    """IRI ok but ssh prompt fails afterwards: still authenticated."""
+    monkeypatch.setattr("os.isatty", lambda fd: True)
+    monkeypatch.setattr(
+        authcheck, "probe_host",
+        lambda h, timeout=10: _status(h, ssh_ok=False, ssh_detail="refused", iri="no-token"),
+    )
+    monkeypatch.setattr(authcheck, "_probe_iri", lambda host: ("ok", "api reachable"))
+    monkeypatch.setattr(
+        authcheck.shutil, "which",
+        lambda name: "/usr/local/bin/alcf-tokens" if name == "alcf-tokens" else None,
+    )
+    monkeypatch.setattr(authcheck.subprocess, "call", lambda argv: 255 if "ssh" in argv else 0)
+    assert authcheck.login("aurora", timeout=1) == 0
