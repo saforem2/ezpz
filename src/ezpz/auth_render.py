@@ -90,8 +90,8 @@ def render_check(results: "list[HostStatus]", *, file=None) -> None:
     table.add_column("host", style="bold")
     table.add_column("status")
     table.add_column("via", justify="center")
-    table.add_column("ssh", overflow="fold")
     table.add_column("iri", overflow="fold")
+    table.add_column("ssh", overflow="fold")
 
     for r in results:
         ssh = _cell_ssh(r)
@@ -104,8 +104,8 @@ def render_check(results: "list[HostStatus]", *, file=None) -> None:
             r.host,
             _status_text(r),
             _backend_text(r),
-            Text(ssh, style=ssh_style),
             Text(iri, style=iri_style),
+            Text(ssh, style=ssh_style),
         )
 
     bad = [r for r in results if not r.ok]

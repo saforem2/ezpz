@@ -38,13 +38,21 @@ Exit status is `0` only if every probed host is usable via at least one
 backend (SSH or IRI); otherwise `1`. Output columns report which backend
 worked, or the SSH/IRI error for the failures.
 
+**IRI is preferred** on hosts that serve it (Aurora, Polaris, Crux), matching
+`ezpz submit`/`status`/`cancel`, which use IRI first and fall back to SSH.
+`via` therefore names IRI whenever it answers, even if SSH is also up — but
+SSH is still required for job logs, `scp`, and `bench-fleet`’s file transfer,
+so a host reported `via iri` with a broken SSH leg can submit/query jobs but
+cannot fetch output. Sunspot, Perlmutter, Frontier and Sophia are SSH-only.
+
 ```console
 $ ezpz auth check
-aurora      OK    via ssh  (ssh=ok, iri=error)
-sunspot     OK    via ssh  (ssh=ok, iri=n/a)
-sirius      OK    via ssh  (ssh=ok, iri=n/a)
-perlmutter  ERROR foremans@perlmutter.nersc.gov: Permission denied (publickey,password,keyboard-interactive,hostbased).
-2/6 unreachable: perlmutter, frontier
+aurora      OK    via iri  (iri=ok, ssh=ok)
+sunspot     OK    via ssh  (iri=n/a, ssh=ok)
+polaris     OK    via iri  (iri=ok, ssh=ok)
+sophia      ERROR iri=n/a | ssh: Permission denied (publickey,password).
+
+1/4 unreachable: sophia
 run `ezpz auth login <host>` to authenticate interactively
 ```
 

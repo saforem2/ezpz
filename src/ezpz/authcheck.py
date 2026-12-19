@@ -44,10 +44,13 @@ class HostStatus:
 
     @property
     def backend(self) -> str:
-        if self.ssh_ok:
-            return "ssh"
+        # IRI is the preferred backend on hosts that serve it (it carries
+        # submit/status/cancel); SSH is the fallback and is still required
+        # for logs/file transfer. Matches remote.py's auto policy.
         if self.iri == "ok":
             return "iri"
+        if self.ssh_ok:
+            return "ssh"
         return "none"
 
 

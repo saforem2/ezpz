@@ -92,14 +92,12 @@ def check_cmd(hosts: tuple[str, ...], timeout: float, as_json: bool) -> None:
     if auth_render.plain_output():
         width = max(len(r.host) for r in results)
         for r in results:
+            ssh = "ok" if r.ssh_ok else (r.ssh_detail or "failed")
+            iri = r.iri if r.iri != "unavailable" else "n/a"
             if r.ok:
-                ssh = "ok" if r.ssh_ok else "failed"
-                iri = r.iri if r.iri != "unavailable" else "n/a"
-                click.echo(f"{r.host:<{width}}  OK    via {r.backend:<4} (ssh={ssh}, iri={iri})")
+                click.echo(f"{r.host:<{width}}  OK    via {r.backend:<4} (iri={iri}, ssh={ssh})")
             else:
-                ssh = r.ssh_detail or "failed"
-                iri = r.iri if r.iri != "unavailable" else "n/a"
-                click.echo(f"{r.host:<{width}}  ERROR ssh: {ssh} | iri={iri}")
+                click.echo(f"{r.host:<{width}}  ERROR iri={iri} | ssh: {ssh}")
         if bad:
             click.echo("")
             click.echo(
