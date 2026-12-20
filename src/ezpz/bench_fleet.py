@@ -326,6 +326,9 @@ class HostResult:
     status: str = (
         "pending"  # pending|submitted|running|done|failed|unreachable|skipped
     )
+    # Nodes requested at submit time (from the host profile). Reported until
+    # the scheduler tells us otherwise via qstat.
+    nodes: int | None = None
     exit_code: int | None = None
     bench_dir: str | None = None
     timings_csv: str | None = None
@@ -370,7 +373,7 @@ def submit_host(
     qsub_retry_interval: float = 30.0,
 ) -> HostResult:
     """Stage the wheel + scripts on *profile.host* and submit the job."""
-    res = HostResult(host=profile.host, workdir=workdir)
+    res = HostResult(host=profile.host, workdir=workdir, nodes=profile.nodes)
     bench_outdir = posixpath.join(workdir, "bench")  # == $WORKDIR/bench
     setup = render_setup_script(profile, wheel.name)
     job = render_job_script(
@@ -482,7 +485,15 @@ def poll_host(
     last_error: Exception | None = None
     started = time.monotonic()
 
-    def _report(status, state=None, elapsed=None, exit_code=None, queue=None, error=None):
+    def _report(
+        status,
+        state=None,
+        elapsed=None,
+        exit_code=None,
+        queue=None,
+        error=None,
+        nodes=None,
+    ):
         if on_poll is None:
             return
         try:
@@ -495,6 +506,7 @@ def poll_host(
                 exit_code=exit_code,
                 queue=queue,
                 error=error,
+                nodes=nodes,
                 waited=time.monotonic() - started,
             )
         except Exception:
@@ -521,27 +533,29 @@ def poll_host(
             _report("poll-error", error=str(exc))
             time.sleep(interval)
             continue
+        nodes = getattr(st, "nodes", None)
         state = (st.state or "").lower()
         if st.exit_code is not None:
             _report("done", state=state, elapsed=getattr(st, "elapsed", None),
-                    exit_code=st.exit_code, queue=getattr(st, "queue", None))
+                    exit_code=st.exit_code, queue=getattr(st, "queue", None), nodes=nodes)
             return "done", st.exit_code
         if state in {"completed", "f", "x"}:
             # Job finished but PBS reported no Exit_status (or qstat fell
             # back to the text parser). We know it is done; we don't know how.
             _report("done", state=state, elapsed=getattr(st, "elapsed", None),
-                    queue=getattr(st, "queue", None))
+                    queue=getattr(st, "queue", None), nodes=nodes)
             return "done", None
         if single or (deadline is not None and time.monotonic() >= deadline):
             _report("timeout" if not single else "poll", state=state,
                     elapsed=getattr(st, "elapsed", None),
-                    queue=getattr(st, "queue", None))
+                    queue=getattr(st, "queue", None), nodes=nodes)
             return "running", None
         _report(
             "poll",
             state=state,
             elapsed=getattr(st, "elapsed", None),
             queue=getattr(st, "queue", None),
+            nodes=nodes,
         )
         time.sleep(interval)
 
