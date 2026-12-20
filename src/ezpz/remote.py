@@ -48,6 +48,8 @@ import subprocess
 import urllib.parse
 from dataclasses import dataclass
 
+from ezpz._net import urlopen as _ca_urlopen
+
 logger = logging.getLogger(__name__)
 
 # SSH's own failure status. Anything else came from the remote command.
@@ -478,7 +480,7 @@ def submit_via_iri(
     )
     logger.info("Submitting to %s via IRI API", host)
     try:
-        with urllib.request.urlopen(req, timeout=120) as resp:
+        with _ca_urlopen(req, timeout=120) as resp:
             body = json.loads(resp.read().decode())
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode(errors="replace")[:500]
@@ -518,7 +520,7 @@ def _resolve_resource_id(host: str, token: str) -> str:
         headers={"Authorization": f"Bearer {token}"},
     )
     try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
+        with _ca_urlopen(req, timeout=60) as resp:
             data = json.loads(resp.read().decode())
     except (urllib.error.HTTPError, urllib.error.URLError) as exc:
         raise RemoteSubmitError(
@@ -699,7 +701,7 @@ def get_job_status_via_iri(
         url += "?historical=true"
     req = _ur.Request(url, headers={"Authorization": f"Bearer {token}"})
     try:
-        with _ur.urlopen(req, timeout=30) as resp:
+        with _ca_urlopen(req, timeout=30) as resp:
             body = _json.loads(resp.read().decode())
     except _ue.HTTPError as exc:
         detail = (
@@ -763,7 +765,7 @@ def list_jobs_via_iri(
         method="POST",
     )
     try:
-        with _ur.urlopen(req, timeout=30) as resp:
+        with _ca_urlopen(req, timeout=30) as resp:
             body = _json.loads(resp.read().decode())
     except _ue.HTTPError as exc:
         detail = (
@@ -1230,7 +1232,7 @@ def cancel_via_iri(host: str, job_id: str) -> RemoteJobStatus:
         url, headers={"Authorization": f"Bearer {token}"}, method="DELETE"
     )
     try:
-        with _ur.urlopen(req, timeout=30) as resp:
+        with _ca_urlopen(req, timeout=30) as resp:
             # 204 has no body
             if resp.status in (200, 204):
                 return RemoteJobStatus(
@@ -1345,7 +1347,7 @@ def update_via_iri(
     )
     logger.info("IRI updateJob %s on %s: %s", job_id, host, payload)
     try:
-        with _ur2.urlopen(req, timeout=60) as resp:
+        with _ca_urlopen(req, timeout=60) as resp:
             body = (
                 _json2.loads(resp.read().decode())
                 if getattr(resp, "length", 1) != 0
@@ -1510,7 +1512,7 @@ def _iri_get(path: str, token: str, timeout: int = 30):
         headers={"Authorization": f"Bearer {token}"},
     )
     try:
-        with _urg.urlopen(req, timeout=timeout) as r:
+        with _ca_urlopen(req, timeout=timeout) as r:
             return _jg.loads(r.read().decode())
     except _ueg.HTTPError as e:
         detail = (
@@ -1556,7 +1558,7 @@ def list_incidents(
 
     req = _uri.Request(f"https://api.alcf.anl.gov{path}", headers=headers)
     try:
-        with _uri.urlopen(req, timeout=15) as r:
+        with _ca_urlopen(req, timeout=15) as r:
             body = _ji.loads(r.read().decode())
     except Exception as e:
         raise RemoteSubmitError(f"incidents fetch failed: {e}") from e
