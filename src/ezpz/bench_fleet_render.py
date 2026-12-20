@@ -100,12 +100,14 @@ def _summary_table(fleet: bf.FleetResult) -> Table:
     )
     table.add_column("host", style="bold")
     table.add_column("status")
+    table.add_column("nodes", justify="right")
     table.add_column("exit", justify="right")
     table.add_column("bench dir", overflow="fold")
     for res in fleet.results:
         table.add_row(
             res.host,
             _status_text(res.status),
+            "—" if res.nodes is None else str(res.nodes),
             _exit_text(res.exit_code),
             Text(res.bench_dir or "-", overflow="fold"),
         )
@@ -310,6 +312,7 @@ class WaitTracker:
                 "elapsed": None,
                 "note": "",
                 "wandb": list(getattr(r, "wandb_urls", ()) or ()),
+                "nodes": getattr(r, "nodes", None),
             }
             for r in results
             if r.job_id
@@ -333,6 +336,7 @@ class WaitTracker:
         table.add_column("host", style="bold")
         table.add_column("job")
         table.add_column("state")
+        table.add_column("nodes", justify="right")
         table.add_column("queue")
         table.add_column("elapsed", justify="right")
         table.add_column("note", overflow="fold", max_width=60)
@@ -343,6 +347,7 @@ class WaitTracker:
                 host,
                 row["job_id"].split(".")[0],
                 Text(state, style=style),
+                "—" if row["nodes"] is None else str(row["nodes"]),
                 row["queue"] or "—",
                 _fmt_elapsed(row["elapsed"]),
                 _note_cell(row),
@@ -380,7 +385,7 @@ class WaitTracker:
             print("waiting for jobs...", flush=True)
 
     def handle(self, *, host, job_id=None, status="poll", state=None, elapsed=None,
-               queue=None, error=None, waited=0.0, **_ignored) -> None:
+               queue=None, error=None, waited=0.0, nodes=None, **_ignored) -> None:
         row = self._rows.get(host)
         if row is None:
             return
@@ -392,6 +397,8 @@ class WaitTracker:
             row["state"] = "still running"
         if queue:
             row["queue"] = queue
+        if nodes is not None:
+            row["nodes"] = nodes
         if elapsed is not None:
             row["elapsed"] = elapsed
         elif status in {"poll", "done"} and not error:
@@ -454,6 +461,8 @@ class WaitTracker:
             res = by_host.get(host)
             if res is None:
                 continue
+            if getattr(res, "nodes", None) is not None:
+                row["nodes"] = res.nodes
             if getattr(res, "wandb_urls", None):
                 row["wandb"] = list(res.wandb_urls)
             if res.status == "done":
@@ -471,7 +480,8 @@ class WaitTracker:
                 self._live = None
         else:
             for host, row in self._rows.items():
-                print(f"[{host}] {row['state']} {row['note']}".rstrip(), flush=True)
+                nodes = f" nodes={row['nodes']}" if row.get("nodes") is not None else ""
+                print(f"[{host}] {row['state']}{nodes} {row['note']}".rstrip(), flush=True)
                 # handle_wandb already prints URLs the moment they are known;
                 # in plain mode, avoid re-printing the same URLs here.
 

@@ -76,8 +76,10 @@ performance table are rendered with [rich](https://rich.readthedocs.io/)
 each host's PBS state (`queued`/`active`/`completed`), queue, and elapsed
 time, refreshed every `--poll-interval` seconds (default 30), along with a
 tail of the newest per-example log on each host (`bench/*.log`, falling back
-to the job's own `logs/job.log`). The note column also shows the Weights &
-Biases run URL(s) each example logged (`wandb.ai/<entity>/<project>/runs/<id>`)
+to the job's own `logs/job.log`). A `nodes` column shows the requested node
+count (from the host profile or `--nodes`), updated to the scheduler's
+`Resource_List.nodect` once `qstat` reports it. The note column also shows
+the Weights & Biases run URL(s) each example logged (`wandb.ai/<entity>/<project>/runs/<id>`)
 once they appear in the logs — the wait loop greps `bench/*.log` on each poll
 because the URL scrolls out of the tail window — so you can open the run from
 the terminal (most terminals make the link clickable). The URLs are also

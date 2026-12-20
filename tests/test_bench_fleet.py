@@ -1165,6 +1165,29 @@ def test_format_report_includes_wandb_links():
     assert "https://wandb.ai/a/b/runs/xyz" in report
 
 
+def test_wait_tracker_shows_nodes_from_result_and_poll(capsys):
+    from ezpz import bench_fleet_render as render
+
+    fleet = bf.FleetResult(
+        run_id="r",
+        results=[
+            bf.HostResult(
+                host="aurora", workdir="/w", status="submitted", job_id="1.a",
+                nodes=2,
+            ),
+        ],
+    )
+    t = render.WaitTracker(fleet.results)
+    t.use_rich = False
+    t.handle(host="aurora", job_id="1.a", status="poll", state="active", nodes=2, waited=0)
+    # Without a nodes kwarg (timeout path), the requested count survives.
+    t.handle(host="aurora", job_id="1.a", status="poll", state="active", waited=1)
+    assert t._rows["aurora"]["nodes"] == 2
+    t.finish(fleet)
+    out = capsys.readouterr().out
+    assert "nodes=2" in out
+
+
 def test_wait_tracker_handle_wandb_appends_note(capsys):
     from ezpz import bench_fleet_render as render
 
