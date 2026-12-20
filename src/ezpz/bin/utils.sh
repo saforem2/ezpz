@@ -4264,7 +4264,7 @@ ezpz_check_working_dir_pbs() {
 # Usage: ezpzx <ezpz-subcommand> [args...]  e.g. ezpzx launch python3 -m ezpz.examples.test
 # Uses TMPDIR=$(pwd) so uvx caches next to your workdir, not in a shared tmp.
 ezpzx() {
-	TMPDIR="$(pwd)" uvx --from ezpz-ai ezpz "${@}"
+	TMPDIR="$(pwd)" uvx ezpz-ai "${@}"
 }
 
 # --- Script Entry Point ---
