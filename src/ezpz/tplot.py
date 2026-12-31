@@ -131,6 +131,19 @@ def plotext_plot_series(
     marker: Optional[str] = None,
     plot_type: Optional[str] = None,
 ) -> None:
+    # plotext's tick formatter (`get_labels` -> `distinguishing_digit`) calls
+    # math.ceil on a value derived from the y-limits; a single inf/NaN in the
+    # series propagates into NaN tick spacing and raises
+    # `ValueError: cannot convert float NaN to integer` inside plt.show().
+    # Drop non-finite samples so a single bad gradient doesn't crash the run.
+    series = np.asarray(series)
+    if series.dtype.kind in "fc":
+        finite = np.isfinite(series)
+        if not finite.all():
+            if not finite.any():
+                logger.warning("skipping plot series %r: no finite values", label)
+                return
+            series = series[finite]
     # marker: Optional[str] = "braille",
     plot_type = _resolve_plot_type(plot_type)
     marker = _resolve_marker(marker, plot_type=plot_type)

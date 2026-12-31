@@ -162,14 +162,29 @@ def fetch_wandb_urls(
 
 
 def fetch_remote_tail(
-    host: str, remote_dir: str, *, lines: int = 8, timeout: int = 20
+    host: str,
+    remote_dir: str,
+    *,
+    lines: int = 8,
+    timeout: int = 20,
+    on_error: Callable[[str], None] | None = None,
 ) -> tuple[str | None, str] | None:
     """Return ``(filename, tail)`` for the newest ``*.log`` under *remote_dir*.
 
     One SSH round-trip. Returns ``None`` when no log exists yet or the
     directory is not reachable; ``(None, "")`` is avoided. Never raises:
     failures are reported as ``None`` so the wait loop keeps polling.
+    ``on_error`` (if given) receives a one-line diagnostic on every ``None``
+    return so callers can surface silent fetch failures.
     """
+    def _fail(reason: str):
+        if on_error is not None:
+            try:
+                on_error(reason)
+            except Exception:
+                pass
+        return None
+
     q_dir = shlex.quote(remote_dir)
     n = max(1, int(lines))
     cmd = (
@@ -179,10 +194,18 @@ def fetch_remote_tail(
     )
     try:
         proc = _ssh(host, cmd, timeout=timeout)
-    except Exception:
-        return None
-    if proc.returncode != 0 or not proc.stdout:
-        return None
+    except Exception as exc:
+        return _fail(f"ssh failed: {exc}")
+    if proc.returncode == 3:
+        return _fail(f"no *.log under {remote_dir} yet")
+    if proc.returncode == 4:
+        return _fail(f"{remote_dir} has no readable *.log")
+    if proc.returncode != 0:
+        stderr = (proc.stderr or "").strip().splitlines()
+        detail = stderr[-1] if stderr else f"exit {proc.returncode}"
+        return _fail(f"remote tail failed: {detail}")
+    if not proc.stdout:
+        return _fail("remote tail returned empty output")
     out = proc.stdout
     if not out.startswith("@@NAME="):
         # Unexpected output shape; surface it raw rather than crash.
@@ -783,6 +806,34 @@ def run_fleet(
     single_pass = timeout == 0
     deadline = None if timeout < 0 else time.monotonic() + timeout
 
+    # Surface log-fetch failures instead of swallowing them: without this a
+    # host whose `tail` keeps failing renders no log panel and no reason why.
+    # One line per (host, reason) per wait, cleared once a fetch succeeds.
+    _log_fail_state: dict[str, str] = {}
+
+    def _on_log_fail(host: str):
+        def _cb(reason: str) -> None:
+            reason = reason.strip()
+            if _log_fail_state.get(host) == reason:
+                return
+            _log_fail_state[host] = reason
+            if tracker is not None and hasattr(tracker, "handle_error"):
+                try:
+                    tracker.handle_error(host=host, error=f"logs: {reason}")
+                    return
+                except Exception:
+                    pass
+            _progress(host, f"logs: {reason}", style="yellow")
+        return _cb
+
+    def _on_log_ok(host: str) -> None:
+        _log_fail_state.pop(host, None)
+        if tracker is not None and hasattr(tracker, "handle_error"):
+            try:
+                tracker.handle_error(host=host, error=None)
+            except Exception:
+                pass
+
     def _settle(res: HostResult, state: str, code: int | None) -> None:
         res.exit_code = code
         res.status = {
@@ -836,16 +887,19 @@ def run_fleet(
                 if on_log is not None:
                     # Show what the job is doing right now; the per-example
                     # logs live under <workdir>/bench/*.log.
+                    on_err = _on_log_fail(res.host)
                     tail = fetch_remote_tail(
-                        res.host, bench_dir, lines=6
+                        res.host, bench_dir, lines=6, on_error=on_err
                     )
                     if tail is None:
                         tail = fetch_remote_tail(
                             res.host,
                             posixpath.join(res.workdir, "logs"),
                             lines=6,
+                            on_error=on_err,
                         )
                     if tail is not None:
+                        _on_log_ok(res.host)
                         try:
                             on_log(host=res.host, name=tail[0], text=tail[1])
                         except Exception:

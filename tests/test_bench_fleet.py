@@ -1072,6 +1072,26 @@ def test_fetch_remote_tail_returns_none_on_failure(monkeypatch):
     assert bf.fetch_remote_tail("aurora", "/nope") is None
 
 
+def test_wait_tracker_done_status_overrides_stale_pbs_state():
+    # PBS `qstat -x -f` reports job_state="E" (exiting) with state=active
+    # mapped from "E"; poll_host reports status="done" with exit_code set in
+    # the same call. The row must not keep showing "active".
+    from ezpz import bench_fleet_render as render
+
+    fleet = bf.FleetResult(
+        run_id="r",
+        results=[
+            bf.HostResult(host="sunspot", workdir="/w", status="submitted", job_id="1.s"),
+        ],
+    )
+    t = render.WaitTracker(fleet.results)
+    t.use_rich = False
+    t.handle(host="sunspot", job_id="1.s", status="poll", state="active", queue="workq")
+    t.handle(host="sunspot", job_id="1.s", status="done", state="active",
+             queue="workq", elapsed="00:26:38", exit_code=1)
+    assert t._rows["sunspot"]["state"] == "done"
+
+
 def test_wait_tracker_handle_log_stores_tail():
     from ezpz import bench_fleet_render as render
 
