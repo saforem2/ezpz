@@ -258,6 +258,11 @@ def _note_cell(row) -> Text:
     note = (row.get("note") or "").strip()
     if note:
         text.append(note)
+    log_error = (row.get("log_error") or "").strip()
+    if log_error:
+        if text.plain:
+            text.append("\n")
+        text.append(log_error, style="yellow")
     for url in row.get("wandb") or []:
         if text.plain:
             text.append("\n")
@@ -389,7 +394,11 @@ class WaitTracker:
         row = self._rows.get(host)
         if row is None:
             return
-        if state:
+        if status == "done":
+            # PBS keeps reporting "E" (mapped to "active") in the same poll
+            # that also carries a terminal exit code; trust the status.
+            row["state"] = "done"
+        elif state:
             row["state"] = state
         elif status in {"poll-error", "error"}:
             row["state"] = "poll-error"
@@ -436,10 +445,37 @@ class WaitTracker:
         for url in fresh:
             print(f"[{host}] wandb {url}", flush=True)
 
+    def handle_error(self, *, host, error=None, **_ignored) -> None:
+        """Surface (or clear) a background failure for a host.
+
+        Used for log-tail fetch failures, which are otherwise invisible.
+        Passing ``error=None`` clears a previously set message.
+        """
+        row = self._rows.get(host)
+        if row is None:
+            return
+        if error:
+            row["log_error"] = str(error)[:120]
+        else:
+            row.pop("log_error", None)
+        if self.use_rich:
+            if self._live is not None:
+                self._live.update(self._table())
+            return
+        msg = row.get("log_error")
+        key = f"logerr|{msg or ''}"
+        if self._last_plain.get(("logerr", host)) == key:
+            return
+        self._last_plain[("logerr", host)] = key
+        print(f"[{host}] {msg or 'logs ok'}", flush=True)
+
     def handle_log(self, *, host, name=None, text="", **_ignored) -> None:
         if host not in self._rows:
             return
         self._logs[host] = (name, text or "")
+        row = self._rows[host]
+        if row.get("log_error"):
+            row.pop("log_error", None)
         if self.use_rich and self._live is not None:
             self._live.update(self._table())
         elif not self.use_rich:

@@ -131,6 +131,33 @@ def plotext_plot_series(
     marker: Optional[str] = None,
     plot_type: Optional[str] = None,
 ) -> None:
+    # plotext's tick formatter (`get_labels` -> `distinguishing_digit`) calls
+    # math.ceil on a value derived from the y-limits; a single inf/NaN in the
+    # series propagates into NaN tick spacing and raises
+    # `ValueError: cannot convert float NaN to integer` inside plt.show().
+    # Drop non-finite samples, but keep the original sample indices: passing a
+    # compressed y-only series would renumber the x axis and misalign it with
+    # other series (raw/mean/min/max) plotted on the same axes.
+    series = np.asarray(series)
+    finite: Optional[np.ndarray] = None
+    if series.dtype.kind in "fc":
+        finite = np.isfinite(series)
+        if not finite.all():
+            if not finite.any():
+                logger.warning("skipping plot series %r: no finite values", label)
+                return
+            series = series[finite]
+    if finite is not None and not finite.all():
+        x_indices = np.nonzero(finite)[0]
+        if yerr is not None:
+            yerr = np.asarray(yerr)[finite]
+        if xerr is not None:
+            xerr = np.asarray(xerr)[finite]
+    else:
+        x_indices = np.arange(series.shape[0])
+    # plotext's positional signature is set_data(x, y=None) with a single
+    # argument interpreted as y — pass x first, then y.
+    args = (x_indices, series)
     # marker: Optional[str] = "braille",
     plot_type = _resolve_plot_type(plot_type)
     marker = _resolve_marker(marker, plot_type=plot_type)
@@ -139,43 +166,39 @@ def plotext_plot_series(
     if marker is not None:
         logger.debug(f"Using plot marker: {marker} for {label}")
     if plot_type is None:
-        # plotext.plot(y, label=label, marker=marker)
         try:
             if label:
                 if color is not None:
                     plotext.plot(
-                        series, label=label, color=color, marker=marker
+                        *args, label=label, color=color, marker=marker
                     )
                 else:
-                    plotext.plot(series, label=label, marker=marker)
+                    plotext.plot(*args, label=label, marker=marker)
             else:
                 if color is not None:
-                    plotext.plot(series, color=color, marker=marker)
+                    plotext.plot(*args, color=color, marker=marker)
                 else:
-                    plotext.plot(series, marker=marker)
+                    plotext.plot(*args, marker=marker)
         except TypeError:
             if label:
-                plotext.plot(series, label=label, marker=marker)
+                plotext.plot(*args, label=label, marker=marker)
             else:
-                plotext.plot(series, marker=marker)
+                plotext.plot(*args, marker=marker)
     else:
         if plot_type == "scatter":
-            # marker = env_marker if env_marker is not None else "braille"
-            plotext.scatter(series, label=label, marker=marker, color=color)
+            plotext.scatter(*args, label=label, marker=marker, color=color)
         elif plot_type == "line":
-            # marker = env_marker if env_marker is not None else "braille"
-            plotext.plot(series, marker=marker, label=label, color=color)
+            plotext.plot(*args, marker=marker, label=label, color=color)
         else:
             logger.warning(f"Unknown plot type: {plot_type}")
-            plotext.plot(series, label=label, color=color)
+            plotext.plot(*args, label=label, color=color)
     if yerr is not None or xerr is not None:
         plotext.error(
-            series,
+            *args,
             yerr=yerr,
             xerr=xerr,
             label=f"{label} error" if label else None,
             color=color,
-            marker=marker,
         )
 
 

@@ -1118,7 +1118,16 @@ class History:
                         marker=_metric_marker(key),
                     )
                 if overlay_points > 0:
-                    plt.show()
+                    # A non-finite series could still reach here; never let a
+                    # plotting failure abort finalize().
+                    try:
+                        plt.show()
+                    except Exception as exc:
+                        logger.warning(
+                            "skipping terminal render of %s overlay: %s",
+                            name,
+                            exc,
+                        )
                     plt.savefig(
                         summary_path.as_posix(),
                         append=False,
@@ -1239,7 +1248,14 @@ class History:
                         marker=_metric_marker(key),
                     )
                 if overlay_points > 0:
-                    overlay_plt.show()
+                    try:
+                        overlay_plt.show()
+                    except Exception as exc:
+                        logger.warning(
+                            "skipping terminal render of %s overlay: %s",
+                            name,
+                            exc,
+                        )
                     overlay_plt.savefig(
                         summary_path.as_posix(),
                         append=False,
