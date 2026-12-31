@@ -21,7 +21,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-import click
+from ezpz.cli._rich import click
 
 PYPI_JSON_URL = "https://pypi.org/pypi/ezpz-ai/json"
 

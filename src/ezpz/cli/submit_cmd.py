@@ -7,7 +7,7 @@ from pathlib import Path
 import pathlib
 import shlex
 
-import click
+from ezpz.cli._rich import click
 
 
 def _copper_launch_args(

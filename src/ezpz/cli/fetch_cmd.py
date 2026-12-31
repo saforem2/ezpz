@@ -5,7 +5,7 @@ from __future__ import annotations
 import subprocess
 import sys
 
-import click
+from ezpz.cli._rich import click
 
 
 @click.command(name="fetch", context_settings={"ignore_unknown_options": True})

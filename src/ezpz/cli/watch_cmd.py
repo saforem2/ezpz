@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-import click
+from ezpz.cli._rich import click
 
 from ezpz.cli.status_cancel_cmd import _rich_table
 

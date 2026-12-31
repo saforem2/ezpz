@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Iterable, Sequence
 
-import click
+from ezpz.cli._rich import click
 
 
 def _ensure_sequence(args: Iterable[str]) -> Sequence[str]:

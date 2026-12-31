@@ -41,7 +41,7 @@ from __future__ import annotations
 import pathlib
 import sys
 
-import click
+from ezpz.cli._rich import click
 from click.shell_completion import ShellComplete, get_completion_class
 
 # Keep in sync with ``src/ezpz/cli/__init__.py``'s prog name.
