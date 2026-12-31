@@ -46,6 +46,8 @@ maintainers = [{ name = "Sam Foreman", email = "saforem2@gmail.com" }]
 
 [project.scripts]
 ezpz = "ezpz.cli:main"
+# Alias matching the PyPI distribution name, so `uvx ezpz-ai ...` works.
+ezpz-ai = "ezpz.cli:main"
 # XXX: DEPRECATED
 ezpz-test = "ezpz.cli.test_cmd:main"                  # XXX: Use `ezpz test`
 ezpz-launch = "ezpz.cli.launch_cmd:main"              # XXX: Use `ezpz launch`

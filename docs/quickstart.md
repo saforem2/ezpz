@@ -14,10 +14,10 @@ uv pip install ezpz-ai
 
 ??? tip "Try the latest without installing"
 
-    Always run the bleeding-edge `main` with zero install — great for `ezpz status` from a login node:
+    Always run the latest release with zero install — great for `ezpz status` from a login node:
 
     ```bash
-    alias ezpzx='uvx --from ezpz-ai ezpz'
+    alias ezpzx='uvx ezpz-ai'
     ezpzx status          # same as ezpz status, always latest
     ezpzx submit --help   # any subcommand works
     ```
