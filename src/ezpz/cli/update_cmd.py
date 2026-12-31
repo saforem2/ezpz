@@ -14,14 +14,14 @@ import json
 import os
 import re
 import shutil
-import ssl
 import subprocess
 import sys
 import urllib.error
-import urllib.request
 from pathlib import Path
 
 import click
+
+from ezpz._net import urlopen as _ca_urlopen
 
 PYPI_JSON_URL = "https://pypi.org/pypi/ezpz-ai/json"
 
@@ -269,17 +269,7 @@ def _urlopen(url: str, timeout: float):
     "Install Certificates.command". Falling back to the platform bundle lets
     ``ezpz update`` work without that manual step.
     """
-    try:
-        return urllib.request.urlopen(url, timeout=timeout)
-    except urllib.error.URLError as exc:
-        reason = getattr(exc, "reason", None)
-        if not isinstance(reason, ssl.SSLError):
-            raise
-        for candidate in ("/etc/ssl/cert.pem", "/private/etc/ssl/cert.pem"):
-            if os.path.exists(candidate):
-                ctx = ssl.create_default_context(cafile=candidate)
-                return urllib.request.urlopen(url, timeout=timeout, context=ctx)
-        raise
+    return _ca_urlopen(url, timeout=timeout)
 
 
 def _latest_release(timeout: float = 10.0) -> str | None:
@@ -647,12 +637,11 @@ def _refresh_utils(url: str, dest: Path) -> None:
         click.ClickException: On download failure or a bad file.
     """
     import urllib.error
-    import urllib.request
 
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_suffix(".part")
     try:
-        with urllib.request.urlopen(url, timeout=120) as resp:
+        with _ca_urlopen(url, timeout=120) as resp:
             data = resp.read()
     except (urllib.error.URLError, OSError) as exc:
         raise click.ClickException(f"could not download {url}: {exc}") from exc

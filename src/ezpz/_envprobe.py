@@ -16,12 +16,12 @@ import json
 import os
 import re
 import sys
-import urllib.error
-import urllib.request
 from dataclasses import dataclass, field
 from importlib import metadata
 from pathlib import Path
 from typing import Callable, Optional
+
+from ezpz._net import urlopen as _ca_urlopen
 
 Status = str  # "ok" | "warning" | "error" | "unknown"
 
@@ -401,19 +401,7 @@ def _in_batch_job() -> bool:
 
 def _urlopen_with_ca_fallback(url: str, timeout: float):
     """``urlopen`` tolerating macOS framework builds with a missing CA file."""
-    import ssl
-
-    try:
-        return urllib.request.urlopen(url, timeout=timeout)
-    except urllib.error.URLError as exc:
-        reason = getattr(exc, "reason", None)
-        if not isinstance(reason, ssl.SSLError):
-            raise
-        for candidate in ("/etc/ssl/cert.pem", "/private/etc/ssl/cert.pem"):
-            if os.path.exists(candidate):
-                ctx = ssl.create_default_context(cafile=candidate)
-                return urllib.request.urlopen(url, timeout=timeout, context=ctx)
-        raise
+    return _ca_urlopen(url, timeout=timeout)
 
 
 def _latest_torch_release(timeout: float = 5.0) -> Optional[str]:
