@@ -325,7 +325,7 @@ class WaitTracker:
         self._last_plain: dict[str, str] = {}
         self._started = _time.monotonic()
         self._live: Live | None = None
-        self._logs: dict[str, tuple[str | None, str]] = {}
+        self._logs: dict[str, tuple[str | None, str, str | None]] = {}
 
     # -- rendering ---------------------------------------------------------
     def _table(self) -> Group:
@@ -358,8 +358,11 @@ class WaitTracker:
                 _note_cell(row),
             )
         parts: list = [table]
+        for host, (_, _, path) in self._logs.items():
+            if path:
+                parts.append(Text(f"log {host}: {path}", style="dim"))
         decoder = AnsiDecoder()
-        for host, (name, text) in self._logs.items():
+        for host, (name, text, _path) in self._logs.items():
             if not text.strip():
                 continue
             title = f"{host} — {name or 'log'}"
@@ -469,10 +472,10 @@ class WaitTracker:
         self._last_plain[("logerr", host)] = key
         print(f"[{host}] {msg or 'logs ok'}", flush=True)
 
-    def handle_log(self, *, host, name=None, text="", **_ignored) -> None:
+    def handle_log(self, *, host, name=None, text="", path=None, **_ignored) -> None:
         if host not in self._rows:
             return
-        self._logs[host] = (name, text or "")
+        self._logs[host] = (name, text or "", path)
         row = self._rows[host]
         if row.get("log_error"):
             row.pop("log_error", None)
@@ -481,14 +484,15 @@ class WaitTracker:
         elif not self.use_rich:
             # Plain mode: print the latest tail only when it changed since
             # the previous poll (avoids spamming identical lines).
-            key = hash((name, text))
+            key = hash((name, text, path))
             if self._last_plain.get(("log", host)) != key:
                 self._last_plain[("log", host)] = key
                 if text.strip():
                     import re as _re
 
                     clean = _re.sub(r"\x1b\[[0-9;]*m", "", text)
-                    print(f"----- {host}:{name or 'log'} (tail) -----", flush=True)
+                    label = path or name or "log"
+                    print(f"----- {host}:{label} (tail) -----", flush=True)
                     print("\n".join(clean.rstrip().splitlines()[-6:]), flush=True)
 
     def finish(self, fleet) -> None:

@@ -1138,6 +1138,37 @@ def test_wait_tracker_handle_log_stores_tail():
     assert "b" in t._logs["aurora"][1]
 
 
+def test_wait_tracker_handle_log_records_remote_path(capsys):
+    import io as _io
+
+    from rich.console import Console
+
+    from ezpz import bench_fleet_render as render
+
+    fleet = bf.FleetResult(
+        run_id="r",
+        results=[
+            bf.HostResult(host="aurora", workdir="/w", status="submitted", job_id="1.a"),
+        ],
+    )
+    remote = "/w/bench/fsdp_tp.log"
+    t = render.WaitTracker(fleet.results)
+    t.use_rich = False
+    t.handle_log(host="aurora", name="fsdp_tp.log", text="iter=1\n", path=remote)
+    assert t._logs["aurora"][2] == remote
+    out = capsys.readouterr().out
+    assert remote in out
+
+    # Rich render: the path line appears between the job table and the log panel.
+    t2 = render.WaitTracker(fleet.results)
+    t2.handle_log(host="aurora", name="fsdp_tp.log", text="iter=1\n", path=remote)
+    console = Console(file=_io.StringIO(), force_terminal=False, width=120)
+    console.print(t2._table())
+    rendered = console.file.getvalue()
+    assert remote in rendered
+    assert rendered.index(remote) < rendered.index("iter=1")
+
+
 def test_parse_wandb_urls_strips_ansi_and_dedups():
     text = (
         "\x1b[36mwandb: 🚀 View run at https://wandb.ai/aurora_gpt/ezpz.examples.fsdp_tp/runs/m83jsrlo\x1b[0m\n"

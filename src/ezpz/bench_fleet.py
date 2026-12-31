@@ -888,20 +888,22 @@ def run_fleet(
                     # Show what the job is doing right now; the per-example
                     # logs live under <workdir>/bench/*.log.
                     on_err = _on_log_fail(res.host)
+                    tail_dir = bench_dir
                     tail = fetch_remote_tail(
                         res.host, bench_dir, lines=6, on_error=on_err
                     )
                     if tail is None:
+                        tail_dir = posixpath.join(res.workdir, "logs")
                         tail = fetch_remote_tail(
-                            res.host,
-                            posixpath.join(res.workdir, "logs"),
-                            lines=6,
-                            on_error=on_err,
+                            res.host, tail_dir, lines=6, on_error=on_err
                         )
                     if tail is not None:
                         _on_log_ok(res.host)
+                        log_path = (
+                            posixpath.join(tail_dir, tail[0]) if tail[0] else None
+                        )
                         try:
-                            on_log(host=res.host, name=tail[0], text=tail[1])
+                            on_log(host=res.host, name=tail[0], text=tail[1], path=log_path)
                         except Exception:
                             pass
                 timed_out = not single_pass and (

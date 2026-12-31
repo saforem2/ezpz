@@ -76,7 +76,9 @@ performance table are rendered with [rich](https://rich.readthedocs.io/)
 each host's PBS state (`queued`/`active`/`completed`), queue, and elapsed
 time, refreshed every `--poll-interval` seconds (default 30), along with a
 tail of the newest per-example log on each host (`bench/*.log`, falling back
-to the job's own `logs/job.log`). A `nodes` column shows the requested node
+to the job's own `logs/job.log`). A dim `log <host>: <path>` line above each
+tail shows the full remote path of that file, so you know exactly which file
+is being tailed (the table keeps to short names). A `nodes` column shows the requested node
 count (from the host profile or `--nodes`), updated to the scheduler's
 `Resource_List.nodect` once `qstat` reports it. The note column also shows
 the Weights & Biases run URL(s) each example logged (`wandb.ai/<entity>/<project>/runs/<id>`)
@@ -94,7 +96,8 @@ status table still updates, and URLs are then collected from the fetched
 logs by `collect`. When output is
 piped or redirected — or `EZPZ_NO_RICH` is set — the same information is
 printed as plain text: one line per state change, plus a re-printed 6-line
-log tail whenever it changes and any newly discovered wandb URLs, so logs
+log tail whenever it changes (the `----- host:<path> (tail) -----` header
+carries the full remote path) and any newly discovered wandb URLs, so logs
 stay greppable (and noisy; use `--no-logs` to silence the per-poll output).
 Artifacts written to disk (`report.md`, `--metrics-out`) are
 always plain Markdown and are unaffected by either mode.
