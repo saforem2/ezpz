@@ -916,6 +916,7 @@ def test_poll_host_reports_status_via_callback(monkeypatch):
         exit_code = None
         elapsed = "0:01:05"
         queue = "workq"
+        nodes = 2
 
     monkeypatch.setattr(
         bf, "get_job_status_via_ssh", lambda *a, **k: FakeStatus()
@@ -927,6 +928,52 @@ def test_poll_host_reports_status_via_callback(monkeypatch):
     assert state == "running"
     assert events and events[-1]["state"] == "active"
     assert events[-1]["elapsed"] == "0:01:05"
+
+
+def test_run_fleet_persists_scheduler_node_count_over_requested(
+    monkeypatch, tmp_path, capsys
+):
+    monkeypatch.setattr(bf, "build_wheel", lambda dest: tmp_path / "w.whl")
+    monkeypatch.setattr(
+        bf,
+        "submit_host",
+        lambda profile, **kwargs: bf.HostResult(
+            host=profile.host,
+            workdir=kwargs["workdir"],
+            job_id=f"{profile.host}.1",
+            status="submitted",
+            nodes=profile.nodes,
+        ),
+    )
+
+    class FakeStatus:
+        state = "F"
+        exit_code = 0
+        queue = "workq"
+        elapsed = "0:01:00"
+        nodes = 8
+
+    monkeypatch.setattr(
+        bf, "get_job_status_via_ssh", lambda *a, **k: FakeStatus()
+    )
+    monkeypatch.setattr(bf, "collect_host", lambda res, *, out_root: res)
+    monkeypatch.setattr(bf, "collect_metrics_jsonl", lambda res, *, out_root: None)
+    monkeypatch.setattr(bf, "fetch_wandb_urls", lambda *a, **k: [])
+    monkeypatch.setattr(bf, "fetch_remote_tail", lambda *a, **k: None)
+    monkeypatch.setattr(bf.time, "sleep", lambda *_: None)
+
+    fleet = bf.run_fleet(
+        ["aurora"],
+        run_id="bench-nodes",
+        out_root=tmp_path,
+        wait=True,
+        timeout=10,
+        poll_interval=0,
+        overrides={"aurora": {"nodes": 2, "workdir_root": str(tmp_path)}},
+    )
+    # Requested 2, PBS reports 8: the persisted HostResult must carry the
+    # scheduler's count, not the requested one.
+    assert fleet.results[0].nodes == 8
 
 
 def test_run_fleet_polls_hosts_interleaved(monkeypatch, tmp_path):

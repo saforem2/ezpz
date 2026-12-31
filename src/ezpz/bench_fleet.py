@@ -533,7 +533,7 @@ def poll_host(
             _report("poll-error", error=str(exc))
             time.sleep(interval)
             continue
-        nodes = getattr(st, "nodes", None)
+        nodes = st.nodes
         state = (st.state or "").lower()
         if st.exit_code is not None:
             _report("done", state=state, elapsed=getattr(st, "elapsed", None),
@@ -739,6 +739,21 @@ def run_fleet(
     ]
     if not pending:
         return fleet
+
+    def _with_node_writeback(res, cb):
+        # poll_host reports the scheduler's node count via on_poll; persist
+        # it on the HostResult so finish()/summary tables don't revert to
+        # the requested count.
+        def _wrapper(**kwargs):
+            nodes = kwargs.get("nodes")
+            if nodes is not None:
+                res.nodes = nodes
+            if cb is not None:
+                return cb(**kwargs)
+            return None
+
+        return _wrapper
+
     tracker = None
     if on_poll is None:
         try:
@@ -799,8 +814,9 @@ def run_fleet(
                 # One non-blocking probe per host per round; a transport
                 # error is reported as "unknown" and simply retried next
                 # round, matching poll_host's single-check semantics.
+                host_on_poll = _with_node_writeback(res, on_poll)
                 state, code = poll_host(
-                    res.host, res.job_id, timeout=0, on_poll=on_poll
+                    res.host, res.job_id, timeout=0, on_poll=host_on_poll
                 )
                 bench_dir = posixpath.join(res.workdir, "bench")
                 # Scrape wandb run URLs from the per-example logs. The URL is
