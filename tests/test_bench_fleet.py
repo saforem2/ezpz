@@ -1064,6 +1064,36 @@ def test_fetch_remote_tail_returns_none_on_failure(monkeypatch):
     monkeypatch.setattr(bf, "_ssh", lambda host, cmd, timeout=30: Fail())
     assert bf.fetch_remote_tail("aurora", "/nope") is None
 
+
+def test_fetch_remote_tail_reports_reason_via_on_error(monkeypatch):
+    class Fail:
+        returncode = 3
+        stdout = ""
+        stderr = ""
+
+    reasons = []
+
+    def on_error(reason):
+        reasons.append(reason)
+
+    monkeypatch.setattr(bf, "_ssh", lambda host, cmd, timeout=30: Fail())
+    assert bf.fetch_remote_tail("aurora", "/nope", on_error=on_error) is None
+    assert reasons == ["no *.log under /nope yet"]
+
+
+def test_fetch_remote_tail_reports_ssh_exception_via_on_error(monkeypatch):
+    def boom(host, cmd, timeout=30):
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(bf, "_ssh", boom)
+    reasons = []
+    assert (
+        bf.fetch_remote_tail("aurora", "/x", on_error=reasons.append) is None
+    )
+    assert reasons and "connection refused" in reasons[0]
+
+
+def test_fetch_remote_tail_returns_none_on_timeout(monkeypatch):
     class Boom:
         def __call__(self, *a, **k):
             raise TimeoutError("ssh hung")
