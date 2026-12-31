@@ -70,12 +70,28 @@ fi
 python -c "import ezpz; print('[bench-fleet] ezpz', ezpz.__version__, 'from', ezpz.__file__)"
 """
 
+# oneCCL on frameworks/2026.1.0 emits one CCL_WARN per collectives group per
+# iteration (~50k lines per fsdp_tp run), e.g. the "explicit dependencies are
+# not supported for group calls: reduce_scatter" noise. Mirror the quiet
+# defaults in ezpz_setup_job_alcf so the bench job is readable even when it
+# sources the published utils.sh (which lags the checkout). Caller values win.
+_XPU_QUIET = """\
+export CCL_LOG_LEVEL="${CCL_LOG_LEVEL:-ERROR}"
+export ITEX_VERBOSE="${ITEX_VERBOSE:-0}"
+export LOG_LEVEL_ALL="${LOG_LEVEL_ALL:-5}"
+export TF_CPP_MIN_LOG_LEVEL="${TF_CPP_MIN_LOG_LEVEL:-5}"
+export ITEX_CPP_MIN_LOG_LEVEL="${ITEX_CPP_MIN_LOG_LEVEL:-5}"
+"""
+
 _XPU_SETUP = (
     _PROXY
     + _LMOD
     + """\
 module load "${EZPZ_FRAMEWORKS_MODULE:-frameworks/2026.1.0}"
 export CCL_OP_SYNC="${CCL_OP_SYNC:-1}"
+"""
+    + _XPU_QUIET
+    + """\
 source <(curl -fsSL https://ezpz.cool/utils.sh) && ezpz_setup_env
 """
     + _UV_INSTALL

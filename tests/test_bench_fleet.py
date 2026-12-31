@@ -1193,3 +1193,20 @@ def test_wait_tracker_note_cell_links_wandb():
     )
     assert "b/xyz" in cell.plain
     assert "done" in cell.plain
+
+
+def test_xpu_profiles_quiet_oneccl_by_default():
+    for host in ("aurora", "sunspot"):
+        setup = bf.render_setup_script(get_profile(host), "ezpz_ai-0.0.0-py3-none-any.whl")
+        for var, default in (
+            ("CCL_LOG_LEVEL", "ERROR"),
+            ("ITEX_VERBOSE", "0"),
+            ("LOG_LEVEL_ALL", "5"),
+            ("TF_CPP_MIN_LOG_LEVEL", "5"),
+            ("ITEX_CPP_MIN_LOG_LEVEL", "5"),
+        ):
+            assert f'export {var}="${{{var}:-{default}}}"' in setup
+    # CUDA machines don't run oneCCL; don't impose XPU-specific defaults.
+    for host in ("polaris", "sirius"):
+        setup = bf.render_setup_script(get_profile(host), "ezpz_ai-0.0.0-py3-none-any.whl")
+        assert "CCL_LOG_LEVEL" not in setup
