@@ -3469,6 +3469,10 @@ ezpz_get_pbs_jobid_from_nodefile() {
 }
 
 ezpz_setup_job_alcf() {
+	local mn
+	mn="$(ezpz_get_machine_name)"
+	local hn
+	hn="$(hostname)"
 	local scheduler_type
 	scheduler_type=$(ezpz_get_scheduler_type)
 	if [[ "${scheduler_type}" != "pbs" ]]; then
@@ -3524,7 +3528,11 @@ ezpz_setup_job_alcf() {
 			fi
 		fi
 	fi
-	if [[ "${mn}" == "aurora" ]]; then
+	if [[ "${mn}" == "aurora" || "${mn}" == "sunspot" ]]; then
+		# oneCCL (frameworks/2026.1.0 on both) spams one CCL_WARN per
+		# collectives group per iteration (~50k lines per fsdp_tp run).
+		# Aurora and Sunspot share the same stack, so gate the quiet
+		# default the same way.
 		export ITEX_VERBOSE="${ITEX_VERBOSE:-0}"
 		export LOG_LEVEL_ALL="${LOG_LEVEL_ALL:-5}"
 		export TF_CPP_MIN_LOG_LEVEL="${TF_CPP_MIN_LOG_LEVEL:-5}"
